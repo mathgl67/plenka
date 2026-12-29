@@ -1383,6 +1383,7 @@
 "Too small or too large for this format" = "Trop petite ou trop grande pour ce format"
 "Nothing says how its values are read: choose below" = "Rien ne dit comment lire ses valeurs : choisissez plus bas"
 "{} x {} px, {} dpi, {}" = "{} x {} px, {} dpi, {}"
+"{} x {} px, {}" = "{} x {} px, {}"
 "infrared" = "infrarouge"
 "linear" = "linéaire"
 "{} (colors past sRGB's are lost)" = "{} (les couleurs au-delà de sRGB sont perdues)"

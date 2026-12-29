@@ -15,7 +15,8 @@ What was learned (2026-12-29, branch `raw-apn`):
 - `plenka import` of 0.6.0's main took the NEF's 160 x 120 thumbnail.
 - `rawler` 0.8 reads the 61 files; the DNG kept gives the same scan again.
 - 6x6: `plenka import 2022-XXX-003 -o roll/ --film bw --frame-size 6x6`.
-- 135: the resolution comes out some 10% high, the picture being smaller than
-  the sensor and no holder showing.
+- 135: 3888 dpi by the pictures' edges (4244 by the sensor's size). The clear
+  film is 1.03 of the sensor's range a second, within 2%, by the real times
+  (1/3 stops), not by those shown; the green is full from 1 s on, the red at 2 s.
 
 Photographs of people: never in the guide.

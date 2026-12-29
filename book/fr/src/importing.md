@@ -49,15 +49,21 @@ Importez les raws (NEF, CR2, CR3, ARW, RW2, ORF, PEF, DNG…), pas les JPEG de l
 il reste trop peu de valeurs dans un JPEG pour l'inverser. Dans un dossier, le JPEG écrit
 à côté d'un raw est laissé de côté.
 
-- **Le porte-film** autour du film est coupé, et la résolution est calculée d'après ce
-  qui reste et le format du film. Si le film ne remplit pas l'image et qu'aucun
-  porte-film ne se voit, donnez `--resolution` pour l'avoir exacte.
+- **Le porte-film** autour du film est coupé.
+- **Une seule résolution pour le rouleau**, puisque l'appareil ne bouge pas : mesurée sur
+  les bords des vues quand du film clair se voit autour, sinon calculée d'après ce que le
+  porte-film laisse voir et le format du film. `--resolution` impose la vôtre. Une image
+  prise à une autre distance garde la sienne.
 - **Exposez pour la base du film**, la partie la plus claire d'un négatif, le plus haut
   possible sans la saturer ; la lumière nue autour et dans les perforations peut saturer.
-  plenka prévient quand c'est le film qui sature : ce qui y est perdu ne revient pas.
-- **Les mêmes réglages pour tout le rouleau** : exposition manuelle, une seule ouverture,
-  une seule mise au point. Les vues sont analysées ensemble, et un changement
-  d'exposition n'est pas encore compensé.
+  plenka prévient quand c'est le film qui sature. En noir et blanc, ce que le vert a perdu
+  est retrouvé par le rouge ou le bleu, tant que l'un d'eux tient ; en couleur, c'est
+  perdu.
+- **Les poses peuvent varier** dans un rouleau de négatifs : elles sont ramenées à la plus
+  courte, d'après le temps, l'ouverture et les ISO des fichiers. Importez le rouleau en
+  une fois : les vues ajoutées plus tard sont ramenées à l'exposition de celles déjà là,
+  et une vue moins exposée peut y perdre ses parties les plus claires, ce que plenka
+  signale. Gardez une seule ouverture et une seule mise au point.
 - **L'émulsion vers l'objectif**, pour ne pas photographier à travers le support du
   film : voir [Quel côté du film](#quel-côté-du-film).
 - **Les garder dans le rouleau, en DNG** (`--keep-raw`) met le raw à côté de son scan,

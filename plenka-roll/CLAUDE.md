@@ -195,7 +195,13 @@ a library (the GUI is to use it too).
   so that the size, thus the resolution, is the film's; `burnt`, film that saturates;
   `keep`, `NN-raw.dng` (`files::raw_path`, one of `frame_files`), which gives the same
   scan again. A negative keeps the sensor's channels, a slide goes through
-  `Reading::Camera`. Exposures that differ in a roll are not made up for yet.
+  `Reading::Camera`. `Full::held`: film that fills a channel, found again in black and
+  white by the one that gets the least light; the bare light stays white, never taken for
+  the film's base.
+  `stand.rs`: what a roll's frames share (`Roll::alike`): the resolution (`measured`, by
+  `deskew::sides`), and for negatives the exposure, the shortest of the import
+  (`Exposure::gain`, by the real values: 1/60 is 1/64), written in the scans
+  (`ScanMeta::exposure`) for the imports to come.
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

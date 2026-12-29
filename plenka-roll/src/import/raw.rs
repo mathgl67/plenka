@@ -8,6 +8,7 @@
 //! slide's are balanced and brought to sRGB by [`super::color`].
 
 use super::picture::{Head, Tags};
+use crate::tiff::Exposure;
 use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::color::{camera_to_srgb, Matrix};
@@ -36,6 +37,9 @@ pub struct Raw {
     pub balance: [f32; 3],
     /// The balanced channels to linear sRGB.
     pub matrix: Option<Matrix>,
+    /// How it was exposed. None in a DNG made of several pictures, or developed: its values
+    /// are no longer the sensor's.
+    pub exposure: Option<Exposure>,
     /// Its picture on the sensor, the holder around the film cut off ([`window`]).
     part: Part,
 }
@@ -48,6 +52,8 @@ pub struct Decoded {
     pub image: Image,
     /// The share of the picture, of 1, where film saturates the sensor ([`burnt`]).
     pub burnt: f64,
+    /// The share that went past white by the gain asked.
+    pub clipped: f64,
 }
 
 /// Whether `d` is a camera's raw file: by its first bytes, or a TIFF whose first
@@ -231,16 +237,25 @@ pub fn head(d: &[u8]) -> Result<Head> {
         check_size(r.width as u64 * r.height as u64, d.len())?;
         let r = decoder.raw_image(source, &params, false).map_err(|e| refused(&e))?;
         let whole = part(&r)?;
-        let gray = matches!(kind(&r, whole.0, whole.1)?, Kind::Gray);
+        let kind = kind(&r, whole.0, whole.1)?;
+        let gray = matches!(kind, Kind::Gray);
         let part = window(&r, whole)?;
         let (w, h) = (part.2, part.3);
-        let date = decoder.raw_metadata(source, &params).ok().and_then(|m| m.exif.date_time_original).filter(|s| is_date(s));
+        let exif = decoder.raw_metadata(source, &params).ok().map(|m| m.exif);
+        let date = exif.as_ref().and_then(|e| e.date_time_original.clone()).filter(|s| is_date(s));
+        let exposure = exif.as_ref().filter(|_| !matches!(kind, Kind::Whole)).and_then(|e| {
+            let time = e.exposure_time.as_ref().map(|t| (t.n, t.d))?;
+            let aperture = e.fnumber.as_ref().map(|f| (f.n, f.d)).filter(|f| f.0 > 0 && f.1 > 0).unwrap_or((0, 0));
+            // 65535: more than its tag holds, said in another.
+            let iso = e.iso_speed_ratings.filter(|&v| v < u16::MAX).map(u32::from).or(e.iso_speed).unwrap_or(0);
+            Some(Exposure { time, aperture, iso }).filter(Exposure::is_real)
+        });
         let make = if r.clean_make.is_empty() { &r.make } else { &r.clean_make };
         let model = if r.clean_model.is_empty() { &r.model } else { &r.clean_model };
         let camera = clean(&if model.starts_with(make.as_str()) { model.clone() } else { format!("{make} {model}") });
         let g = r.wb_coeffs[1];
         let balance = [r.wb_coeffs[0] / g, 1.0, r.wb_coeffs[2] / g].map(|v| if v.is_finite() && (0.05..20.0).contains(&v) { v } else { 1.0 });
-        let raw = Raw { camera, date, balance, matrix: matrix(&r), part };
+        let raw = Raw { camera, date, balance, matrix: matrix(&r), exposure, part };
         Ok(Head { size: (u32::try_from(w)?, u32::try_from(h)?), gray, jpeg: false, bits: 16, dpi: 0, orientation: 1, profile: None, fourth: None, raw: Some(Arc::new(raw)) })
     })
 }
@@ -252,35 +267,42 @@ fn matrix(r: &RawImage) -> Option<Matrix> {
 }
 
 /// The pixels of the raw file `d`: 16 bits, linear, the channels the sensor's, from its
-/// black to its white.
-pub fn decode(d: &[u8], head: &Head) -> Result<Decoded> {
+/// black to its white, brought to the roll's exposure where it is a `negative`.
+pub fn decode(d: &[u8], head: &Head, negative: Option<Negative>) -> Result<Decoded> {
     let r = opened(d, |source, decoder| decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e)))?;
     let part = head.raw.as_ref().context("not a raw file")?.part;
     let (x, y, w, h) = part;
     let kind = kind(&r, x, y)?;
     let mut v = scaled(&r, part)?;
     drop(r);
-    let bytes = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16).to_le_bytes();
+    let gain = negative.map_or(1.0, |n| n.gain);
+    let word = |v: f32| ((v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16).to_le_bytes();
+    let bytes = |v: f32| word(if v >= FULL && negative.is_some() { 1.0 } else { v * gain });
+    let clipped = if gain > 1.0 { v.par_iter().filter(|&&v| v < FULL && v * gain > 1.0).count() as f64 / v.len() as f64 } else { 0.0 };
     let (color, data, burnt) = match kind {
         Kind::Gray => (ColorFormat::Gray16, v.par_iter().map(|&v| bytes(v)).collect::<Vec<_>>().into_flattened(), 0.0),
         Kind::Whole => (ColorFormat::Rgb48, v.par_iter().map(|&v| bytes(v)).collect::<Vec<_>>().into_flattened(), 0.0),
         Kind::Mosaic(p) => {
-            let burnt = burnt(&v, w, &p);
+            let full = full(&v, w, &p);
             // A gray subject alike in the three, for the demosaicing alone.
             let means = means(&v, w, &p);
-            let gain = means.map(|m| if m > 0.0 && means[1] > 0.0 { ((means[1] / m) as f32).clamp(1.0 / 16.0, 16.0) } else { 1.0 });
+            let even = means.map(|m| if m > 0.0 && means[1] > 0.0 { ((means[1] / m) as f32).clamp(1.0 / 16.0, 16.0) } else { 1.0 });
             v.par_chunks_mut(w).enumerate().for_each(|(j, row)| {
-                let gains = p[j % 2].map(|c| gain[usize::from(c)]);
+                let gains = p[j % 2].map(|c| even[usize::from(c)]);
                 row.iter_mut().enumerate().for_each(|(i, v)| *v *= gains[i % 2]);
             });
             let made = bayer(&v, w, h, p, |rgb| {
-                let [r, g, b] = std::array::from_fn(|c| bytes(rgb[c] / gain[c]));
+                let seen: [f32; 3] = std::array::from_fn(|c| rgb[c] / even[c]);
+                let [r, g, b] = match negative {
+                    Some(n) => full.held(seen, n).map(word),
+                    None => seen.map(word),
+                };
                 [r[0], r[1], g[0], g[1], b[0], b[1]]
             });
-            (ColorFormat::Rgb48, made.into_flattened(), burnt)
+            (ColorFormat::Rgb48, made.into_flattened(), full.film)
         }
     };
-    Ok(Decoded { image: Image { width: w as u32, height: h as u32, color, resolution: 0, data }, burnt })
+    Ok(Decoded { image: Image { width: w as u32, height: h as u32, color, resolution: 0, data }, burnt, clipped })
 }
 
 /// The mean of each color of a mosaic.
@@ -304,10 +326,44 @@ const FULL: f32 = 0.995;
 /// The part of the bare light the clearest film lets through, at most.
 const CLEAREST: f32 = 0.85;
 
-/// The share of the picture where a color saturates the sensor through film, not in the
-/// bare light around it and in the perforations, which may. The channel that gets the
-/// least light tells them apart: the bare light is its highest level.
-fn burnt(v: &[f32], w: usize, p: &Pattern) -> f64 {
+/// How a negative's values are written.
+#[derive(Clone, Copy)]
+pub struct Negative {
+    /// What brings them to the roll's exposure.
+    pub gain: f32,
+    /// Black and white: its channels are alike, one tells the others.
+    pub gray: bool,
+}
+
+/// Where a color saturates the sensor.
+struct Full {
+    /// The share of the picture where it does through film, not in the bare light around
+    /// it and in the perforations, which may.
+    film: f64,
+    /// The channel that gets the least light tells them apart: the bare light is its
+    /// highest level, from this one.
+    least: usize,
+    light: f32,
+    /// What each channel is of that one, through black and white film.
+    ratios: [f32; 3],
+}
+
+impl Full {
+    /// The values `v` of a pixel at the roll's exposure. The bare light is white, at any:
+    /// the film's base is not to be looked for there. Film past what the sensor holds, in black
+    /// and white, is what its least channel says.
+    fn held(&self, v: [f32; 3], n: Negative) -> [f32; 3] {
+        if v.iter().all(|&v| v < FULL) {
+            return v.map(|v| v * n.gain);
+        }
+        if v[self.least] >= self.light {
+            return [1.0; 3];
+        }
+        std::array::from_fn(|c| n.gain * if n.gray && v[c] >= FULL { v[c].max(v[self.least] * self.ratios[c]) } else { v[c] })
+    }
+}
+
+fn full(v: &[f32], w: usize, p: &Pattern) -> Full {
     let blocks = |f: &(dyn Fn([f32; 3]) -> usize + Sync)| -> usize {
         v.par_chunks_exact(2 * w).map(|two| {
             let (a, b) = two.split_at(w);
@@ -335,7 +391,7 @@ fn burnt(v: &[f32], w: usize, p: &Pattern) -> f64 {
         usize::from(full)
     });
     if full * 1000 < n {
-        return 0.0;
+        return Full { film: 0.0, least, light: FULL, ratios: [0.0; 3] };
     }
     let counts = counts.map(AtomicUsize::into_inner);
     let mut over = 0;
@@ -343,8 +399,22 @@ fn burnt(v: &[f32], w: usize, p: &Pattern) -> f64 {
         over += counts[k];
         over * 1000 >= n
     }).unwrap_or(0);
-    let film: usize = counts[..(CLEAREST * top as f32) as usize].iter().sum();
-    film as f64 / n as f64
+    let light = (CLEAREST * top as f32) as usize;
+    let film: usize = counts[..light].iter().sum();
+    // By the clear film the sensor holds: near what it does not.
+    let sums: Vec<[f64; 3]> = v.par_chunks_exact(2 * w).map(|two| {
+        let (a, b) = two.split_at(w);
+        a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).fold([0.0; 3], |mut s, (a, b)| {
+            let four = [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])];
+            if four.iter().all(|&(v, _)| v < 0.9) && four.iter().any(|&(v, _)| v > 0.4) {
+                four.iter().for_each(|&(v, c)| s[usize::from(c)] += f64::from(v) / if c == 1 { 2.0 } else { 1.0 });
+            }
+            s
+        })
+    }).collect();
+    let sum = sums.iter().fold([0.0; 3], |s, v| std::array::from_fn(|c| s[c] + v[c]));
+    let ratios = sum.map(|v| if sum[least] > 0.0 { (v / sum[least]) as f32 } else { 0.0 });
+    Full { film: film as f64 / n as f64, least, light: light as f32 / STEPS as f32, ratios }
 }
 
 /// Keep the raw file `d` at `path` as a DNG, its mosaic unchanged, compressed without

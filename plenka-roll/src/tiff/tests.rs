@@ -33,7 +33,7 @@ fn the_maker_of_the_scanner() {
 #[test]
 fn scan_meta_round_trip() {
     let img = image(ColorFormat::Gray16, 5, 3);
-    let meta = ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some((2.0, 56.6)), original: Some("IMG_1.jpg (crc32 0000002a)".into()) };
+    let meta = ScanMeta { scanner: Some("Perfection V850".into()), date: Some("2026:12:13 15:15:00".into()), position_mm: Some((2.0, 56.6)), original: Some("IMG_1.jpg (crc32 0000002a)".into()), exposure: Some(Exposure { time: (10, 13), aperture: (80, 10), iso: 100 }) };
     let mut buf = Vec::new();
     write_scan(&mut buf, &img, &meta, Compression::Lossless).unwrap();
     assert_eq!(parse(&buf).unwrap().data, img.data);
@@ -43,6 +43,8 @@ fn scan_meta_round_trip() {
     let back = read_meta(&path).unwrap();
     assert_eq!(back.scanner, meta.scanner);
     assert_eq!(back.date, meta.date);
+    assert_eq!(back.exposure, meta.exposure);
+    assert_eq!(back.exposure.unwrap().to_string(), "0.8 s, f/8, ISO 100");
     let (x, y) = back.position_mm.unwrap();
     assert!((x - 2.0).abs() < 1e-3 && (y - 56.6).abs() < 1e-3);
     // A plain TIFF has none of it.

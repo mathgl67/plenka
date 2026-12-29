@@ -14,6 +14,7 @@
 mod color;
 mod picture;
 mod raw;
+mod stand;
 
 pub use color::Reading;
 use color::linear;
@@ -25,11 +26,11 @@ use crate::perf;
 use crate::progress::{Event, Report};
 use crate::settings::{Compression, FilmArg};
 use crate::settings_file::{SettingsFile, FILE_NAME, FILM, FRAME_SIZE};
-use crate::tiff::{self, ScanMeta};
+use crate::tiff::{self, Exposure, ScanMeta};
 use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::color::Space;
-use plenka_filmscan::frames::FrameSize;
+use plenka_filmscan::frames::{Film, FrameSize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -201,6 +202,7 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
     }
     if !found.is_empty() {
         roll.warn(&found, a, r);
+        roll.alike(&mut found, a, r)?;
     }
     // Gray or color, the whole roll: as its scans are, else gray for black and
     // white film, else color as soon as one picture is.
@@ -218,11 +220,14 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
         }
         r.event(Event::Import { index, count });
         match roll.add(&f, a, gray, &scan_of) {
-            Ok((n, path, burnt)) => {
+            Ok((n, path, lost)) => {
                 r.line(format!("{} -> {} ({} x {} px, {} dpi, {}{})", f.source.path.display(), path.file_name().unwrap_or_default().to_string_lossy(), f.size.0, f.size.1, f.dpi, f.reading, if f.infrared { ", infrared" } else { "" }));
                 // Lost for good: said of each picture.
-                if burnt >= BURNT {
-                    r.line(format!("warning: {}: {:.1}% of it is film that saturates the camera: its clearest parts are lost; expose less", f.source.path.display(), burnt * 100.0));
+                if lost.burnt >= BURNT {
+                    r.line(format!("warning: {}: {:.1}% of it is film that saturates the camera: its clearest parts are lost; expose less", f.source.path.display(), lost.burnt * 100.0));
+                }
+                if lost.clipped >= BURNT {
+                    r.line(format!("warning: {}: exposed less than the roll's others, and brought to them {:.1}% of it goes past white: if it is film, import the whole roll again, at once, into another folder", f.source.path.display(), lost.clipped * 100.0));
                 }
                 roll.last = n;
                 done.scans.push((n, path));
@@ -255,6 +260,19 @@ struct Roll {
     originals: BTreeSet<u32>,
     /// It has scans that were not imported.
     scanned: bool,
+    /// Of its scans made from a camera's raw files: the exposure of the negatives, and the
+    /// resolution.
+    exposure: Option<Exposure>,
+    dpi: Option<u32>,
+}
+
+/// What a picture lost of its clearest parts, of 1.
+#[derive(Default)]
+struct Lost {
+    /// Where film saturates the camera.
+    burnt: f64,
+    /// Brought past white to the roll's exposure.
+    clipped: f64,
 }
 
 impl Roll {
@@ -272,8 +290,11 @@ impl Roll {
             Some((_, p)) => Some(tiff::samples(p).with_context(|| format!("read {}", p.display()))? == 1),
             None => None,
         };
-        let originals: BTreeSet<u32> = scans.iter().filter_map(|(_, p)| crc_of(&tiff::read_meta(p).ok()?.original?)).collect();
-        Ok(Roll { dir: dir.to_path_buf(), settings, fresh: scans.is_empty(), gray, last: scans.last().map_or(0, |s| s.0), scanned: originals.len() < scans.len(), originals })
+        let metas: Vec<(&PathBuf, ScanMeta)> = scans.iter().filter_map(|(_, p)| Some((p, tiff::read_meta(p).ok()?))).collect();
+        let originals: BTreeSet<u32> = metas.iter().filter_map(|(_, m)| crc_of(m.original.as_ref()?)).collect();
+        let exposure = metas.iter().find_map(|(_, m)| m.exposure);
+        let dpi = metas.iter().find(|(_, m)| m.original.as_deref().is_some_and(of_camera)).and_then(|(p, _)| tiff::dpi(p).ok()).filter(|d| (MIN_DPI..=MAX_DPI).contains(d));
+        Ok(Roll { dir: dir.to_path_buf(), settings, fresh: scans.is_empty(), gray, last: scans.last().map_or(0, |s| s.0), scanned: originals.len() < scans.len(), originals, exposure, dpi })
     }
 
     /// Say what of the pictures `found` will not go as well as plenka's own scans.
@@ -287,6 +308,48 @@ impl Roll {
         if self.scanned {
             r.line("note: the roll is analysed as a whole, and has scans made otherwise: if the colors do not agree, import these into a folder of their own".into());
         }
+    }
+
+    /// Give the pictures of a camera, taken one after the other from the same place, one
+    /// resolution, and the negatives one exposure ([`stand`]): the roll's, or theirs in
+    /// one that begins. (A slide is shown as it was taken.)
+    fn alike(&mut self, found: &mut [Found], a: &ImportArgs, r: &dyn Report) -> Result<()> {
+        let film = if a.film == FilmArg::Slide { Film::Positive } else { Film::Negative };
+        if let Some(format) = a.frame_size {
+            let of: Vec<&Found> = found.iter().filter(|f| f.source.camera()).collect();
+            let mut sizes: Vec<u32> = of.iter().map(|f| f.dpi).collect();
+            sizes.sort_unstable();
+            let dpi = match self.dpi {
+                Some(d) => Some(d),
+                None if of.is_empty() => None,
+                None => {
+                    let _t = perf::stage("import-resolution", 0);
+                    let by_edges = stand::measured(&of, format, film, &|| r.cancelled())?;
+                    if let Some(d) = by_edges {
+                        r.line(format!("{d:.0} dpi, measured on the edges of the pictures"));
+                    }
+                    Some(by_edges.map_or(sizes[sizes.len() / 2], |d| d.round() as u32))
+                }
+            };
+            // Another distance shows: a detail, or several pictures joined.
+            for f in found.iter_mut().filter(|f| f.source.camera()) {
+                f.dpi = dpi.filter(|&d| (f64::from(f.dpi) / f64::from(d) - 1.0).abs() < ONE_PLACE).unwrap_or(f.dpi);
+            }
+        }
+        if a.film == FilmArg::Slide {
+            return Ok(());
+        }
+        let exposures = || found.iter().filter_map(|f| f.source.exposure());
+        let Some(at) = self.exposure.or_else(|| stand::shortest(exposures())) else { return Ok(()) };
+        if exposures().any(|e| e.gain(&at) != 1.0) {
+            r.line(format!("exposures that differ, brought to {at}"));
+        }
+        for f in found.iter().filter(|f| f.source.camera() && f.source.exposure().is_none()) {
+            r.line(format!("note: {}: it does not say how it was exposed: taken to be as the others", f.source.path.display()));
+        }
+        found.iter_mut().filter(|f| f.source.camera()).for_each(|f| f.at = Some(at));
+        self.exposure = Some(at);
+        Ok(())
     }
 
     /// Write the settings frame `n` needs, a positive to be shown as it is: the
@@ -323,17 +386,17 @@ impl Roll {
     }
 
     /// Write the picture `f` as the roll's next scan, `scan_of` its number.
-    fn add(&mut self, f: &Found, a: &ImportArgs, gray: bool, scan_of: &dyn Fn(u32) -> PathBuf) -> Result<(u32, PathBuf, f64)> {
+    fn add(&mut self, f: &Found, a: &ImportArgs, gray: bool, scan_of: &dyn Fn(u32) -> PathBuf) -> Result<(u32, PathBuf, Lost)> {
         // Past what a scan taken away may have left, its infrared alone.
         let free = |&n: &u32| crate::scanning::earlier_file(&scan_of(n)).is_none();
         let n = (self.last + 1..=LAST_NUMBER).find(free).context("the roll has no number left for it")?;
         let (path, dir) = (scan_of(n), &a.output);
         if a.dry_run {
-            return Ok((n, path, 0.0));
+            return Ok((n, path, Lost::default()));
         }
         let irp = ir_path(&path);
         let job = perf::job("import", (n as usize).checked_sub(1));
-        let (img, ir, meta, burnt) = f.scan(gray)?;
+        let (img, ir, meta, lost) = f.scan(gray)?;
         let px = img.width as usize * img.height as usize;
         job.pixels(px);
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
@@ -362,7 +425,7 @@ impl Roll {
             let _ = self.take_back(before);
             return Err(e);
         }
-        Ok((n, path, burnt))
+        Ok((n, path, lost))
     }
 
     /// The frames' settings as they were `before` a scan that was not written.
@@ -449,6 +512,8 @@ pub struct Found {
     /// Its fourth channel will be the scan's infrared pass.
     pub infrared: bool,
     film: FilmArg,
+    /// The exposure it is brought to, a camera's negative.
+    at: Option<Exposure>,
 }
 
 impl Source {
@@ -478,6 +543,11 @@ impl Source {
         self.head.raw.is_some()
     }
 
+    /// How a camera exposed it, by its raw file.
+    fn exposure(&self) -> Option<&Exposure> {
+        self.head.raw.as_ref()?.exposure.as_ref()
+    }
+
     /// The picture to import into `dir` as `a` says, or why it cannot be.
     pub fn asked(&self, dir: &Path, a: &ImportArgs) -> Result<Found> {
         // One of the roll's scans is there already, as a frame.
@@ -489,7 +559,7 @@ impl Source {
         let reading = self.reading(a.profile.or(a.unsaid.filter(|_| self.unread())), a.film)?;
         // Silver stops infrared as dust does: of no use on black and white film.
         let infrared = self.head.fourth == Some(tiff::Fourth::Infrared) && !a.no_ir && a.film != FilmArg::Bw;
-        Ok(Found { source: self.clone(), size, dpi, reading, infrared, film: a.film })
+        Ok(Found { source: self.clone(), size, dpi, reading, infrared, film: a.film, at: None })
     }
 
     fn reading(&self, asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading> {
@@ -571,6 +641,9 @@ fn shown(light: Image, camera: bool) -> (Image, FilmArg) {
 /// The share of a picture burnt from which it is said.
 const BURNT: f64 = 0.005;
 
+/// How far the resolution one picture's size gives may be from the roll's.
+const ONE_PLACE: f64 = 0.3;
+
 /// How far the resolution a file says may be from the one its format gives.
 const AGREES: f64 = 0.25;
 
@@ -582,17 +655,20 @@ impl Found {
 
     /// The scan it becomes, in a roll of `gray` scans or of color ones, and its
     /// infrared.
-    fn scan(&self, gray: bool) -> Result<(Image, Option<Image>, ScanMeta, f64)> {
+    fn scan(&self, gray: bool) -> Result<(Image, Option<Image>, ScanMeta, Lost)> {
         let s = &self.source;
         let px = s.head.size.0 as usize * s.head.size.1 as usize;
-        let ((img, ir), burnt) = perf::timed("import-decode", px, || {
+        let ((img, ir), lost) = perf::timed("import-decode", px, || {
             let bytes = read(&s.path)?;
             // What was looked at is what is imported.
             ensure!(crc32fast::hash(&bytes) == s.crc, "the file changed meanwhile");
             if s.head.raw.is_some() {
-                return raw::decode(&bytes, &s.head).map(|d| ((d.image, None), d.burnt));
+                let gain = s.exposure().zip(self.at.as_ref()).map_or(1.0, |(e, at)| e.gain(at));
+                ensure!((1.0 / stand::FAR..=stand::FAR).contains(&gain), "exposed too far from the roll's others: import it into another folder");
+                let negative = (self.film != FilmArg::Slide).then_some(raw::Negative { gain: gain as f32, gray: self.film == FilmArg::Bw });
+                return raw::decode(&bytes, &s.head, negative).map(|d| ((d.image, None), Lost { burnt: d.burnt, clipped: d.clipped }));
             }
-            Ok((decode(&bytes, &s.head)?, 0.0))
+            Ok((decode(&bytes, &s.head)?, Lost::default()))
         })?;
         let _t = perf::stage("import-color", px);
         let made = |img: Image, reading: &Reading| linear(upright(img, s.head.orientation), reading, s.head.profile.as_deref().and_then(|p| p.as_ref().ok()));
@@ -606,8 +682,13 @@ impl Found {
         let name = s.path.file_name().unwrap_or_default().to_string_lossy();
         let original = format!("{} (crc32 {:08x})", name.replace(|c: char| c.is_control(), "_"), s.crc);
         let (scanner, date) = s.head.raw.as_deref().map(|r| (r.camera.clone(), r.date.clone())).unwrap_or_default();
-        Ok((img, ir, ScanMeta { scanner, date, original: Some(original), ..Default::default() }, burnt))
+        Ok((img, ir, ScanMeta { scanner, date, original: Some(original), exposure: self.at, ..Default::default() }, lost))
     }
+}
+
+/// Whether the file [`Found::scan`] named was a camera's raw file, by its name.
+fn of_camera(original: &str) -> bool {
+    original.rsplit_once(" (crc32 ").and_then(|(n, _)| Path::new(n).extension()).is_some_and(|e| raw::EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// The checksum [`Found::scan`] wrote after a file's name.

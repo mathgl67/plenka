@@ -688,6 +688,11 @@ fn import_speed() {
 /// A camera's DNG of the mosaic `v` (RGGB, black 600, white 15520), a thumbnail first,
 /// as cameras write it.
 fn dng(w: u32, h: u32, v: &[u16], edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
+    dng_of(w, h, v, None, edit)
+}
+
+/// The same, exposed for `time`, a fraction of a second.
+fn dng_of(w: u32, h: u32, v: &[u16], time: Option<(u32, u32)>, edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
     let mut d = b"II\x2a\0\0\0\0\0".to_vec();
     let put = |d: &mut Vec<u8>, b: &[u8]| {
         let at = d.len() as u32;
@@ -716,7 +721,10 @@ fn dng(w: u32, h: u32, v: &[u16], edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>))
     let mut tags = vec![(254, 4, 1, 0), (256, 4, 1, w), (257, 4, 1, h), (258, 3, 1, 16), (259, 3, 1, 1), (262, 3, 1, 32803), (273, 4, 1, pixels), (277, 3, 1, 1), (278, 4, 1, h), (279, 4, 1, w * h * 2), (33421, 3, 2, 2 | 2 << 16), (33422, 1, 4, 0x0201_0100), (50714, 3, 1, 600), (50717, 3, 1, 15520)];
     edit(&mut tags);
     let raw = directory(&mut d, tags);
-    let first = directory(&mut d, vec![(254, 4, 1, 1), (256, 4, 1, 16), (257, 4, 1, 12), (258, 3, 3, eights), (259, 3, 1, 1), (262, 3, 1, 2), (271, 2, 18, make), (272, 2, 11, model), (273, 4, 1, small), (274, 3, 1, 6), (277, 3, 1, 3), (278, 4, 1, 12), (279, 4, 1, 16 * 12 * 3), (330, 4, 1, raw), (36867, 2, 20, date), (50706, 1, 4, 0x0401), (50721, 10, 9, matrix), (50728, 5, 3, neutral), (50778, 3, 1, 21)]);
+    let time = time.map(|(n, of)| put(&mut d, &[n.to_le_bytes(), of.to_le_bytes()].concat()));
+    let mut first = vec![(254, 4, 1, 1), (256, 4, 1, 16), (257, 4, 1, 12), (258, 3, 3, eights), (259, 3, 1, 1), (262, 3, 1, 2), (271, 2, 18, make), (272, 2, 11, model), (273, 4, 1, small), (274, 3, 1, 6), (277, 3, 1, 3), (278, 4, 1, 12), (279, 4, 1, 16 * 12 * 3), (330, 4, 1, raw), (36867, 2, 20, date), (50706, 1, 4, 0x0401), (50721, 10, 9, matrix), (50728, 5, 3, neutral), (50778, 3, 1, 21)];
+    first.extend(time.map(|t| (33434, 5, 1, t)));
+    let first = directory(&mut d, first);
     d[4..8].copy_from_slice(&first.to_le_bytes());
     d
 }
@@ -801,7 +809,7 @@ fn film_that_saturates_the_camera_is_told() {
     let burnt = |base: f32| {
         // Bare light, saturated, along the top; film under it.
         let d = dng(400, 200, &sensor(400, 200, |x, y| if y < 40 { [0.7, 1.2, 1.1] } else if x < 200 { [base * 0.5, base, base * 0.9] } else { [0.05, 0.1, 0.09] }), |_| ());
-        raw::decode(&d, &Head::of(&d).unwrap()).unwrap().burnt
+        raw::decode(&d, &Head::of(&d).unwrap(), None).unwrap().burnt
     };
     assert_eq!(burnt(0.8), 0.0);
     assert!((burnt(1.05) - 0.4).abs() < 0.02, "{}", burnt(1.05));
@@ -847,4 +855,113 @@ fn the_captured_raws_are_read() {
         assert_eq!(film, FilmArg::Bw, "{}", p.display());
         assert!(s.size().0.abs_diff(3810) < 40 && s.size().1.abs_diff(3804) < 40, "{:?}", s.size());
     }
+}
+
+#[test]
+fn frames_exposed_otherwise_are_brought_to_the_shortest() {
+    let d = tmp_dir("import-exposures");
+    let (from, into) = (d.join("card"), d.join("roll"));
+    std::fs::create_dir(&from).unwrap();
+    // The same film, at 1/3 of a second, at 1/30 (0.314 and 1/32 s really) and unsaid; bare light on its left.
+    let film = [0.02, 0.04, 0.03];
+    let shot = |name: &str, light: f32, time| {
+        let v = sensor(64, 48, |x, _| if x < 16 { [1.2; 3] } else { film.map(|v| v * light) });
+        std::fs::write(from.join(name), dng_of(64, 48, &v, time, |_| ())).unwrap();
+    };
+    shot("1.NEF", 10.079, Some((10, 30)));
+    shot("2.NEF", 1.0, Some((10, 300)));
+    let a = raw_args(&from, &into, FilmArg::Color);
+    import(&a, &Stderr).unwrap();
+    let scan = |n: u32| tiff::read(&into.join(format!("{n:02}.tiff"))).unwrap();
+    for n in [1, 2] {
+        let p = pixel(&scan(n), 40, 20);
+        assert!(p.iter().zip(film).all(|(a, b)| (a / b - 1.0).abs() < 0.02), "{n}: {p:?}");
+        // How bright what saturates is, nobody knows: white.
+        assert_eq!(pixel(&scan(n), 4, 20), [1.0; 3]);
+        assert_eq!(tiff::read_meta(&into.join(format!("{n:02}.tiff"))).unwrap().exposure.unwrap().time, (10, 300));
+    }
+    // Later ones, to the roll's: what goes past white is told.
+    shot("3.NEF", 10.08, Some((10, 30)));
+    shot("4.NEF", 20.0, Some((1, 256)));
+    let told = Lines::default();
+    import(&a, &told).unwrap();
+    assert!((pixel(&scan(3), 40, 20)[1] / film[1] - 1.0).abs() < 0.02);
+    let told = told.0.lock().unwrap().join("\n");
+    assert!(told.contains("4.NEF: exposed less than the roll's others") && !told.contains("3.NEF: exposed less"), "{told}");
+    // A slide is shown as it was taken.
+    let slides = d.join("slides");
+    import(&raw_args(&from.join("1.NEF"), &slides, FilmArg::Slide), &Stderr).unwrap();
+    assert_eq!(tiff::read_meta(&slides.join("01.tiff")).unwrap().exposure, None);
+}
+
+#[test]
+fn black_and_white_film_that_saturates_one_color_is_recovered() {
+    // Bare light along the top, clear film that fills the green alone, darker film.
+    let film = |x: u32| if x < 100 { 1.3 } else { 0.02 + 0.8 * (x - 100) as f32 / 300.0 };
+    let d = dng(400, 200, &sensor(400, 200, |x, y| if y < 40 { [1.2, 2.4, 2.0] } else { [0.5, 1.0, 0.8].map(|v| v * film(x)) }), |_| ());
+    let head = Head::of(&d).unwrap();
+    let made = |gray| raw::decode(&d, &head, Some(raw::Negative { gain: 0.5, gray })).unwrap().image;
+    let (bw, color) = (made(true), made(false));
+    assert!((pixel(&bw, 50, 120)[1] - 0.65).abs() < 0.01, "{:?}", pixel(&bw, 50, 120));
+    // Color film's channels are not alike: what is lost is.
+    assert!((0.49..0.54).contains(&pixel(&color, 50, 120)[1]), "{:?}", pixel(&color, 50, 120));
+    for img in [bw, color] {
+        assert!((pixel(&img, 250, 120)[1] - 0.21).abs() < 0.01, "{:?}", pixel(&img, 250, 120));
+        // The bare light stays white: it is not the film's base.
+        assert_eq!(pixel(&img, 50, 10), [1.0; 3]);
+    }
+}
+
+/// The lines told.
+#[derive(Default)]
+struct Lines(std::sync::Mutex<Vec<String>>);
+
+impl Report for Lines {
+    fn event(&self, _: Event) {}
+    fn line(&self, s: String) {
+        self.0.lock().unwrap().push(s);
+    }
+}
+
+#[test]
+fn exposures_are_compared_by_their_real_values() {
+    let e = |time, aperture, iso| Exposure { time, aperture, iso };
+    let f8 = (80, 10);
+    let near = |a: Exposure, b: Exposure, stops: f64| assert!((a.gain(&b).log2() - stops).abs() < 1e-9, "{a} {b}: {}", a.gain(&b).log2());
+    near(e((1, 60), f8, 100), e((1, 1), f8, 100), 6.0);
+    near(e((1, 1), (11, 1), 100), e((1, 1), f8, 100), 1.0);
+    near(e((1, 1), f8, 320), e((1, 1), f8, 100), -5.0 / 3.0);
+    // Halves of a stop, and a time counted by hand.
+    near(e((1, 45), f8, 100), e((1, 1), f8, 100), 5.5);
+    near(e((10, 13), f8, 100), e((10, 20), f8, 100), -2.0 / 3.0);
+    // What is not said is as in the others.
+    near(e((1, 2), (0, 0), 0), e((1, 1), (0, 0), 0), 1.0);
+    assert_eq!(e((1, 60), f8, 100).to_string(), "1/60 s, f/8, ISO 100");
+    assert_eq!(e((13, 10), (0, 0), 0).to_string(), "1.3 s");
+    assert!(!e((1, 0), f8, 100).is_real() && !e((0, 1), f8, 100).is_real());
+}
+
+#[test]
+fn the_resolution_is_measured_on_the_pictures_edges() {
+    let d = tmp_dir("import-edges");
+    let (from, into) = (d.join("card"), d.join("roll"));
+    std::fs::create_dir(&from).unwrap();
+    // 36 x 24 mm of picture on 1440 x 960 pixels, 1016 dpi, clear film around it.
+    let (w, h) = (1600u32, 1068u32);
+    for n in 0..3u32 {
+        let v = sensor(w, h, |x, y| {
+            let inside = (80..1520).contains(&x) && (54..1014).contains(&y);
+            let v = if inside { 0.15 + 0.1 * ((x + 97 * n) as f32 / 90.0).sin() * (y as f32 / 70.0).cos() } else { 0.7 };
+            [v * 0.6, v, v * 0.8]
+        });
+        std::fs::write(from.join(format!("{n}.NEF")), dng(w, h, &v, |_| ())).unwrap();
+    }
+    let a = ImportArgs { frame_size: FrameSize::parse("135").ok(), resolution: None, ..raw_args(&from, &into, FilmArg::Bw) };
+    import(&a, &Stderr).unwrap();
+    let dpi = |n: u32| tiff::dpi(&into.join(format!("{n:02}.tiff"))).unwrap();
+    assert!(dpi(1).abs_diff(1016) < 12 && dpi(2) == dpi(1) && dpi(3) == dpi(1), "{}", dpi(1));
+    // One more, alone: the roll's.
+    std::fs::write(from.join("9.NEF"), dng(w, h, &sensor(w, h, |_, _| [0.3; 3]), |_| ())).unwrap();
+    import(&a, &Stderr).unwrap();
+    assert_eq!(dpi(4), dpi(1));
 }
