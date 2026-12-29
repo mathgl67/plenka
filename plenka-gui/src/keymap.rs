@@ -365,6 +365,7 @@ const SECTIONS: &[Section] = &[
             row(SCAN, &[(Act::Preview, &[ctrl(Key::P)])], "on it: preview the holder"),
             row(SCAN, &[(Act::Scan, &[ctrl(Key::Enter)])], "scan the frames of the preview; the roll comes back with the first one"),
             row(SCAN, &[(Act::RemoveArea, &[key(Key::Delete), key(Key::Backspace)])], "remove the selected frame of the holder"),
+            row(SCAN, &[(Act::TurnRight, &[key(Key::R)]), (Act::TurnLeft, &[shift(Key::R)])], "turn the preview right, left, on the screen only"),
             note(SCAN, "arrows", "move the selected frame of the holder (Shift: 1 mm)"),
         ],
     },

@@ -44,6 +44,11 @@ says what the scanner is doing, and for how long.
 If you then choose another film, place or format, the preview is dimmed and
 marked **Out of date**: make it again.
 
+**Turn the preview** (<kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd>) shows it turned by
+quarters, to see the pictures upright. It is on the screen only: the frames are
+scanned, numbered and saved as before. The next previews are shown turned
+the same way.
+
 ## 4. Frames
 
 Check the frames found. One with a **?** by its number is to be looked at first;

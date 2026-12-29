@@ -228,12 +228,21 @@ impl App {
     }
 
     /// The next batch: on the Scan screen, Ctrl+P previews the holder for the
-    /// roll open, and Ctrl+Enter scans the frames found.
+    /// roll open, Ctrl+Enter scans the frames found, R turns the preview.
     fn scan_keys(&mut self, ctx: &egui::Context) {
         if self.pressed(ctx, Act::Preview) && !self.scan.busy() {
             self.scan.preview(&self.work.tx, ctx);
         } else if self.pressed(ctx, Act::Scan) && self.scan.ready() {
             self.scan.scan(&self.work.tx, ctx);
+        }
+        if self.screen != Screen::Scan {
+            return;
+        }
+        if self.pressed(ctx, Act::TurnLeft) {
+            self.scan.turn(-1);
+        }
+        if self.pressed(ctx, Act::TurnRight) {
+            self.scan.turn(1);
         }
     }
 

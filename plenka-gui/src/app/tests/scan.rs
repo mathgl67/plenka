@@ -480,6 +480,74 @@ fn a_failed_scan_is_told_on_the_light_table() {
     assert!(h.state().errors.is_empty() && h.state().log.iter().any(|l| l == "scan: no scanner"));
 }
 
+/// The preview turned on the screen: the frames stay in the scanner's axes;
+/// dragged and moved by the arrows as they are seen; the turn is kept.
+#[test]
+fn the_preview_turned_on_the_screen_only() {
+    let d = synthetic_roll("turned-preview", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let s = &mut h.state_mut().scan;
+    (s.resolution, s.ice, s.preview_resolution) = (100, false, 200);
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.state_mut().screen = Screen::Scan;
+    h.run_steps(2);
+    // Nothing to turn yet.
+    h.key_press(egui::Key::R);
+    h.run_steps(2);
+    assert_eq!(h.state().scan.choices().turned, 0);
+    h.get(By::new().role(Role::Button).label("Preview")).click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    h.run_steps(2);
+    let areas = h.state().scan.areas.clone();
+    let flat = h.state().scan.on_screen.unwrap();
+    h.get_by_label("Turn right").click();
+    h.run_steps(2);
+    let s = &h.state().scan;
+    let (img, size) = (s.on_screen.unwrap(), s.size_mm().unwrap());
+    assert!((img.aspect_ratio() * flat.aspect_ratio() - 1.0).abs() < 1e-3, "{flat:?} {img:?}");
+    assert_eq!((s.choices().turned, &s.areas), (1, &areas));
+    // Seen turned clockwise: the scanner's y goes to the left, its x down.
+    let r = areas[1];
+    let scale = img.height() / size.0 as f32;
+    let p = img.right_top() + egui::vec2(-(r.1 + r.3 / 2.0) as f32, (r.0 + r.2 / 2.0) as f32) * scale;
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.event(egui::Event::PointerMoved(p));
+    h.run_steps(1);
+    h.event(button(p, true));
+    h.run_steps(1);
+    for k in 1..=4 {
+        h.event(egui::Event::PointerMoved(p + egui::vec2(5.0 * k as f32, 0.0)));
+        h.run_steps(1);
+    }
+    // Not turned under the drag.
+    h.key_press(egui::Key::R);
+    h.run_steps(1);
+    h.event(button(p + egui::vec2(20.0, 0.0), false));
+    h.run_steps(2);
+    let s = &h.state().scan;
+    let now = s.areas[1];
+    assert_eq!((s.selected, s.choices().turned, s.areas[0]), (Some(1), 1, areas[0]));
+    assert!(now.1 < r.1 - 1.0 && (now.0 - r.0).abs() < 1e-9 && (now.2 - r.2).abs() < 1e-9 && (now.3 - r.3).abs() < 1e-9, "{r:?} {now:?}");
+    // The arrows too: down on the screen is the scanner's right.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    h.run_steps(2);
+    let down = h.state().scan.areas[1];
+    assert!((down.0 - now.0 - 1.0).abs() < 1e-9 && (down.1 - now.1).abs() < 1e-9, "{now:?} {down:?}");
+    // Its size told as it is seen.
+    h.get_by_label(&format!("Frame 3: {:.1} x {:.1} mm", down.3, down.2));
+    // Left twice, from the keys: a quarter to the left.
+    for _ in 0..2 {
+        h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+        h.run_steps(2);
+    }
+    assert_eq!((h.state().scan.choices().turned, h.state().scan.areas[1]), (3, down));
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(h.state().scan.areas, areas[..1]);
+}
+
 /// Delete while a frame of the holder is dragged: the drag ends with it.
 #[test]
 fn a_frame_of_the_holder_removed_during_its_drag() {

@@ -543,6 +543,10 @@ fn shots() {
     h.state_mut().scan.selected = Some(1);
     h.run_steps(2);
     shot(&mut h, "scan");
+    h.state_mut().scan.turn(1);
+    h.run_steps(2);
+    shot(&mut h, "scan-turned");
+    h.state_mut().scan.turn(-1);
     // One moved up to be short, then another film: the preview out of date.
     let last = h.state().scan.areas.len() - 1;
     h.state_mut().scan.areas[last].3 *= 0.6;

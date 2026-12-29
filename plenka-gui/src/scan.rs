@@ -8,7 +8,8 @@
 use crate::look::over;
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
-use crate::rects::{canvas, zoom_label, Editor, Placed, Zoom};
+use crate::icons::{self, Icon};
+use crate::rects::{canvas, paint_turned, turned, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Msg, Opener, ToApp};
 use eframe::egui;
 use plenka_filmscan::frames::Fit;
@@ -153,11 +154,13 @@ pub struct Choices {
     pub margin: f64,
     /// Detection: the shortest frame, mm.
     pub min_frame: f64,
+    /// The preview shown turned: quarters, clockwise.
+    pub turned: u8,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0 }
+        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0 }
     }
 }
 
@@ -206,6 +209,9 @@ pub struct ScanScreen {
     #[cfg(test)]
     pub on_screen: Option<egui::Rect>,
     zoom: Zoom,
+    /// The preview is shown turned by so many quarters, clockwise; the frames
+    /// (`areas`) stay in the scanner's axes.
+    turned: u8,
     job: Option<Job>,
     /// What the person has to do for the work to go on.
     asked: Option<&'static str>,
@@ -252,6 +258,7 @@ impl ScanScreen {
             #[cfg(test)]
             on_screen: None,
             zoom: Zoom::default(),
+            turned: c.turned,
             job: None,
             asked: None,
             ejects: false,
@@ -317,6 +324,7 @@ impl ScanScreen {
             ice: self.ice,
             margin: self.margin,
             min_frame: self.min_frame,
+            turned: self.turned,
         }
     }
 
@@ -344,6 +352,7 @@ impl ScanScreen {
         if (MIN_FRAME_MM).contains(&c.min_frame) {
             self.min_frame = c.min_frame;
         }
+        self.turned = c.turned % 4;
     }
 
     /// How the preview is looked at.
@@ -749,7 +758,8 @@ impl ScanScreen {
             ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
         });
         if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
-            let (_, _, w, h) = self.areas[i];
+            // As it is seen on the preview.
+            let (_, _, w, h) = turned(self.areas[i], (0.0, 0.0), self.turned).0;
             ui.horizontal(|ui| {
                 ui.label(tr!("Frame {}: {} mm", first as usize + i, format!("{w:.1} x {h:.1}")));
                 if ui.add_enabled(idle, egui::Button::new(tr!("Remove"))).clicked() {
@@ -815,6 +825,9 @@ impl ScanScreen {
         };
         if preview.on_hover_text(hover).clicked() {
             self.preview(tx, &ctx);
+        }
+        if self.previewed() {
+            self.turn_row(ui);
         }
         step_heading(ui, 4, tr!("Frames"), now);
         self.frames_found(ui, idle);
@@ -898,6 +911,31 @@ impl ScanScreen {
         self.editor.drop_drag();
     }
 
+    /// Show the preview turned a quarter more, right (1) or left (-1). Only
+    /// what is seen: the frames are scanned as before.
+    pub fn turn(&mut self, quarters: i32) {
+        // A drag under way is in the axes shown.
+        let Some(shown) = self.shown.as_ref().filter(|_| !self.editor.dragging()) else { return };
+        let size = shown.texture.resolution_vec2();
+        for _ in 0..quarters.rem_euclid(4) {
+            self.zoom.turn(if self.turned % 2 == 1 { size.yx() } else { size });
+            self.turned = (self.turned + 1) % 4;
+        }
+    }
+
+    /// The buttons that turn the preview.
+    fn turn_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(tr!("Turn the preview"));
+            for (icon, name, act, quarters) in [(Icon::TurnLeft, tr!("Turn left"), Act::TurnLeft, -1), (Icon::TurnRight, tr!("Turn right"), Act::TurnRight, 1)] {
+                let hover = keymap::hint(tr!("{}: on the screen only, the scans stay as they are", name), act);
+                if icons::button(ui, icon, name, &hover).clicked() {
+                    self.turn(quarters);
+                }
+            }
+        });
+    }
+
     /// The holder's preview with the frames on it, to edit.
     pub fn preview_ui(&mut self, ui: &mut egui::Ui) {
         let Some(shown) = &self.shown else {
@@ -914,14 +952,19 @@ impl ScanScreen {
             return;
         };
         let stale = self.stale();
-        let size_mm = shown.size_mm;
+        let (held_mm, quarters) = (shown.size_mm, self.turned);
         let size = shown.texture.resolution_vec2();
+        let size = if quarters % 2 == 1 { size.yx() } else { size };
         let texture = shown.texture.id();
         // An outdated preview is looked at, not edited.
         let idle = !self.busy() && !stale;
         let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, (crate::rects::SCAN_FILL, None), &|_, _, _| idle);
         let painter = ui.painter_at(area);
-        painter.image(texture, img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::from_gray(if stale { 90 } else { 255 }));
+        paint_turned(&painter, texture, img, quarters, egui::Color32::from_gray(if stale { 90 } else { 255 }));
+        // The frames as they are seen, edited there.
+        let size_mm = turned((0.0, 0.0, 0.0, 0.0), held_mm, quarters).1;
+        let seen: Vec<AreaMm> = self.areas.iter().map(|&a| turned(a, held_mm, quarters).0).collect();
+        let mut areas = seen.clone();
         let at = Placed { img, size_mm };
         #[cfg(test)]
         {
@@ -931,25 +974,34 @@ impl ScanScreen {
             // A job began: its end changes the frames.
             self.editor.drop_drag();
         } else {
-            self.editor.edit(ui, &resp, &at, &mut self.areas, &mut self.selected);
+            self.editor.edit(ui, &resp, &at, &mut areas, &mut self.selected);
         }
         let keys = idle && !ui.ctx().egui_wants_keyboard_input();
-        if keys
-            && keymap::pressed(ui.ctx(), Act::RemoveArea, keymap::place::SCAN)
-            && let Some(i) = self.selected
-        {
-            self.remove(i);
-        }
-        // The arrows move the selected frame: 0.1 mm, 1 mm with Shift.
-        if keys && let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
+        // The arrows move the selected frame, as it is seen: 0.1 mm, 1 mm
+        // with Shift.
+        if keys && let Some(i) = self.selected.filter(|&i| i < areas.len()) {
             let (dx, dy) = ui.input_mut(|inp| {
                 let mm = if inp.modifiers.shift { 1.0 } else { 0.1 };
                 let mut n = |k| inp.count_and_consume_key(egui::Modifiers::NONE, k) as f64 * mm;
                 (n(egui::Key::ArrowRight) - n(egui::Key::ArrowLeft), n(egui::Key::ArrowDown) - n(egui::Key::ArrowUp))
             });
             if dx != 0.0 || dy != 0.0 {
-                self.areas[i] = crate::rects::moved(self.areas[i], (dx, dy), size_mm);
+                areas[i] = crate::rects::moved(areas[i], (dx, dy), size_mm);
             }
+        }
+        // Back in the scanner's axes, those changed alone: the others stay as
+        // detection gave them, to the bit (`doubts`).
+        self.areas.resize(areas.len(), (0.0, 0.0, 0.0, 0.0));
+        for (i, a) in areas.iter().enumerate().filter(|&(i, a)| seen.get(i) != Some(a)) {
+            let back = turned(*a, size_mm, 4 - quarters).0;
+            self.areas[i] = crate::rects::moved(back, (0.0, 0.0), held_mm);
+        }
+        if keys
+            && keymap::pressed(ui.ctx(), Act::RemoveArea, keymap::place::SCAN)
+            && let Some(i) = self.selected.filter(|&i| i < areas.len())
+        {
+            self.remove(i);
+            areas.remove(i);
         }
         let first = self.batch().map_or(1, |b| b.1);
         let scanning = match self.job {
@@ -957,7 +1009,7 @@ impl ScanScreen {
             _ => None,
         };
         let doubts = self.doubts();
-        for (i, a) in self.areas.iter().enumerate() {
+        for (i, a) in areas.iter().enumerate() {
             let r = at.on_screen(a);
             let (color, width) = if self.selected == Some(i) || scanning == Some(i) {
                 (egui::Color32::from_rgb(80, 200, 255), 2.5)
@@ -1241,7 +1293,7 @@ mod tests {
     #[test]
     fn choices_kept_if_valid() {
         let mut s = ScanScreen::new(work::usb_scanner());
-        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0 };
+        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3 };
         s.choose(mine.clone());
         assert_eq!(s.choices(), mine);
         s.choose(Choices { frame_size: "9x9".into(), resolution: 1, preview_resolution: 150, samples: 9, margin: 1e9, min_frame: -1.0, ..Choices::default() });

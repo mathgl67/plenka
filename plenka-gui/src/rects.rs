@@ -24,6 +24,14 @@ pub struct Zoom {
     panning: bool,
 }
 
+impl Zoom {
+    /// The image, of `size` pixels as it is shown, turned a quarter clockwise:
+    /// its same point stays at the middle.
+    pub fn turn(&mut self, size: egui::Vec2) {
+        self.center = egui::pos2(size.y - self.center.y, self.center.x);
+    }
+}
+
 /// Room for an image of `size` pixels, looked at through `zoom`: dragged
 /// to move, scrolled to zoom around the pointer, double-clicked for 100 %
 /// or the whole image, + and − to zoom, F to fit, 1 for 100 %; `scale_to`:
@@ -321,6 +329,26 @@ pub fn moved(a: AreaMm, (dx, dy): (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm 
     (clamp(a.0 + dx, 0.0, wmm - a.2), clamp(a.1 + dy, 0.0, hmm - a.3), a.2, a.3)
 }
 
+/// `a`, in an image of `size` mm, where it is once the image is turned by
+/// `quarters` clockwise; and the image's size then.
+pub fn turned(a: AreaMm, size: (f64, f64), quarters: u8) -> (AreaMm, (f64, f64)) {
+    (0..quarters % 4).fold((a, size), |((x, y, w, h), (wmm, hmm)), _| ((hmm - y - h, x, h, w), (hmm, wmm)))
+}
+
+/// Paint an image over `img`, turned by `quarters` clockwise.
+pub fn paint_turned(painter: &egui::Painter, texture: egui::TextureId, img: egui::Rect, quarters: u8, tint: egui::Color32) {
+    // Both clockwise from the top left.
+    let corners = [img.left_top(), img.right_top(), img.right_bottom(), img.left_bottom()];
+    let of = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (k, &pos) in corners.iter().enumerate() {
+        mesh.vertices.push(egui::epaint::Vertex { pos, uv: of[(k + 4 - quarters as usize % 4) % 4], color: tint });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
 /// `a` with its `edges` (left, right, top, bottom) moved by `(dx, dy)` mm,
 /// within an image of `size` mm, no smaller than `min_mm`; the opposite
 /// edges stay.
@@ -394,6 +422,22 @@ mod tests {
         assert_eq!(moved(a, (-50.0, 100.0), IMAGE), (0.0, 30.0, 30.0, 20.0));
         // Larger than the image: pinned to its corner, not a panic.
         assert_eq!(moved((0.0, 0.0, 120.0, 20.0), (5.0, 0.0), IMAGE).0, 0.0);
+    }
+
+    #[test]
+    fn turned_with_the_image_and_back() {
+        let a = (10.0, 5.0, 30.0, 20.0);
+        // Clockwise: what was at the left is at the top.
+        assert_eq!(turned(a, IMAGE, 1), ((25.0, 10.0, 20.0, 30.0), (50.0, 100.0)));
+        assert_eq!(turned(a, IMAGE, 2), ((60.0, 25.0, 30.0, 20.0), IMAGE));
+        for q in 0..4 {
+            let (b, size) = turned(a, IMAGE, q);
+            assert_eq!(turned(b, size, 4 - q), (a, IMAGE), "{q}");
+        }
+        // The point looked at is the same one.
+        let mut z = Zoom { scale: Some(1.0), center: egui::pos2(10.0, 5.0), ..Zoom::default() };
+        z.turn(egui::vec2(100.0, 50.0));
+        assert_eq!(z.center, egui::pos2(45.0, 10.0));
     }
 
     #[test]

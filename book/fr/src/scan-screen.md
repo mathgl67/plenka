@@ -46,6 +46,11 @@ Pendant ce temps, il dit ce que fait le scanner, et depuis combien de temps.
 Un autre film, une autre place ou un autre format choisi ensuite : l'aperçu est
 assombri, **Périmé**, et il est à refaire.
 
+**Tourner l'aperçu** (<kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd>) le montre tourné par
+quarts de tour, pour voir les images à l'endroit. À l'écran seulement : les vues
+sont numérisées, numérotées et enregistrées comme avant. Les aperçus suivants
+sont montrés tournés de même.
+
 ## 4. Vues
 
 Vérifiez les vues trouvées. Une vue avec un **?** près de son numéro est à
