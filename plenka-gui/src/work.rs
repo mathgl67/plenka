@@ -98,11 +98,11 @@ pub enum Msg {
     Picture { round: u64, path: PathBuf, result: Result<Box<Seen>, String> },
     /// The import reached picture `index` of `count`; it is over.
     ImportAt { round: u64, index: usize, count: usize },
-    Imported { round: u64, result: Result<Imported, String> },
+    Imported { round: u64, result: Result<Box<Imported>, String> },
     /// A picture that arrived in the folder watched is being imported; it is, or not;
     /// the folder is no longer watched.
     WatchBegins(PathBuf),
-    Watched { path: PathBuf, result: Result<Imported, String> },
+    Watched { path: PathBuf, result: Result<Box<Imported>, String> },
     WatchDone(Result<(), String>),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
@@ -1089,7 +1089,7 @@ pub fn import(args: ImportArgs, round: u64, to: ToApp) {
     std::thread::spawn(move || {
         let r = ImportReport { to, round };
         let result = guarded(|| plenka_roll::import::import(&args, &r));
-        r.to.send(Msg::Imported { round, result: result.map_err(|e| format!("{e:#}")) });
+        r.to.send(Msg::Imported { round, result: result.map(Box::new).map_err(|e| format!("{e:#}")) });
     });
 }
 
@@ -1101,7 +1101,7 @@ pub fn watch(args: ImportArgs, there: bool, to: ToApp) {
         let result = guarded(|| {
             plenka_roll::import::watch(&args, there, &to, &mut |w| to.send(match w {
                 Watched::Begins(path) => Msg::WatchBegins(path),
-                Watched::Done(path, result) => Msg::Watched { path, result: result.map_err(told) },
+                Watched::Done(path, result) => Msg::Watched { path, result: result.map(Box::new).map_err(told) },
             }))
         });
         to.send(Msg::WatchDone(result.map_err(told)));

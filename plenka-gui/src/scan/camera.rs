@@ -102,7 +102,7 @@ impl ScanScreen {
     }
 
     /// A picture of the folder came: the frame it made.
-    pub(super) fn picture_came(&mut self, path: &Path, result: Result<Imported, String>) -> Option<Scanned> {
+    pub(super) fn picture_came(&mut self, path: &Path, result: Result<Box<Imported>, String>) -> Option<Scanned> {
         let Some(Job::Watch { args, taken, now }) = &mut self.job else { return None };
         *now = None;
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();

@@ -179,7 +179,7 @@ fn proposed_stopped_and_dropped() {
     h.get_by_label_contains("the disk is full");
     // Some could not be: they stay, and why.
     let failed = vec![(d.join("neg.tif"), "the file changed meanwhile".to_string())];
-    h.state_mut().import_told(&ctx, Msg::Imported { round, result: Ok(plenka_roll::import::Imported { failed, stopped: true, ..Default::default() }) });
+    h.state_mut().import_told(&ctx, Msg::Imported { round, result: Ok(Box::new(plenka_roll::import::Imported { failed, stopped: true, ..Default::default() })) });
     h.run_steps(3);
     h.get_by_label("Not imported: 1 picture");
     h.get_by_label("the file changed meanwhile");
