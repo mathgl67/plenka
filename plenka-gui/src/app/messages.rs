@@ -363,7 +363,7 @@ impl App {
                 m @ (Msg::Picture { .. } | Msg::ImportAt { .. } | Msg::Imported { .. }) => self.import_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
-                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) | Msg::WatchBegins(_) | Msg::Watched { .. } | Msg::WatchDone(_) => {}
+                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) | Msg::WatchBegins(_) | Msg::Watched { .. } | Msg::WatchDone(_) | Msg::Camera(_) => {}
             }
         }
         let new = !scanned.is_empty();
@@ -558,7 +558,8 @@ impl App {
             self.save();
             self.resolve();
         }
-        if s.first {
+        // The live view stays in front of the next frame to take.
+        if s.first && !self.scan.driving() {
             self.screen = Screen::Roll;
         }
         self.add_frame(ctx, &s.path);

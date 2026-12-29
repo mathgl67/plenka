@@ -6,13 +6,16 @@
 use super::*;
 use std::collections::{BTreeMap, VecDeque};
 
-/// The size of its raw files: with their header, whole packets.
+/// The size of its raw files, unless told otherwise: with their header, whole packets.
 pub const NEF: usize = 3 * CHUNK - HEADER;
 
 #[derive(Default)]
 pub struct Camera {
     pub session: bool,
     pub media: u8,
+    /// What it gives for each picture, and in its live view: extensions and files, a JPEG.
+    pub files: Vec<(&'static str, Vec<u8>)>,
+    pub view: Vec<u8>,
     /// The settings written, by their numbers; those of the start are in `value`.
     pub settings: BTreeMap<u32, Vec<u8>>,
     pub controlled: bool,
@@ -59,6 +62,7 @@ impl Camera {
         }
         match property {
             0x5001 => vec![80],
+            0x5004 => vec![6],
             0x5007 => 320u16.to_le_bytes().to_vec(),
             0x500A => 0x8010u16.to_le_bytes().to_vec(),
             0x500E => 3u16.to_le_bytes().to_vec(),
@@ -75,10 +79,12 @@ impl Camera {
         if self.media != 1 {
             return;
         }
-        for (ext, len) in [("JPG", 1000), ("NEF", NEF)] {
+        let raw_only = self.value(0x5004) == [4];
+        let files = if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
+        for (ext, bytes) in files.into_iter().filter(|f| !(raw_only && f.0 == "JPG")) {
             self.taken += 1;
             let n = self.taken + if ext == "NEF" { 0x0F00_0000 } else { 0x2F00_0000 };
-            self.pictures.insert(n, (format!("DSC_0000.{ext}"), vec![0xA5; len]));
+            self.pictures.insert(n, (format!("DSC_0000.{ext}"), bytes));
             self.events.push((0xC101, n));
         }
         self.events.push((0xC102, 0));
@@ -113,7 +119,7 @@ impl Camera {
                 d.extend([0, 0]);
                 d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207]));
                 d.extend(codes(&[0x4002]));
-                d.extend(codes(&[0x5001, 0x5007, 0x500A, 0x500E, 0x500F]));
+                d.extend(codes(&[0x5001, 0x5004, 0x5007, 0x500A, 0x500E, 0x500F]));
                 d.extend([codes(&[]), codes(&[0x3801])].concat());
                 d.extend([text("Nikon Corporation"), text("D750"), text("V1.15"), text("1")].concat());
                 data = Some(d);
@@ -145,6 +151,7 @@ impl Camera {
             0x1014 => {
                 let now = self.value(first);
                 let (kind, all): (u16, &[u32]) = match first {
+                    0x5004 => (2, &[0, 1, 2, 4, 5, 6]),
                     0x5007 => (4, &[320, 400, 560, 800]),
                     0x500F => (4, &[100, 200, 1600]),
                     0xD100 => (6, &[1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 1 << 16 | 1, 0xFFFF_FFFF]),
@@ -178,7 +185,7 @@ impl Camera {
             0x9203 => {
                 let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
                 let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
-                data = Some([&[0; 8][..], &numbers, &[0; 360], &[0xFF, 0xD8, 0xFF, 0xE0]].concat());
+                data = Some([&[0; 8][..], &numbers, &[0; 360], if self.view.is_empty() { &[0xFF, 0xD8, 0xFF, 0xE0] } else { &self.view[..] }].concat());
                 OK
             }
             0x9204 => {
@@ -268,5 +275,8 @@ impl Bus for Camera {
         512
     }
 
-    fn sleep(&mut self, _: Duration) {}
+    // Hardly any time: its answers do not depend on it.
+    fn sleep(&mut self, _: Duration) {
+        std::thread::sleep(Duration::from_micros(100));
+    }
 }

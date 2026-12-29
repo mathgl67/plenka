@@ -21,6 +21,24 @@ pub trait Bus {
     }
 }
 
+impl Bus for Box<dyn Bus + Send> {
+    fn send(&mut self, data: &[u8]) -> Result<()> {
+        (**self).send(data)
+    }
+
+    fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
+        (**self).receive(max)
+    }
+
+    fn packet(&self) -> usize {
+        (**self).packet()
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        (**self).sleep(time)
+    }
+}
+
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The camera on USB.

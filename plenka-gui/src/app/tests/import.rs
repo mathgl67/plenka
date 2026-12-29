@@ -199,6 +199,7 @@ fn a_camera_s_pictures_join_the_roll_as_they_arrive() {
     h.state_mut().screen = Screen::Scan;
     h.run_steps(3);
     click(&mut h, "Camera");
+    click(&mut h, "By its folder");
     // Asked in their order: the format, then the folder.
     let off = |h: &Harness<'_, App>| h.get_by_label("Watch the folder").accesskit_node().is_disabled();
     assert!(off(&h));
@@ -239,4 +240,87 @@ fn a_camera_s_pictures_join_the_roll_as_they_arrive() {
     h.state_mut().open_folder(&ctx, &other);
     wait(&mut h, "the end", |a| !a.scan.watching());
     assert_eq!(h.state().scan.status.clone().unwrap().unwrap(), "2 pictures added to the roll");
+}
+
+/// A camera for the tests: `file` for each picture, a color negative in its live view.
+pub(super) fn film_camera(file: &Path) -> crate::work::Connect {
+    use plenka_drivers::ptp::simulator::Camera;
+    // A window with a sun in it, on its orange base, as the camera shows it.
+    let (w, h) = (640u16, 424u16);
+    let v = |x: i32, y: i32| {
+        let sun = (x - 420).pow(2) + (y - 130).pow(2) < 2500;
+        let edge = !(20..620).contains(&x) || !(20..404).contains(&y);
+        let t = if edge { 1.0 } else if sun { 0.12 } else { 0.25 + 0.5 * f64::from(y) / 424.0 };
+        [230.0, 150.0, 95.0].map(|b: f64| (b * t) as u8)
+    };
+    let rgb: Vec<u8> = (0..i32::from(h)).flat_map(|y| (0..i32::from(w)).flat_map(move |x| v(x, y))).collect();
+    let mut view = Vec::new();
+    jpeg_encoder::Encoder::new(&mut view, 95).encode(&rgb, w, h, jpeg_encoder::ColorType::Rgb).unwrap();
+    let file = std::fs::read(file).unwrap();
+    std::sync::Arc::new(move || Ok(Box::new(Camera::with(|c| (c.view, c.files) = (view.clone(), vec![("TIF", file.clone())])))))
+}
+
+/// A camera driven: connected, seen, set, released; its picture joins the roll while the
+/// live view stays in front, then it is let go.
+#[test]
+fn a_camera_driven_takes_the_roll_s_pictures() {
+    let d = plenka_roll::testutil::tmp_dir("gui-tether");
+    let roll = d.join("2026-041");
+    write(&d.join("p.tif"), 1, false);
+    let mut h = harness(roll.clone(), false);
+    h.state_mut().screen = Screen::Scan;
+    h.state_mut().scan.camera.connect = film_camera(&d.join("p.tif"));
+    h.run_steps(3);
+    click(&mut h, "Camera");
+    assert!(h.get_by_label("Connect the camera").accesskit_node().is_disabled(), "no format");
+    let scan = &mut h.state_mut().scan;
+    (scan.frame_size, scan.film) = ("135".into(), crate::scan::Film::Slide);
+    h.run_steps(3);
+    click(&mut h, "Connect the camera");
+    assert!(h.state().scan.driving() && h.state().files_busy());
+    let shown = |h: &Harness<'_, App>, text: &str| h.query_by_label_contains(text).is_some();
+    let until = |h: &mut Harness<'_, App>, text: &str| {
+        for _ in 0..400 {
+            if shown(h, text) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            h.step();
+        }
+        panic!("no {text}");
+    };
+    until(&mut h, "D750, battery 80%");
+    until(&mut h, "sharpness: 100%");
+    click(&mut h, ">>>");
+    click(&mut h, ">>>");
+    until(&mut h, "end of its travel");
+    click(&mut h, "Take the picture");
+    wait(&mut h, "the picture", |a| a.frames.len() == 1);
+    until(&mut h, "1 picture taken");
+    let a = h.state();
+    assert!(a.screen == Screen::Scan && a.errors.is_empty() && a.scan.driving());
+    assert!(a.resolved.as_ref().unwrap().roll.film == RollFilm::Slide);
+    // The camera's file is a scan now.
+    wait(&mut h, "its file gone", |a| plenka_roll::camera::left_there(a.dir.as_ref().unwrap()).is_empty());
+    click(&mut h, "1:1");
+    until(&mut h, "sharpness: 100%");
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    assert_eq!(h.state().scan.status.clone().unwrap().unwrap(), "1 picture added to the roll");
+    settle(&mut h);
+}
+
+/// No camera, or one another program has: told, and nothing is left under way.
+#[test]
+fn a_camera_not_there_is_told() {
+    let d = plenka_roll::testutil::tmp_dir("gui-no-camera");
+    let mut h = harness(d.join("roll"), false);
+    h.state_mut().screen = Screen::Scan;
+    let scan = &mut h.state_mut().scan;
+    (scan.camera.chosen, scan.frame_size) = (true, "135".into());
+    h.run_steps(3);
+    click(&mut h, "Connect the camera");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    assert!(!h.state().scan.driving());
+    assert!(matches!(&h.state().scan.status, Some(Err(e)) if e.contains("no camera in the tests")));
 }

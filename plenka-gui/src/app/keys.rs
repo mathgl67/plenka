@@ -234,8 +234,12 @@ impl App {
     /// roll open, Ctrl+Enter scans the frames found, R turns the preview.
     fn scan_keys(&mut self, ctx: &egui::Context) {
         if self.scan.camera.chosen {
-            if self.pressed(ctx, Act::Scan) && self.scan.cannot_watch().is_none() {
-                self.start_watch(ctx);
+            if self.pressed(ctx, Act::Scan) {
+                if self.scan.driving() {
+                    self.scan.shoot();
+                } else if self.scan.cannot_watch().is_none() {
+                    self.start_watch(ctx);
+                }
             }
             return;
         }

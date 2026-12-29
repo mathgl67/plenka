@@ -116,8 +116,38 @@ The screen remembers its settings and the window's size for next time.
 
 **Camera** is for film photographed with a digital camera: each picture joins the roll as
 you take it, inverted and shown on the sheet, so that a frame out of focus or badly placed
-is seen while the film is still there. plenka does not drive the camera: its program (the
-maker's, or `gphoto2`) saves the pictures in a folder, which plenka watches.
+is seen while the film is still there. How to expose, and which side of the film to
+photograph: see
+[Film photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera).
+
+### By USB: a Nikon driven by plenka
+
+Turn the camera on, plug its USB cable in and put its dial on **M**. Choose the film and its
+**format**, then **Connect the camera**. No memory card is needed: the pictures go through the
+camera's memory, and a card in it is neither written nor erased.
+
+- **Aperture**, **Shutter**, **ISO**: as the lens and the camera have them.
+- **Live view**: the film, inverted if **As a positive** is ticked, to frame it. **3x**, **6x**
+  and **1:1** magnify its middle, a click on it too. Its brightness does not follow the shutter
+  speed: judge the exposure on a picture taken.
+- **Focus**: the arrows move the lens nearer or further, by large or small steps; **Auto** lets
+  the camera focus. On **1:1**, move it until **sharpness** is highest; click on it to begin
+  again once the film has moved.
+- **Take the picture** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or the camera's own button: the
+  frame joins the roll while the live view goes on. It is taken without focusing again.
+- **Disconnect** gives the camera its own settings back.
+
+If the camera is said to be in use, another program has it: `gphoto2`, or the desktop's file
+manager; eject it there.
+
+> [!NOTE]
+> Tried on a D750 only, on Linux, and not with a film yet. With another Nikon,
+> [tell us](https://github.com/mathgl67/plenka/issues) how it went.
+
+### By its folder: any camera
+
+plenka does not drive the camera: its program (the maker's, or `gphoto2`) saves the pictures
+in a folder, which plenka watches.
 
 > [!NOTE]
 > Tried with a Nikon D750 and `gphoto2`, without a film yet. If you use it with another
@@ -142,9 +172,7 @@ gphoto2 --set-config recordingmedia=1 --capture-tethered --filename '%Y%m%d-%H%M
 the pictures go through its own memory. The names given keep each picture apart.
 
 A frame whose film saturates the camera is told at once: expose less and take it again.
-A JPEG saved beside a raw file is left out. Opening another roll ends the watching. How to
-expose, and which side of the film to photograph: see
-[Film photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera).
+A JPEG saved beside a raw file is left out. Opening another roll ends the watching.
 
 > [!TIP]
 > Epson's holders collect dust. With infrared cleaning, a frame with too

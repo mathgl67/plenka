@@ -3361,6 +3361,7 @@ dependencies = [
  "anyhow",
  "eframe",
  "egui_kittest",
+ "jpeg-encoder",
  "plenka-drivers",
  "plenka-filmscan",
  "plenka-roll",

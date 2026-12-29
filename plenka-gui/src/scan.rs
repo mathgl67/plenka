@@ -6,6 +6,7 @@
 //! folder of the roll open, numbered on after the scans already there.
 
 mod camera;
+mod tether;
 
 use crate::look::over;
 use crate::i18n::{self, tr};
@@ -172,15 +173,17 @@ pub struct Choices {
     pub turned: u8,
     /// The scanner chosen among several, as `--device` takes it.
     pub device: Option<String>,
-    /// A camera instead of a scanner, the folder of its pictures, its raw files kept.
+    /// A camera instead of a scanner, driven or its folder watched, that folder, its raw files
+    /// kept.
     pub camera: bool,
+    pub driven: bool,
     pub watched: Option<PathBuf>,
     pub keep_raw: bool,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0, device: None, camera: false, watched: None, keep_raw: false }
+        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0, device: None, camera: false, driven: true, watched: None, keep_raw: false }
     }
 }
 
@@ -368,6 +371,7 @@ impl ScanScreen {
             turned: self.turned.quarters,
             device: self.device.clone(),
             camera: self.camera.chosen,
+            driven: self.camera.driven,
             watched: self.camera.folder.clone(),
             keep_raw: self.camera.keep_raw,
         }
@@ -399,7 +403,7 @@ impl ScanScreen {
         }
         self.turned.quarters = c.turned % 4;
         self.device = c.device;
-        (self.camera.chosen, self.camera.folder, self.camera.keep_raw) = (c.camera, c.watched, c.keep_raw);
+        (self.camera.chosen, self.camera.driven, self.camera.folder, self.camera.keep_raw) = (c.camera, c.driven, c.watched, c.keep_raw);
     }
 
     /// How the preview is looked at.
@@ -508,6 +512,7 @@ impl ScanScreen {
             }
             Msg::Watched { path, result } => return Ok(self.picture_came(&path, result)),
             Msg::WatchDone(r) => self.watched(r),
+            Msg::Camera(t) => self.camera_told(t),
             Msg::ScanDone(r) => {
                 self.running = None;
                 let written = match self.job.take() {
@@ -1433,7 +1438,7 @@ mod tests {
     #[test]
     fn choices_kept_if_valid() {
         let mut s = ScanScreen::new(work::usb_scanner());
-        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3, device: Some("04b8:0151@1.4".into()), camera: true, watched: Some("cards".into()), keep_raw: true };
+        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3, device: Some("04b8:0151@1.4".into()), camera: true, driven: false, watched: Some("cards".into()), keep_raw: true };
         s.choose(mine.clone());
         assert_eq!(s.choices(), mine);
         s.choose(Choices { frame_size: "9x9".into(), resolution: 1, preview_resolution: 150, samples: 9, margin: 1e9, min_frame: -1.0, ..Choices::default() });

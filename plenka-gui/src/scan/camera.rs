@@ -3,14 +3,16 @@
 
 //! The Scan screen with a camera in the scanner's place: the folder its maker's program,
 //! or gphoto2, puts the pictures in is watched, and each one joins the roll as it comes
-//! (`plenka_roll::import::watch`).
+//! (`plenka_roll::import::watch`). One driven by USB is `tether.rs`'s: its pictures join
+//! the roll in the same way.
 
+use super::tether::Tether;
 use super::{destination, pick_folder, step_heading, Job, ScanScreen, Scanned};
 use crate::app::{in_words, notice};
 use crate::i18n::tr;
 use crate::look;
 use crate::widgets::{self, segmented, Segment};
-use crate::work::ToApp;
+use crate::work::{usb_camera, Connect, Slot, ToApp};
 use eframe::egui;
 use plenka_filmscan::frames::FrameSize;
 use plenka_roll::import::{ImportArgs, Imported};
@@ -22,10 +24,13 @@ use std::time::{Duration, Instant};
 const COUNTED: Duration = Duration::from_secs(10);
 
 /// What is asked of the camera's pictures.
-#[derive(Default)]
 pub struct Camera {
     /// The camera is chosen, not the scanner.
     pub chosen: bool,
+    /// It is driven by USB, not its folder watched; how it is opened, and the one driven.
+    pub driven: bool,
+    pub connect: Connect,
+    pub(super) tether: Option<Tether>,
     /// The folder watched.
     pub folder: Option<PathBuf>,
     /// The pictures there already are imported too: asked each time.
@@ -37,8 +42,14 @@ pub struct Camera {
     pub begin: bool,
 }
 
+impl Default for Camera {
+    fn default() -> Camera {
+        Camera { chosen: false, driven: true, connect: usb_camera(), tether: None, folder: None, there: false, keep_raw: false, counted: None, begin: false }
+    }
+}
+
 impl ScanScreen {
-    /// Whether a folder is watched.
+    /// Whether a folder is watched, or a camera driven.
     pub fn watching(&self) -> bool {
         matches!(self.job, Some(Job::Watch { .. }))
     }
@@ -56,6 +67,7 @@ impl ScanScreen {
             (None, _) => Some(tr!("Create or open a roll first: its folder receives the scans.")),
             _ if self.held => Some(tr!("The roll's scans are being protected or repaired")),
             _ if self.frame_size == "auto" => Some(tr!("Choose the film's format: the resolution is worked out from it")),
+            _ if self.camera.driven => None,
             (_, None) => Some(tr!("Choose the folder the camera's pictures arrive in")),
             (_, Some(f)) if !f.is_dir() => Some(tr!("The folder chosen is not there")),
             (Some(roll), Some(f)) if same(roll, f) => Some(tr!("This is the roll's own folder: the pictures arrive in another")),
@@ -66,7 +78,7 @@ impl ScanScreen {
     /// The pictures of the folder watched, imported into the roll open.
     fn import_args(&self) -> Option<ImportArgs> {
         Some(ImportArgs {
-            inputs: vec![self.camera.folder.clone()?],
+            inputs: if self.camera.driven { Vec::new() } else { vec![self.camera.folder.clone()?] },
             output: self.folder.clone()?,
             film: match self.film {
                 super::Film::Color => FilmArg::Color,
@@ -88,7 +100,7 @@ impl ScanScreen {
         })
     }
 
-    /// Watch the folder.
+    /// Watch the folder, or drive the camera.
     pub fn watch(&mut self, tx: &std::sync::mpsc::Sender<crate::work::Msg>, ctx: &egui::Context) {
         if self.cannot_watch().is_some() {
             return;
@@ -98,6 +110,13 @@ impl ScanScreen {
         self.status = None;
         let there = std::mem::take(&mut self.camera.there);
         let to: ToApp = self.job_report(tx, ctx);
+        if self.camera.driven {
+            let ((ask, asked), slot) = (std::sync::mpsc::channel(), Slot::default());
+            let positive = self.film != super::Film::Slide;
+            self.camera.tether = Some(Tether::new(ask, slot.clone(), positive));
+            crate::work::tether(a, self.camera.connect.clone(), asked, positive, slot, to);
+            return;
+        }
         crate::work::watch(a, there, to);
     }
 
@@ -136,6 +155,7 @@ impl ScanScreen {
             _ => 0,
         };
         self.camera.counted = None;
+        self.camera.tether = None;
         self.status = Some(match (result, taken) {
             (Err(e), _) => Err(in_words(&e)),
             (_, 1) => Ok(tr!("1 picture added to the roll").into()),
@@ -161,14 +181,27 @@ impl ScanScreen {
             () if self.folder.is_none() => 1,
             () if self.watching() => 4,
             () if self.frame_size == "auto" => 2,
-            () if self.camera.folder.as_ref().is_none_or(|f| !f.is_dir()) => 3,
+            () if !self.camera.driven && self.camera.folder.as_ref().is_none_or(|f| !f.is_dir()) => 3,
             () => 4,
         }
     }
 
     /// The panel with a camera: the steps in their order.
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new(tr!("The camera on its stand, its program (the maker's, or gphoto2) saving each picture in a folder.")).weak());
+        if self.driving() {
+            self.tether_controls(ui);
+            self.status_line(ui);
+            return;
+        }
+        let of = [
+            Segment::new(true, tr!("By USB")).hover(tr!("A Nikon driven from here: its live view, its focus, its exposure")),
+            Segment::new(false, tr!("By its folder")).hover(tr!("Any camera, driven by its own program")),
+        ];
+        let still = !self.busy();
+        if ui.add_enabled_ui(still, |ui| segmented(ui, &mut self.camera.driven, &of, true)).inner {
+            self.status = None;
+        }
+        ui.label(egui::RichText::new(if self.camera.driven { tr!("The camera on its stand, turned on, its USB cable in and its dial on M.") } else { tr!("The camera on its stand, its program (the maker's, or gphoto2) saving each picture in a folder.") }).weak());
         let (now, idle) = (self.camera_step(), !self.busy());
         step_heading(ui, 1, tr!("Roll"), now);
         let to = self.folder.as_deref().map_or_else(|| tr!("Its folder receives the scans.").to_string(), destination);
@@ -181,10 +214,14 @@ impl ScanScreen {
         if self.folder.is_some() {
             ui.add_enabled_ui(idle, |ui| self.pictures_from(ui));
         }
-        step_heading(ui, 4, tr!("Watch"), now);
+        step_heading(ui, 4, if self.camera.driven { tr!("Photograph") } else { tr!("Watch") }, now);
         if self.folder.is_some() {
             self.watch_row(ui);
         }
+        self.status_line(ui);
+    }
+
+    fn status_line(&self, ui: &mut egui::Ui) {
         match &self.status {
             Some(Ok(s)) => {
                 ui.label(s);
@@ -199,6 +236,10 @@ impl ScanScreen {
     /// The folder watched, and what is done of its pictures.
     fn pictures_from(&mut self, ui: &mut egui::Ui) {
         let c = &mut self.camera;
+        if c.driven {
+            keep_raw(ui, &mut c.keep_raw);
+            return;
+        }
         if let Some(f) = &c.folder {
             ui.add(egui::Label::new(f.display().to_string()).truncate()).on_hover_text(f.display().to_string());
         }
@@ -218,7 +259,7 @@ impl ScanScreen {
                 widgets::checkbox(ui, &mut c.there, text).on_hover_text(tr!("Those the roll has already are left out"));
             }
         }
-        widgets::checkbox(ui, &mut c.keep_raw, tr!("Keep them in the roll, as DNG")).on_hover_text(tr!("Beside the scans, to make them again from: about 25 MB a picture"));
+        keep_raw(ui, &mut c.keep_raw);
     }
 
     fn watch_row(&mut self, ui: &mut egui::Ui) {
@@ -233,7 +274,12 @@ impl ScanScreen {
             return;
         }
         let why = self.cannot_watch();
-        if widgets::primary_button(ui, why.is_none(), tr!("Watch the folder"), true).on_hover_text(tr!("Each picture that arrives is inverted and shown on the sheet")).on_disabled_hover_text(why.unwrap_or_default()).clicked() {
+        let (text, hover) = if self.camera.driven {
+            (tr!("Connect the camera"), tr!("Its live view opens here; its settings are put back at the end"))
+        } else {
+            (tr!("Watch the folder"), tr!("Each picture that arrives is inverted and shown on the sheet"))
+        };
+        if widgets::primary_button(ui, why.is_none(), text, true).on_hover_text(hover).on_disabled_hover_text(why.unwrap_or_default()).clicked() {
             self.camera.begin = true;
         }
         if let Some(why) = why {
@@ -242,7 +288,11 @@ impl ScanScreen {
     }
 
     /// The middle of the window with a camera.
-    pub(super) fn camera_ui(&self, ui: &mut egui::Ui) {
+    pub(super) fn camera_ui(&mut self, ui: &mut egui::Ui) {
+        if self.driving() {
+            self.tether_ui(ui);
+            return;
+        }
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() * 0.4);
             match &self.job {
@@ -251,12 +301,19 @@ impl ScanScreen {
                     ui.add_space(look::GAP);
                     ui.label(watching(now.as_deref(), *taken));
                 }
+                _ if self.camera.driven => {
+                    ui.label(tr!("Connect the camera to see the film here."));
+                }
                 _ => {
                     ui.label(tr!("Watch the folder, then photograph the film: each frame joins the roll as it comes."));
                 }
             }
         });
     }
+}
+
+fn keep_raw(ui: &mut egui::Ui, on: &mut bool) {
+    widgets::checkbox(ui, on, tr!("Keep them in the roll, as DNG")).on_hover_text(tr!("Beside the scans, to make them again from: about 25 MB a picture"));
 }
 
 /// What the watching is doing, in words.

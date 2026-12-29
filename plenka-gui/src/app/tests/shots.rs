@@ -727,6 +727,24 @@ fn pictures_of_the_camera() {
     settle(&mut h);
     h.state_mut().screen = Screen::Scan;
     h.state_mut().scan.camera.chosen = true;
+    let picture = card.join("p.tif");
+    let data = vec![128; 540 * 360 * 3];
+    let img = plenka_drivers::esci::job::Image { width: 540, height: 360, color: plenka_drivers::esci::job::ColorFormat::Rgb24, resolution: 300, data };
+    plenka_roll::output::write_tiff(&img, &picture).unwrap();
+    h.state_mut().scan.camera.connect = super::import::film_camera(&picture);
+    std::fs::remove_file(&picture).unwrap();
+    h.state_mut().scan.frame_size = "135".into();
+    shoot(&mut h, &out, "camera-usb");
+    h.get_by_label("Connect the camera").click();
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    shoot(&mut h, &out, "camera-driven");
+    h.state_mut().scan.stop();
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    h.state_mut().scan.camera.driven = false;
+    h.state_mut().scan.frame_size = "auto".into();
     shoot(&mut h, &out, "camera");
     h.state_mut().scan.frame_size = "135".into();
     h.state_mut().scan.camera.folder = Some(card.to_path_buf());

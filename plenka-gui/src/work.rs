@@ -12,6 +12,7 @@ use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, R
 use plenka_roll::device::Connected;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
+use plenka_roll::camera::{self, Do, Told};
 use plenka_roll::import::{ImportArgs, Imported, Source, Watched};
 use plenka_roll::settings::FilmArg;
 use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
@@ -104,6 +105,8 @@ pub enum Msg {
     WatchBegins(PathBuf),
     Watched { path: PathBuf, result: Result<Box<Imported>, String> },
     WatchDone(Result<(), String>),
+    /// A camera driven, but its live view (`Slot`).
+    Camera(Told),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -1104,6 +1107,64 @@ pub fn watch(args: ImportArgs, there: bool, to: ToApp) {
                 Watched::Done(path, result) => Msg::Watched { path, result: result.map(Box::new).map_err(told) },
             }))
         });
+        to.send(Msg::WatchDone(result.map_err(told)));
+    });
+}
+
+/// Opens the camera to drive.
+pub type Connect = Arc<dyn Fn() -> anyhow::Result<Box<dyn plenka_drivers::ptp::Bus + Send>> + Send + Sync>;
+
+/// The camera on the USB; none in the tests, whatever is plugged in.
+pub fn usb_camera() -> Connect {
+    Arc::new(|| if cfg!(test) { anyhow::bail!("no camera in the tests") } else { camera::connect() })
+}
+
+/// The latest picture of the live view: one not shown in time is replaced, never queued.
+pub type Slot = Arc<Mutex<Option<camera::Seen>>>;
+
+/// A report that does not stop: the pictures taken are imported to the last.
+struct ToTheEnd(ToApp);
+
+impl Report for ToTheEnd {
+    fn event(&self, e: Event<'_>) {
+        self.0.event(e);
+    }
+}
+
+/// Drive the camera `connect` opens, until stopped or `asked` ends; its pictures, and those a
+/// session cut short left, are imported as `args` says, each on its thread while the live
+/// view goes on.
+pub fn tether(args: ImportArgs, connect: Connect, asked: std::sync::mpsc::Receiver<Do>, positive: bool, slot: Slot, to: ToApp) {
+    std::thread::spawn(move || {
+        let told = |e: anyhow::Error| format!("{e:#}");
+        let (taken, pictures) = std::sync::mpsc::channel::<PathBuf>();
+        let (sender, kept) = (to.clone(), ToTheEnd(to.clone()));
+        let roll = args.output.clone();
+        let importing = std::thread::spawn(move || {
+            for path in pictures {
+                sender.send(Msg::WatchBegins(path.clone()));
+                let one = ImportArgs { inputs: vec![path.clone()], watch: false, ..args.clone() };
+                let result = guarded(|| plenka_roll::import::import(&one, &kept));
+                // A scan now, or one already: its file has done its time. Any other stays.
+                if result.as_ref().is_ok_and(|d| d.failed.is_empty() && !d.stopped) {
+                    let _ = std::fs::remove_file(&path);
+                }
+                sender.send(Msg::Watched { path, result: result.map(Box::new).map_err(told) });
+            }
+        });
+        camera::left_there(&roll).into_iter().for_each(|p| drop(taken.send(p)));
+        let result = guarded(|| {
+            camera::drive(connect()?, &camera::waiting_room(&roll), &asked, positive, &to, &mut |t| match t {
+                Told::Taken(path) => drop(taken.send(path)),
+                Told::Seen(s) => {
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+                    to.ctx.request_repaint();
+                }
+                t => to.send(Msg::Camera(t)),
+            })
+        });
+        drop(taken);
+        let _ = importing.join();
         to.send(Msg::WatchDone(result.map_err(told)));
     });
 }

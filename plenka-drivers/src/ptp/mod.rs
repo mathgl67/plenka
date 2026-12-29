@@ -12,8 +12,9 @@ use std::time::Duration;
 
 mod data;
 mod nikon;
-#[cfg(test)]
-mod simulator;
+/// A camera for the tests (also with the `mock` feature).
+#[cfg(any(test, feature = "mock"))]
+pub mod simulator;
 mod usb;
 
 pub use data::{Choices, DeviceInfo, ObjectInfo, View};

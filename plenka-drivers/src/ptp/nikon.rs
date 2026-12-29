@@ -31,6 +31,7 @@ const MOVE_FOCUS: u16 = 0x9204;
 
 const EXPOSURE_MODE: u16 = 0x500E;
 const MANUAL: [u8; 2] = [1, 0];
+const QUALITY: u16 = 0x5004;
 const MAGNIFIER: u16 = 0xD1A3;
 
 /// Where the pictures go: 0 the card, 1 the camera's memory.
@@ -210,6 +211,17 @@ impl<B: Bus> Nikon<B> {
     /// From now on the pictures go to the camera's memory, those of its button too.
     pub fn to_memory(&mut self) -> Result<()> {
         self.change("sending the pictures to its memory", RECORDING_MEDIA, &[MEMORY])
+    }
+
+    /// From now on raw files alone, not the JPEGs beside them; nothing if the camera has no
+    /// such choice.
+    pub fn raw_only(&mut self) -> Result<()> {
+        const RAW: u8 = 4;
+        if !self.info.properties.contains(&QUALITY) {
+            return Ok(());
+        }
+        let c = Choices::parse(&self.ptp.ask("describing a setting", GET_DESCRIPTION, &[QUALITY.into()], None)?)?;
+        if c.all.contains(&RAW.into()) { self.change("asking for raw files", QUALITY, &[RAW]) } else { Ok(()) }
     }
 
     /// Take the exposure over from the camera's dials: mode M whatever its mode dial says,
@@ -447,6 +459,16 @@ mod tests {
         let all: Vec<String> = c.settings().unwrap().into_iter().map(|s| s.value).collect();
         assert_eq!(all[1..5], ["A", "1/40 s", "f/3.2", "100"]);
         assert!(!c.ptp.bus.controlled);
+    }
+
+    #[test]
+    fn raw_files_alone() {
+        let mut c = Nikon::open(Camera::default()).unwrap();
+        c.raw_only().unwrap();
+        c.shoot().unwrap();
+        assert_eq!(c.arrived().unwrap().len(), 1);
+        c.end().unwrap();
+        assert_eq!(c.ptp.bus.settings[&QUALITY.into()], [6]);
     }
 
     #[test]

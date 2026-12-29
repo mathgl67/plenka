@@ -127,9 +127,38 @@ prochaine fois.
 
 **Appareil** sert au film photographié avec un appareil numérique : chaque image rejoint le
 rouleau quand vous la prenez, inversée et montrée sur la planche. Une vue floue ou mal
-placée se voit donc pendant que le film est encore là. plenka ne pilote pas l'appareil :
-son logiciel (celui du fabricant, ou `gphoto2`) enregistre les images dans un dossier, que
-plenka surveille.
+placée se voit donc pendant que le film est encore là. Comment exposer, et quel côté du film
+photographier : voir
+[Film photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique).
+
+### Par USB : un Nikon piloté par plenka
+
+Allumez l'appareil, branchez son câble USB et mettez sa molette sur **M**. Choisissez le film
+et son **format**, puis **Connecter l'appareil**. Aucune carte mémoire n'est nécessaire : les
+images passent par la mémoire de l'appareil, et une carte présente n'est ni écrite ni effacée.
+
+- **Ouverture**, **Vitesse**, **ISO** : ceux qu'ont l'objectif et l'appareil.
+- **Visée directe** : le film, inversé si **En positif** est coché, pour le cadrer. **3x**,
+  **6x** et **1:1** grossissent son milieu, un clic dessus aussi. Sa luminosité ne suit pas la
+  vitesse : jugez l'exposition sur une image prise.
+- **Mise au point** : les flèches déplacent l'objectif plus près ou plus loin, à grands ou
+  petits pas ; **Auto** laisse l'appareil faire le point. En **1:1**, déplacez-la jusqu'à ce que
+  la **netteté** soit au plus haut ; cliquez dessus pour recommencer une fois le film avancé.
+- **Déclencher** (<kbd>Ctrl</kbd>+<kbd>Entrée</kbd>), ou le bouton de l'appareil : la vue
+  rejoint le rouleau pendant que la visée continue. Elle est prise sans refaire le point.
+- **Déconnecter** rend ses réglages à l'appareil.
+
+Si l'appareil est dit utilisé, un autre programme le tient : `gphoto2`, ou le gestionnaire de
+fichiers du bureau ; éjectez-le là.
+
+> [!NOTE]
+> Essayé sur un D750 seulement, sous Linux, et pas encore avec un film. Avec un autre Nikon,
+> [dites-nous](https://github.com/mathgl67/plenka/issues) comment cela s'est passé.
+
+### Par son dossier : n'importe quel appareil
+
+plenka ne pilote pas l'appareil : son logiciel (celui du fabricant, ou `gphoto2`) enregistre
+les images dans un dossier, que plenka surveille.
 
 > [!NOTE]
 > Essayé avec un Nikon D750 et `gphoto2`, pas encore avec un film. Si vous vous en servez
@@ -156,8 +185,7 @@ images passent par sa mémoire interne. Les noms donnés gardent chaque image à
 
 Une vue dont le film sature l'appareil est signalée aussitôt : exposez moins et refaites-la.
 Un JPEG enregistré à côté d'un raw est laissé de côté. Ouvrir un autre rouleau met fin à la
-surveillance. Comment exposer, et quel côté du film photographier : voir
-[Film photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique).
+surveillance.
 
 > [!TIP]
 > Les porte-films d'Epson ramassent la poussière. Avec le nettoyage
