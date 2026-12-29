@@ -209,14 +209,16 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
     let _awake = crate::awake::keep();
     let mut print = Print { positive, tones: None };
     let (mut told, mut looked, mut since) = (Instant::now(), Instant::now(), None::<Instant>);
-    while !r.cancelled() {
+    // Stopped, it waits for the picture just taken.
+    while !r.cancelled() || since.is_some() {
         let round = Instant::now();
         let mut changed = false;
         loop {
             let what = match asked.try_recv() {
                 Ok(what) => what,
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return Ok(()),
+                Err(TryRecvError::Disconnected) if since.is_none() => return Ok(()),
+                Err(TryRecvError::Disconnected) => break,
             };
             match what {
                 Do::Set(dial, v) => {
@@ -542,6 +544,22 @@ mod tests {
                 r.0.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }).unwrap();
+    }
+
+    #[test]
+    fn stopped_it_waits_for_the_picture_taken() {
+        use plenka_drivers::ptp::simulator::Camera;
+        let d = crate::testutil::tmp_dir("camera-stopped");
+        let (ask, asked) = std::sync::mpsc::channel();
+        ask.send(Do::Shoot).unwrap();
+        drop(ask);
+        let (r, mut taken) = (Quiet(false.into()), 0);
+        drive(Camera::default(), &d, &asked, true, &r, &mut |t| match t {
+            Told::Shooting(true) => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+            Told::Taken(_) => taken += 1,
+            _ => {}
+        }).unwrap();
+        assert_eq!(taken, 1);
     }
 
     #[test]
