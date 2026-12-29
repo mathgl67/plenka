@@ -85,6 +85,36 @@ pub fn search(go: &mut dyn FnMut(i32) -> Result<Option<f32>>) -> Result<Found> {
     Ok(Found::Lost)
 }
 
+/// For a camera that cannot focus by itself: the lens at one end of its travel, then all
+/// through it, back to its sharpest place, where [`search`] ends the work. `at_the_end`:
+/// whether the last move was cut by the end. None: found; else how it ended.
+pub fn sweep(go: &mut dyn FnMut(i32) -> Result<Option<f32>>, at_the_end: &std::cell::Cell<bool>) -> Result<Option<Found>> {
+    /// More steps than any travel, and the most moves through it.
+    const ALL: i32 = 30_000;
+    const MOVES: usize = 200;
+    let Some(first) = go(-ALL)? else { return Ok(Some(Found::Stopped)) };
+    let mut seen = vec![first];
+    while seen.len() < MOVES {
+        let Some(v) = go(COARSE)? else { return Ok(Some(Found::Stopped)) };
+        if at_the_end.get() {
+            break;
+        }
+        seen.push(v);
+    }
+    let best = (0..seen.len()).max_by(|&a, &b| seen[a].total_cmp(&seen[b])).unwrap_or(0);
+    let worst = seen.iter().copied().fold(f32::MAX, f32::min);
+    if seen[best] - worst <= worst * RISE {
+        return Ok(Some(Found::Nothing));
+    }
+    // Counted from the first end, sure whatever the last move was.
+    for steps in [-ALL, COARSE * best as i32] {
+        if go(steps)?.is_none() {
+            return Ok(Some(Found::Stopped));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +151,24 @@ mod tests {
             assert!((l.at - best).abs() <= 25, "{best}: ended at {}", l.at);
             assert!(l.moves < 80, "{best}: {} moves", l.moves);
         }
+    }
+
+    #[test]
+    fn far_from_it_the_travel_is_swept() {
+        for (best, height, ends) in [(-1500, 0.065, None), (2500, 0.065, None), (0, 0.0, Some(Found::Nothing))] {
+            let (mut l, end) = (lens(best, height), std::cell::Cell::new(false));
+            let mut go = |s: i32| {
+                end.set((l.motor + s).abs() > 3000);
+                Ok(Some(l.go(s)))
+            };
+            // The first end is not the last.
+            assert_eq!(sweep(&mut go, &end).unwrap(), ends, "{best}");
+            if ends.is_none() {
+                assert_eq!(search(&mut go).unwrap(), Found::Sharp);
+                assert!((l.at - best).abs() <= 25, "{best}: {}", l.at);
+            }
+        }
+        assert_eq!(sweep(&mut |_| Ok(None), &std::cell::Cell::new(false)).unwrap(), Some(Found::Stopped));
     }
 
     #[test]

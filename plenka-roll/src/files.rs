@@ -232,6 +232,11 @@ pub fn read_as_scan(path: &Path) -> bool {
     scan_number(path).is_some() && is_scan(path)
 }
 
+/// Whether both are one folder, by links too.
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+}
+
 /// Refuse `path`, a file or folder of the roll in `dir`, when a link leads
 /// it outside: a roll received from someone may hold links.
 pub fn inside(dir: &Path, path: &Path) -> Result<()> {

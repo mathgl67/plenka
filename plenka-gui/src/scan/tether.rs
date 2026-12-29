@@ -113,6 +113,18 @@ impl ScanScreen {
         self.camera.tether.is_some()
     }
 
+    /// What the camera driven has `dial` on, for the tests.
+    #[cfg(test)]
+    pub fn dial(&self, dial: Dial) -> Option<u32> {
+        self.camera.tether.as_ref()?.state.as_ref()?.dials.iter().find(|(d, _)| *d == dial).map(|(_, c)| c.now)
+    }
+
+    /// Whether a picture asked of the camera has not come yet, for the tests.
+    #[cfg(test)]
+    pub fn shooting(&self) -> bool {
+        self.camera.tether.as_ref().is_some_and(|t| t.shooting)
+    }
+
     /// Release the camera driven.
     pub fn shoot(&mut self) {
         self.release(Do::Shoot);
@@ -160,7 +172,9 @@ impl ScanScreen {
             });
             return;
         };
-        ui.label(egui::RichText::new(tr!("{}, battery {}", state.model, state.battery)).weak());
+        // Some do not tell it.
+        let told = if state.battery.is_empty() { state.model.clone() } else { tr!("{}, battery {}", state.model, state.battery).to_string() };
+        ui.label(egui::RichText::new(told).weak());
         egui::Grid::new("camera-dials").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             for (dial, c) in &state.dials {
                 dial_row(ui, t, *dial, c);

@@ -120,11 +120,16 @@ is seen while the film is still there. How to expose, and which side of the film
 photograph: see
 [Film photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera).
 
-### By USB: a Nikon driven by plenka
+### By USB: a Nikon or a Fujifilm driven by plenka
 
 Turn the camera on, plug its USB cable in and put its dial on **M**. Choose the film and its
 **format**, then **Connect the camera**. No memory card is needed: the pictures go through the
 camera's memory, and a card in it is neither written nor erased.
+
+A **Fujifilm** needs two more things: in its menu, the connection mode **USB tether shooting
+auto**, and its automatic power off disabled. It keeps in its own memory each picture sent:
+plenka deletes there those it took itself, once they are written on the computer and read
+again, never another one, never on the card.
 
 - **Aperture**, **Shutter**, **ISO**: as the lens and the camera have them.
 - **Live view**: the film, inverted if **As a positive** is ticked, to frame it. **3x**, **6x**
@@ -140,6 +145,8 @@ camera's memory, and a card in it is neither written nor erased.
   grain in the middle of the picture, and leaves it there: **Sharp** is then said, about 20
   seconds later. Do not touch the stand meanwhile. The arrows move the lens by hand, nearer or
   further; the **sharpness** bar is highest where it is sharpest, a click on it begins again.
+  When nothing is sharp nearby, a Nikon focuses first by itself; with a Fujifilm, plenka goes
+  through the lens' whole travel, some 10 seconds more.
 - **Take the picture** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or the camera's own button: the
   frame joins the roll while the live view goes on. It is taken without focusing again.
 - **Disconnect** gives the camera its own settings back.
@@ -148,7 +155,9 @@ If the camera is said to be in use, another program has it: `gphoto2`, or the de
 manager; eject it there.
 
 > [!NOTE]
-> Tried on a D750 only, on Linux, and not with a film yet. With another Nikon,
+> Tried on a Nikon D750 and a Fujifilm X-T3 only, on Linux, and not with a film yet. Other
+> Fujifilm cameras with tether shooting (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2, X-Pro3, GFX)
+> are driven by the same commands, but have not been tried. With another camera,
 > [tell us](https://github.com/mathgl67/plenka/issues) how it went.
 
 ### By its folder: any camera

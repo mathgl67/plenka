@@ -3,6 +3,7 @@
 
 //! Helpers shared by the tests.
 
+use crate::progress::{Event, Report};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -34,4 +35,22 @@ pub fn tmp_dir(name: &str) -> TmpDir {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     TmpDir(d)
+}
+
+/// The lines told.
+#[derive(Default)]
+pub struct Lines(pub std::sync::Mutex<Vec<String>>);
+
+impl Lines {
+    pub fn text(&self) -> String {
+        self.0.lock().unwrap().join("\n")
+    }
+}
+
+impl Report for Lines {
+    fn event(&self, e: Event<'_>) {
+        if let Event::Line(s) = e {
+            self.0.lock().unwrap().push(s);
+        }
+    }
 }

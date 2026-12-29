@@ -6,7 +6,7 @@
 //! than the system asked to tell: that is the same on every system and over a network.
 
 use super::{import, is_picture, natural, raw, twin_of_raw, ImportArgs, Imported, Source};
-use crate::files::is_scan;
+use crate::files::{is_scan, same_folder};
 use crate::progress::Report;
 use anyhow::{ensure, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -133,7 +133,7 @@ pub fn watch(a: &ImportArgs, there: bool, r: &dyn Report, tell: &mut dyn FnMut(W
 fn watch_with(a: &ImportArgs, there: bool, patience: Patience, r: &dyn Report, tell: &mut dyn FnMut(Watched)) -> Result<()> {
     let [dir] = &a.inputs[..] else { anyhow::bail!("one folder is watched at a time") };
     ensure!(dir.is_dir(), "{}: not a folder", dir.display());
-    ensure!(!same(dir, &a.output), "{}: the roll's own folder: the pictures arrive in another", dir.display());
+    ensure!(!same_folder(dir, &a.output), "{}: the roll's own folder: the pictures arrive in another", dir.display());
     let gone = || format!("read {}", dir.display());
     let mut arrivals = Arrivals::new(dir, there, patience, Instant::now()).with_context(gone)?;
     r.line(format!("watching {}", dir.display()));
@@ -171,11 +171,6 @@ fn watch_with(a: &ImportArgs, there: bool, patience: Patience, r: &dyn Report, t
         std::thread::sleep(EVERY.min(patience.still));
     }
     Ok(())
-}
-
-/// Whether both are one folder.
-fn same(a: &Path, b: &Path) -> bool {
-    a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
 
 #[cfg(test)]

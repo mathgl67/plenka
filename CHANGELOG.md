@@ -11,13 +11,13 @@
 - **Import a camera's raw files** (NEF, CR3, ARW, DNG…): film photographed with a digital
   camera. The holder around it is cut off, the resolution is measured on the pictures'
   edges, exposures that differ are made alike, film that saturates the sensor is told, and
-  `--keep-raw` keeps the raw files in the roll as DNG. Color negatives are experimental;
-  X-Trans sensors are not read yet.
+  `--keep-raw` keeps the raw files in the roll as DNG. Color negatives are experimental.
+  Bayer and X-Trans (Fujifilm's) sensors are read.
 - **Film photographed frame by frame**: the Scan screen takes a camera in the scanner's
   place, watching the folder its program saves in; each picture joins the roll as it comes
   (`plenka import --watch`). Tried with a Nikon D750 and gphoto2: reports on
   other cameras are welcome.
-- **A Nikon driven by USB** (tried on a D750): live view, as a positive and magnified, focus,
+- **A Nikon or a Fujifilm driven by USB** (tried on a D750 and an X-T3): live view, as a positive and magnified, focus,
   aperture, shutter speed, ISO and release from the Scan screen, without a memory card.
   A test picture tells whether the film is well exposed and proposes the shutter speed; the
   focus is searched on the film's grain, and said sharp or not.

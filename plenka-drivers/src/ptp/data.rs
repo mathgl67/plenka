@@ -100,6 +100,67 @@ impl ObjectInfo {
     }
 }
 
+/// A picture out of the camera.
+pub struct Picture {
+    pub info: ObjectInfo,
+    pub data: Vec<u8>,
+}
+
+impl Picture {
+    /// The file `data` of the picture `info` tells, if it came to its end.
+    pub(super) fn whole(info: ObjectInfo, data: Vec<u8>) -> Result<Picture> {
+        if data.is_empty() || info.size as usize != data.len() {
+            return Err(Error::Protocol(format!("{} bytes of a picture of {}", data.len(), info.size)));
+        }
+        Ok(Picture { info, data })
+    }
+}
+
+/// A setting of the camera, in words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setting {
+    pub name: &'static str,
+    pub value: String,
+}
+
+/// What makes the exposure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dial {
+    Aperture,
+    Shutter,
+    Iso,
+}
+
+impl Dial {
+    pub(super) fn what(self) -> &'static str {
+        match self {
+            Dial::Aperture => "setting the aperture",
+            Dial::Shutter => "setting the shutter speed",
+            Dial::Iso => "setting the ISO",
+        }
+    }
+
+    /// The f-number, the seconds or the ISO that `value` stands for; none: bulb.
+    pub fn number(self, value: u32) -> Option<f64> {
+        match self {
+            Dial::Aperture => Some(f64::from(value) / 100.0),
+            Dial::Iso => Some(value.into()),
+            Dial::Shutter => match (value >> 16, value & 0xFFFF) {
+                (0xFFFF, _) | (_, 0) => None,
+                (n, d) => Some(f64::from(n) / f64::from(d)),
+            },
+        }
+    }
+
+    pub fn told(self, value: u32) -> String {
+        match self {
+            Dial::Aperture => format!("f/{}", f64::from(value) / 100.0),
+            Dial::Shutter => shutter(value >> 16, value & 0xFFFF),
+            Dial::Iso => value.to_string(),
+        }
+    }
+}
+
 /// A setting's value and those it can have.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Choices {
@@ -117,8 +178,10 @@ impl Choices {
         let kind = r.u16()?;
         let value = |r: &mut Reader| match kind {
             2 => r.u8().map(u32::from),
+            // With a sign: its bits, extended.
+            3 => r.u16().map(|v| i32::from(v as i16) as u32),
             4 => r.u16().map(u32::from),
-            6 => r.u32(),
+            5 | 6 => r.u32(),
             _ => Err(Error::Protocol(format!("a setting of kind {kind}"))),
         };
         let free = r.u8()? == 1;
@@ -155,5 +218,26 @@ impl View {
         let (whole, shown, center) = (pair(12)?, pair(16)?, pair(20)?);
         data.drain(..at);
         Ok(Some(View { jpeg: data, whole, shown, center }))
+    }
+}
+
+/// An exposure time given as a fraction.
+fn shutter(over: u32, under: u32) -> String {
+    match (over, under) {
+        (0xFFFF, _) => "bulb, or by the flash".into(),
+        (_, 0) => "?".into(),
+        (n, 1) => format!("{n} s"),
+        (1, d) => format!("1/{d} s"),
+        (n, d) => format!("{} s", (f64::from(n) / f64::from(d) * 10.0).round() / 10.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exposure_times() {
+        assert_eq!([shutter(1, 40), shutter(2, 1), shutter(13, 10), shutter(10, 25)], ["1/40 s", "2 s", "1.3 s", "0.4 s"]);
     }
 }

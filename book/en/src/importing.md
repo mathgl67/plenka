@@ -70,8 +70,8 @@ To see the frames as you take them, have plenka
 
 Color negatives are experimental: they were not tried on real ones yet. Slides take the
 camera's white balance and colors. There is no infrared: remove the dust with
-[`--dust`](dust.md). Sensors that are not Bayer's (Fujifilm's X-Trans) are not read
-yet: import TIFFs made from them.
+[`--dust`](dust.md). Fujifilm's X-Trans sensors are read as the others are (tried
+on an X-T3).
 
 ### Which side of the film
 

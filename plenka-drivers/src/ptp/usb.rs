@@ -78,6 +78,11 @@ fn told(e: TransferError) -> Error {
 
 impl Bus for UsbBus {
     fn send(&mut self, data: &[u8]) -> Result<()> {
+        // The answer is waited for before it is asked: an X-T3's was lost now and then otherwise,
+        // and nothing came for the whole time.
+        if self.bulk_in.pending() == 0 {
+            self.bulk_in.submit(Buffer::new(self.packet()));
+        }
         let c = self.bulk_out.transfer_blocking(data.to_vec().into(), TIMEOUT);
         if c.status == Err(TransferError::Stall) {
             let _ = self.bulk_out.clear_halt().wait();
@@ -90,7 +95,16 @@ impl Bus for UsbBus {
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
-        let c = self.bulk_in.transfer_blocking(Buffer::new(max), TIMEOUT);
+        if self.bulk_in.pending() == 0 {
+            self.bulk_in.submit(Buffer::new(max));
+        }
+        let c = match self.bulk_in.wait_next_complete(TIMEOUT) {
+            Some(c) => c,
+            None => {
+                self.bulk_in.cancel_all();
+                self.bulk_in.wait_next_complete(Duration::from_secs(1)).ok_or(Error::Timeout)?
+            }
+        };
         if c.status == Err(TransferError::Stall) {
             let _ = self.bulk_in.clear_halt().wait();
         }

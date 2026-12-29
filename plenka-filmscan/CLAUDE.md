@@ -209,6 +209,11 @@ repository's `CLAUDE.md`.
 - **`demosaic`:** a camera's Bayer mosaic made a picture (Hamilton-Adams, both
   directions weighted: a hard choice draws mazes in the grain); channels balanced by the
   caller first. RCD and AHD codes at hand are GPL: not ported.
+  `demosaic/xtrans.rs`: Fujifilm's, our own method: green by the least-error weights of the
+  7 x 7 pixels around, for four directions, each counting by how well it foretells the known
+  pixels; then red and blue by their differences to it. Both by rows, in `versions!`; an
+  X-Trans' weights are laid out by eight neighbors (`Side`), 2.7 times faster than a pixel at a
+  time: 0.16 s for 26 million pixels, a Bayer's 24 million in 0.03 s (`speed`).
 - **`color`:** `--color-space`: sRGB, Adobe RGB, ProPhoto; matrix from
   the D50 colorants the ICC profiles (`icc::rgb`) carry, applied to
   scene-linear values before the shoulder and the space's curve.

@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+use super::*;
+
+struct Quiet(std::sync::atomic::AtomicBool);
+
+impl Report for Quiet {
+    fn event(&self, _: crate::progress::Event<'_>) {}
+    fn cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+#[test]
+fn a_camera_driven() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-driven");
+    let room = waiting_room(&d).unwrap();
+    let (ask, asked) = std::sync::mpsc::channel();
+    for what in [Do::Set(Dial::Shutter, 1 << 16 | 60), Do::Focus(5000), Do::Set(Dial::Aperture, 800), Do::Shoot] {
+        ask.send(what).unwrap();
+    }
+    let r = Quiet(false.into());
+    let (mut taken, mut last, mut end, mut shooting) = (Vec::new(), State::default(), false, Vec::new());
+    drive(Camera::with(|c| c.files = vec![("NEF", b"raw".to_vec()), ("JPG", vec![1])]), &room, &asked, true, &r, &mut |t| match t {
+        Told::Taken(p) => {
+            taken.push(p);
+            r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        Told::State(s) => last = s,
+        Told::AtTheEnd => end = true,
+        Told::Shooting(on) => shooting.push(on),
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    assert_eq!(left_there(&room), taken);
+    assert_eq!((taken.len(), std::fs::read(&taken[0]).unwrap()), (1, b"raw".to_vec()));
+    assert_eq!((last.model.as_str(), last.battery.as_str(), end), ("D750", "80%", true));
+    assert_eq!(last.dials.iter().map(|(_, c)| c.now).collect::<Vec<_>>(), [800, 1 << 16 | 60, 100]);
+    assert_eq!(shooting, [true, false]);
+}
+
+/// Its own pictures deleted there once they are here, a test too; the one it had is imported
+/// and stays.
+#[test]
+fn a_fujifilm_driven() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    let d = crate::testutil::tmp_dir("camera-fuji");
+    let (ask, asked) = std::sync::mpsc::channel();
+    for what in [Do::Set(Dial::Aperture, 800), Do::Focus(5000), Do::Test, Do::Shoot] {
+        ask.send(what).unwrap();
+    }
+    let r = Quiet(false.into());
+    let (mut taken, mut trouble, mut end, mut shot, mut again) = (Vec::new(), Vec::new(), false, 0, false);
+    let mut camera = FujiCamera::with(|c| c.file = b"raw".to_vec());
+    camera.press();
+    let closed = drive(camera, &d, &asked, true, &r, &mut |t| match t {
+        Told::Taken(p) => taken.push(p),
+        Told::AtTheEnd => end = true,
+        Told::Shooting(false) => {
+            shot += 1;
+            // The one asked while the test was taken is not kept for later.
+            if !std::mem::replace(&mut again, true) {
+                ask.send(Do::Shoot).unwrap();
+            } else {
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        Told::Trouble(e) => trouble.push(e),
+        _ => {}
+    });
+    assert_eq!((taken.len(), shot, end), (2, 2, true));
+    assert!(trouble.iter().all(|t| t.contains("cannot be measured")), "{trouble:?}");
+    assert!(!d.join(TESTS).exists());
+    // The picture it had holds its priority back.
+    assert!(closed.unwrap_err().to_string().contains("busy"));
+}
+
+/// The session on the camera plugged in: its focus searched, its exposure tested;
+/// `PLENKA_CAMERA_OUT`: where what it gives goes.
+#[test]
+#[ignore]
+fn the_camera_plugged_in() {
+    let Some(out) = std::env::var_os("PLENKA_CAMERA_OUT").map(PathBuf::from) else { return };
+    let (ask, asked) = std::sync::mpsc::channel();
+    let r = Quiet(false.into());
+    let (began, mut views, mut step, mut left, mut now_on) = (Instant::now(), 0, 0, 5, State::default());
+    // The speed it proposes set after each test, until one is well exposed.
+    let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (3.0, Do::Test)];
+    drive(connect().unwrap(), &out, &asked, false, &r, &mut |t| {
+        let now = began.elapsed().as_secs_f64();
+        if let Some((_, what)) = plan.get(step).filter(|p| now > p.0) {
+            println!("{now:.1} s: {what:?}");
+            ask.send(what.clone()).unwrap();
+            step += 1;
+        }
+        match t {
+            Told::Seen(s) => {
+                views += 1;
+                if views % 150 == 0 {
+                    println!("{now:.1} s: view {views}, {} x {}, {} of {}, sharpness {:.4}", s.width, s.height, s.shown, s.whole, s.sharpness);
+                }
+            }
+            Told::State(s) => now_on = s,
+            Told::Shooting(on) => println!("{now:.1} s: shooting {on}"),
+            Told::Taken(p) => println!("{now:.1} s: {}", p.display()),
+            Told::Levels(l) => {
+                let stops = |s: &Vec<f32>| s.chunks(PARTS).map(|p| (p.iter().sum::<f32>() * 100.0).round()).collect::<Vec<_>>();
+                println!("{now:.1} s: clear {}, burnt {}, {:?}, {:?} {:?}", l.clear, l.burnt, l.verdict(0.0), l.exposure, l.spread.each_ref().map(stops));
+                left -= 1;
+                match l.better(&now_on) {
+                    Some(v) if left > 0 => {
+                        println!("  now {}", Dial::Shutter.told(v));
+                        ask.send(Do::Set(Dial::Shutter, v)).unwrap();
+                        ask.send(Do::Test).unwrap();
+                    }
+                    _ => left = 0,
+                }
+            }
+            Told::Searching => println!("{now:.1} s: searching"),
+            Told::Searched(f) => println!("{now:.1} s: {f:?}"),
+            Told::AtTheEnd => println!("{now:.1} s: end of travel"),
+            Told::Trouble(e) => println!("{now:.1} s: {e}"),
+        }
+        if left == 0 || now > 60.0 {
+            r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }).unwrap();
+}
+
+/// A test is measured, not kept; one of the button before it is.
+#[test]
+fn a_test_does_not_join_the_roll() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-test");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Test).unwrap();
+    let (r, mut taken, mut trouble) = (Quiet(false.into()), 0, Vec::new());
+    drive(Camera::with(|c| {
+        c.media = 1;
+        c.files = vec![("NEF", b"not one".to_vec())];
+        c.press();
+    }), &d, &asked, true, &r, &mut |t| match t {
+        Told::Taken(_) => taken += 1,
+        Told::Trouble(e) => {
+            trouble.push(e);
+            r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        _ => {}
+    }).unwrap();
+    assert_eq!((taken, std::fs::read_dir(&*d).unwrap().count()), (1, 1));
+    assert!(trouble.len() == 1 && trouble[0].contains("cannot be measured"), "{trouble:?}");
+}
+
+#[test]
+fn stopped_it_waits_for_the_picture_taken() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-stopped");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Shoot).unwrap();
+    drop(ask);
+    let (r, mut taken) = (Quiet(false.into()), 0);
+    drive(Camera::default(), &d, &asked, true, &r, &mut |t| match t {
+        Told::Shooting(true) => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+        Told::Taken(_) => taken += 1,
+        _ => {}
+    }).unwrap();
+    assert_eq!(taken, 1);
+}
+
+#[test]
+fn a_refusal_does_not_end_the_session() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-refusal");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Search).unwrap();
+    ask.send(Do::Set(Dial::Iso, 200)).unwrap();
+    drop(ask);
+    let (mut trouble, mut states) = (Vec::new(), 0);
+    drive(Camera::with(|c| c.refuse = Some((0x9204, 0xA004))), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        Told::Trouble(e) => trouble.push(e),
+        Told::State(_) => states += 1,
+        _ => {}
+    }).unwrap();
+    assert_eq!(trouble.len(), 1);
+    assert!(trouble[0].contains("moving the focus"), "{trouble:?}");
+    assert!(states >= 1);
+}
+
+#[test]
+fn values_asked_find_the_camera_s() {
+    let times = [1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 0xFFFF_FFFF];
+    assert_eq!(nearest(Dial::Shutter, &times, 1.0 / 50.0), Some(1 << 16 | 60));
+    assert_eq!(nearest(Dial::Shutter, &times, 30.0), Some(10 << 16 | 25), "never bulb");
+    assert_eq!(nearest(Dial::Aperture, &[320, 800], 8.0), Some(800));
+    assert_eq!(nearest(Dial::Iso, &[], 100.0), None);
+}
+
+#[test]
+fn pictures_have_names_of_their_own() {
+    let d = crate::testutil::tmp_dir("camera-names");
+    let i = |name: &str, taken: &str| ObjectInfo { size: 1, name: name.into(), taken: taken.into() };
+    let one = i("capt0000.nef", "20261229T184502");
+    let p = free_name(&d, &one);
+    assert_eq!(p, d.join("20261229T184502-capt0000.nef"));
+    std::fs::write(&p, "x").unwrap();
+    assert_eq!(free_name(&d, &one), d.join("20261229T184502-capt0000-2.nef"));
+    // Never out of the folder.
+    assert_eq!(free_name(&d, &i("../../a b.n/ef", "")), d.join("ab.nef"));
+    assert_eq!(free_name(&d, &i("", "")), d.join("picture.bin"));
+}
+
+/// Its pictures are removed once imported: another folder's never are.
+#[test]
+#[cfg(unix)]
+fn the_waiting_room_is_never_a_link() {
+    let (d, elsewhere) = (crate::testutil::tmp_dir("camera-room"), crate::testutil::tmp_dir("camera-elsewhere"));
+    std::fs::create_dir(d.join(".plenka")).unwrap();
+    assert!(waiting_room(&d).is_ok());
+    for to in [&*elsewhere, &*d] {
+        std::os::unix::fs::symlink(to, d.join(".plenka/camera")).unwrap();
+        assert!(waiting_room(&d).unwrap_err().to_string().contains("a link"));
+        std::fs::remove_file(d.join(".plenka/camera")).unwrap();
+    }
+    std::fs::remove_dir(d.join(".plenka")).unwrap();
+    std::os::unix::fs::symlink(&*elsewhere, d.join(".plenka")).unwrap();
+    assert!(waiting_room(&d).is_err());
+}
+
+/// Stripes seen through a lens at `place`, sharpest at 900.
+fn stripes(place: i16) -> Vec<u8> {
+    const W: usize = 240;
+    const H: usize = 160;
+    let near = 1.0 / (1.0 + ((f64::from(place) - 900.0) / 45.0).powi(2));
+    let rgb: Vec<u8> = (0..W * H).flat_map(|i| [if (i % W / 4).is_multiple_of(2) { 120.0 + 60.0 * near } else { 110.0 - 60.0 * near } as u8; 3]).collect();
+    let mut out = Vec::new();
+    jpeg_encoder::Encoder::new(&mut out, 95).encode(&rgb, W as u16, H as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+    out
+}
+
+/// Without an autofocus, all the lens' travel is seen, and the lens left where it is sharp; the
+/// magnifier is as it was.
+#[test]
+fn the_focus_of_a_lens_is_found() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    let search = |view: fn(i16) -> Vec<u8>, stopped: bool| {
+        let mut camera = ptp::open(FujiCamera::with(|c| c.view = Some(view))).unwrap();
+        camera.to_memory().unwrap();
+        camera.take_control().unwrap();
+        camera.live_view(true).unwrap();
+        let (mut views, mut last) = (0, 0.0);
+        let found = find_focus(&mut *camera, None, &mut Print::new(false), &Quiet(stopped.into()), &mut |t| if let Told::Seen(s) = t { (views, last) = (views + 1, s.sharpness) }).unwrap();
+        let whole = camera.seen().unwrap().unwrap();
+        assert_eq!(whole.shown, whole.whole);
+        camera.close().unwrap();
+        (found, views, last)
+    };
+    let sharpest = Print::new(false).of(&plenka_drivers::ptp::View { jpeg: stripes(900), whole: (3, 2), shown: (3, 2), center: (1, 1) }).unwrap().sharpness;
+    let (found, views, last) = search(stripes, false);
+    assert_eq!(found, Found::Sharp);
+    assert!(views > 100 && last > 0.8 * sharpest, "{views} views, {last} of {sharpest}");
+    assert_eq!(search(|_| stripes(0), false).0, Found::Nothing);
+    assert_eq!(search(stripes, true).0, Found::Stopped);
+}
+
+/// A live view that shows nothing any more: told, the session goes on.
+#[test]
+fn a_live_view_gone_ends_the_search_alone() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    let d = crate::testutil::tmp_dir("camera-dark");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Search).unwrap();
+    drop(ask);
+    let (mut trouble, mut found) = (Vec::new(), Vec::new());
+    drive(FujiCamera::with(|c| c.none = true), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        Told::Trouble(e) => trouble.push(e),
+        Told::Searched(f) => found.push(f),
+        _ => {}
+    }).unwrap();
+    assert!(trouble.len() == 1 && trouble[0].starts_with("focusing"), "{trouble:?}");
+    assert_eq!(found, [Found::Lost]);
+}

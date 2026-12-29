@@ -61,7 +61,6 @@ impl ScanScreen {
 
     /// Why the folder cannot be watched now, if it cannot.
     pub fn cannot_watch(&self) -> Option<&'static str> {
-        let same = |a: &Path, b: &Path| a == b || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b));
         match (&self.folder, &self.camera.folder) {
             _ if self.busy() => Some(""),
             (None, _) => Some(tr!("Create or open a roll first: its folder receives the scans.")),
@@ -70,7 +69,7 @@ impl ScanScreen {
             _ if self.camera.driven => None,
             (_, None) => Some(tr!("Choose the folder the camera's pictures arrive in")),
             (_, Some(f)) if !f.is_dir() => Some(tr!("The folder chosen is not there")),
-            (Some(roll), Some(f)) if same(roll, f) => Some(tr!("This is the roll's own folder: the pictures arrive in another")),
+            (Some(roll), Some(f)) if roll == f || plenka_roll::files::same_folder(roll, f) => Some(tr!("This is the roll's own folder: the pictures arrive in another")),
             _ => None,
         }
     }
@@ -194,7 +193,7 @@ impl ScanScreen {
             return;
         }
         let of = [
-            Segment::new(true, tr!("By USB")).hover(tr!("A Nikon driven from here: its live view, its focus, its exposure")),
+            Segment::new(true, tr!("By USB")).hover(tr!("A Nikon or a Fujifilm driven from here: its live view, its focus, its exposure")),
             Segment::new(false, tr!("By its folder")).hover(tr!("Any camera, driven by its own program")),
         ];
         let still = !self.busy();
