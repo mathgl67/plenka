@@ -63,12 +63,15 @@ il reste trop peu de valeurs dans un JPEG pour l'inverser. Dans un dossier, le J
   courte, d'après le temps, l'ouverture et les ISO des fichiers. Importez le rouleau en
   une fois : les vues ajoutées plus tard sont ramenées à l'exposition de celles déjà là,
   et une vue moins exposée peut y perdre ses parties les plus claires, ce que plenka
-  signale. Gardez une seule ouverture et une seule mise au point.
+  signale (un dossier surveillé laisse deux diaphs pour cela). Gardez une seule ouverture et une seule mise au point.
 - **L'émulsion vers l'objectif**, pour ne pas photographier à travers le support du
   film : voir [Quel côté du film](#quel-côté-du-film).
 - **Les garder dans le rouleau, en DNG** (`--keep-raw`) met le raw à côté de son scan,
   sous le nom `NN-raw.dng` : les valeurs du capteur, inchangées, pour refaire le scan.
   Il suit la vue quand elle est renumérotée, protégée ou supprimée.
+
+Pour voir les vues à mesure que vous les prenez, faites
+[surveiller le dossier de l'appareil](scan-screen.md#avec-un-appareil-photo) par plenka.
 
 Les négatifs couleur sont expérimentaux : ils n'ont pas encore été essayés sur de vrais.
 Les diapositives prennent la balance des blancs et les couleurs de l'appareil. Il n'y a
@@ -132,6 +135,8 @@ leurs noms (2 avant 10).
 - `--no-ir` : laisse l'infrarouge de côté.
 - `--keep-raw` : garde aussi les raws d'un appareil photo dans le rouleau, en
   `NN-raw.dng`.
+- `--watch` : importe les images d'un dossier, puis chacune de celles qui y arrivent,
+  jusqu'à <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 - `--again` : importe de nouveau les images que le rouleau a déjà.
 - `--dry-run` : dit ce qui serait importé, et n'écrit rien.
 

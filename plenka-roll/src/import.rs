@@ -15,8 +15,10 @@ mod color;
 mod picture;
 mod raw;
 mod stand;
+mod watch;
 
 pub use color::Reading;
+pub use watch::{pictures_in, watch, Watched};
 use color::linear;
 use picture::{channels, decode, one_hue, orange, read, reduced, Head};
 
@@ -86,9 +88,22 @@ pub struct ImportArgs {
     /// Import again the pictures the roll has already
     #[arg(long)]
     pub again: bool,
+    /// Go on with the pictures that arrive in the folder, until Ctrl+C
+    ///
+    /// Import the pictures of the folder, then each one that arrives there, until
+    /// stopped by Ctrl+C: a camera's, tethered by its maker's program or gphoto2
+    #[arg(long, conflicts_with = "dry_run")]
+    pub watch: bool,
     /// Say what would be imported, and write nothing
     #[arg(long)]
     pub dry_run: bool,
+    /// Others will come after it, at exposures not known yet.
+    #[arg(skip)]
+    pub one_by_one: bool,
+    /// The settings its frames need ([`settle`]) are written by the caller, who has the
+    /// roll open.
+    #[arg(skip)]
+    pub settled: bool,
 }
 
 /// How the values of a picture are read.
@@ -159,12 +174,21 @@ pub struct Imported {
     pub known: Vec<PathBuf>,
     /// Those that could not be, and why.
     pub failed: Vec<(PathBuf, String)>,
+    /// The scans, of those written, whose film saturates the camera.
+    pub saturated: Vec<u32>,
     /// Stopped before the last one.
     pub stopped: bool,
 }
 
 /// `plenka import`: [`import`], an error when a picture could not be.
 pub fn run(a: &ImportArgs, r: &dyn Report) -> Result<()> {
+    if a.watch {
+        return watch(a, true, r, &mut |w| {
+            if let Watched::Done(p, Err(e)) = w {
+                r.line(format!("{}: not imported: {e:#}", p.display()));
+            }
+        });
+    }
     let done = import(a, r)?;
     let (n, failed) = (done.scans.len(), done.failed.len());
     if !a.dry_run {
@@ -224,6 +248,7 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
                 r.line(format!("{} -> {} ({} x {} px, {} dpi, {}{})", f.source.path.display(), path.file_name().unwrap_or_default().to_string_lossy(), f.size.0, f.size.1, f.dpi, f.reading, if f.infrared { ", infrared" } else { "" }));
                 // Lost for good: said of each picture.
                 if lost.burnt >= BURNT {
+                    done.saturated.push(n);
                     r.line(format!("warning: {}: {:.1}% of it is film that saturates the camera: its clearest parts are lost; expose less", f.source.path.display(), lost.burnt * 100.0));
                 }
                 if lost.clipped >= BURNT {
@@ -282,7 +307,7 @@ impl Roll {
         let scans = roll_scans(dir);
         let slide = settings.roll.get(FILM).and_then(toml::Value::as_str) == Some("slide");
         let known = !scans.is_empty() || settings.roll.contains_key(FILM);
-        if known && slide != (a.film == FilmArg::Slide) {
+        if known && !a.settled && slide != (a.film == FilmArg::Slide) {
             let (is, are) = if slide { ("slides", "negatives") } else { ("negatives", "positives") };
             bail!("{}: a roll of {is}; the film is the whole roll's, import {are} into another folder", dir.display());
         }
@@ -340,8 +365,9 @@ impl Roll {
             return Ok(());
         }
         let exposures = || found.iter().filter_map(|f| f.source.exposure());
-        let Some(at) = self.exposure.or_else(|| stand::shortest(exposures())) else { return Ok(()) };
-        if exposures().any(|e| e.gain(&at) != 1.0) {
+        let first = || stand::shortest(exposures()).map(|e| if a.one_by_one { stand::with_room(e) } else { e });
+        let Some(at) = self.exposure.or_else(first) else { return Ok(()) };
+        if !a.one_by_one && exposures().any(|e| e.gain(&at) != 1.0) {
             r.line(format!("exposures that differ, brought to {at}"));
         }
         for f in found.iter().filter(|f| f.source.camera() && f.source.exposure().is_none()) {
@@ -356,24 +382,11 @@ impl Roll {
     /// roll's in a roll that begins, where it has none; else the frame's own, the
     /// others keeping theirs.
     fn settle(&mut self, n: u32, a: &ImportArgs) -> Result<()> {
+        if a.settled {
+            return Ok(());
+        }
         let mut to = self.settings.clone();
-        let slide = a.film == FilmArg::Slide;
-        if slide {
-            to.roll.entry(FILM).or_insert_with(|| toml::Value::String("slide".into()));
-        } else if let Some(f) = a.frame_size.filter(|_| self.fresh) {
-            to.roll.entry(FRAME_SIZE).or_insert_with(|| toml::Value::String(f.name()));
-        }
-        for (key, neutral) in if slide { NEUTRAL } else if a.no_crop { CUT } else { &[] } {
-            match to.roll.get(*key) {
-                Some(v) if neutral.is(v) => {}
-                None if self.fresh => {
-                    to.roll.insert((*key).into(), neutral.value());
-                }
-                _ => {
-                    to.frames.entry(n).or_default().insert((*key).into(), neutral.value());
-                }
-            }
-        }
+        settle(&mut to, n, self.fresh, a);
         if (&to.roll, &to.frames) == (&self.settings.roll, &self.settings.frames) {
             return Ok(());
         }
@@ -438,6 +451,28 @@ impl Roll {
     }
 }
 
+/// Put in `to` the settings frame `n` needs, imported as `a` says: the roll's in a
+/// `fresh` one, without scans yet.
+pub fn settle(to: &mut SettingsFile, n: u32, fresh: bool, a: &ImportArgs) {
+    let slide = a.film == FilmArg::Slide;
+    if slide {
+        to.roll.entry(FILM).or_insert_with(|| toml::Value::String("slide".into()));
+    } else if let Some(f) = a.frame_size.filter(|_| fresh) {
+        to.roll.entry(FRAME_SIZE).or_insert_with(|| toml::Value::String(f.name()));
+    }
+    for (key, neutral) in if slide { NEUTRAL } else if a.no_crop { CUT } else { &[] } {
+        match to.roll.get(*key) {
+            Some(v) if neutral.is(v) => {}
+            None if fresh => {
+                to.roll.insert((*key).into(), neutral.value());
+            }
+            _ => {
+                to.frames.entry(n).or_default().insert((*key).into(), neutral.value());
+            }
+        }
+    }
+}
+
 /// The files to import: those given, those of the folders given, in the order of
 /// their names, the numbers in them counted.
 pub fn pictures(inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -470,9 +505,13 @@ pub fn is_picture(p: &Path) -> bool {
 
 /// Leave out of `list` the JPEGs a camera wrote beside its raw files, under their names.
 fn without_twins(list: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> {
-    let is = |p: &Path, of: &[&str]| p.extension().is_some_and(|e| of.iter().any(|x| e.eq_ignore_ascii_case(x)));
-    let raws: BTreeSet<PathBuf> = list.iter().filter(|p| is(p, &raw::EXTENSIONS)).map(|p| p.with_extension("")).collect();
-    list.into_iter().filter(move |p| !is(p, &["jpg", "jpeg"]) || !raws.contains(&p.with_extension("")))
+    let raws: BTreeSet<PathBuf> = list.iter().filter(|p| raw::named(p)).map(|p| p.with_extension("")).collect();
+    list.into_iter().filter(move |p| !twin_of_raw(p) || !raws.contains(&p.with_extension("")))
+}
+
+/// Whether `p` is what a camera may write beside a raw file.
+fn twin_of_raw(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
 /// A name's parts, for its place: 2 comes before 10.
@@ -688,7 +727,7 @@ impl Found {
 
 /// Whether the file [`Found::scan`] named was a camera's raw file, by its name.
 fn of_camera(original: &str) -> bool {
-    original.rsplit_once(" (crc32 ").and_then(|(n, _)| Path::new(n).extension()).is_some_and(|e| raw::EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    original.rsplit_once(" (crc32 ").is_some_and(|(n, _)| raw::named(Path::new(n)))
 }
 
 /// The checksum [`Found::scan`] wrote after a file's name.

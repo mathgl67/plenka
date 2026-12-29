@@ -26,6 +26,11 @@ use std::sync::Arc;
 /// The names raw files end with; the content decides.
 pub const EXTENSIONS: [&str; 18] = ["3fr", "arw", "cr2", "cr3", "crw", "dng", "erf", "fff", "iiq", "mef", "mos", "nef", "nrw", "orf", "pef", "raf", "rw2", "srw"];
 
+/// Whether `p` has a raw file's name.
+pub fn named(p: &Path) -> bool {
+    p.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 /// What a raw file says besides its size.
 #[derive(Clone, Debug)]
 pub struct Raw {

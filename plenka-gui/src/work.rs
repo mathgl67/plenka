@@ -12,7 +12,7 @@ use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, R
 use plenka_roll::device::Connected;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
-use plenka_roll::import::{ImportArgs, Imported, Source};
+use plenka_roll::import::{ImportArgs, Imported, Source, Watched};
 use plenka_roll::settings::FilmArg;
 use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
 use plenka_roll::renumber::Ranges;
@@ -99,6 +99,11 @@ pub enum Msg {
     /// The import reached picture `index` of `count`; it is over.
     ImportAt { round: u64, index: usize, count: usize },
     Imported { round: u64, result: Result<Imported, String> },
+    /// A picture that arrived in the folder watched is being imported; it is, or not;
+    /// the folder is no longer watched.
+    WatchBegins(PathBuf),
+    Watched { path: PathBuf, result: Result<Imported, String> },
+    WatchDone(Result<(), String>),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -1085,6 +1090,21 @@ pub fn import(args: ImportArgs, round: u64, to: ToApp) {
         let r = ImportReport { to, round };
         let result = guarded(|| plenka_roll::import::import(&args, &r));
         r.to.send(Msg::Imported { round, result: result.map_err(|e| format!("{e:#}")) });
+    });
+}
+
+/// Import the pictures that arrive in the folder `args` names, and those `there` already if
+/// asked, until stopped.
+pub fn watch(args: ImportArgs, there: bool, to: ToApp) {
+    std::thread::spawn(move || {
+        let told = |e: anyhow::Error| format!("{e:#}");
+        let result = guarded(|| {
+            plenka_roll::import::watch(&args, there, &to, &mut |w| to.send(match w {
+                Watched::Begins(path) => Msg::WatchBegins(path),
+                Watched::Done(path, result) => Msg::Watched { path, result: result.map_err(told) },
+            }))
+        });
+        to.send(Msg::WatchDone(result.map_err(told)));
     });
 }
 

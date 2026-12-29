@@ -42,6 +42,12 @@ pub fn shortest<'a>(all: impl Iterator<Item = &'a Exposure>) -> Option<Exposure>
     all.min_by(|a, b| a.stops().total_cmp(&b.stops())).copied()
 }
 
+/// Two stops under `e`, for a roll whose next frames, exposed less, are to hold too: the 14 bits
+/// of a sensor are still whole in the 16 of a scan.
+pub fn with_room(e: Exposure) -> Exposure {
+    e.time.1.checked_mul(4).map(|d| Exposure { time: (e.time.0, d), ..e }).filter(Exposure::is_real).unwrap_or(e)
+}
+
 /// The pictures looked at, at most; their long side, pixels.
 const LOOKED_AT: usize = 9;
 const EDGE: u32 = 1600;

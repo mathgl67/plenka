@@ -61,7 +61,7 @@ fn reading(b: &[u8], asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading
 }
 
 fn args(inputs: &[PathBuf], output: &Path) -> ImportArgs {
-    ImportArgs { inputs: inputs.to_vec(), output: output.to_path_buf(), film: FilmArg::Slide, frame_size: crate::settings::parse_frame_size("135").ok(), resolution: None, profile: None, no_ir: false, no_crop: false, unsaid: None, keep_raw: false, again: false, dry_run: false }
+    ImportArgs { inputs: inputs.to_vec(), output: output.to_path_buf(), film: FilmArg::Slide, frame_size: crate::settings::parse_frame_size("135").ok(), resolution: None, profile: None, no_ir: false, no_crop: false, unsaid: None, keep_raw: false, again: false, dry_run: false, watch: false, one_by_one: false, settled: false }
 }
 
 fn numbers(d: &Imported) -> Vec<u32> {
@@ -734,7 +734,12 @@ fn sensor(w: u32, h: u32, f: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u16> {
     (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| (600.0 + 14920.0 * f(x, y)[[0, 1, 1, 2][(x % 2 + 2 * (y % 2)) as usize]]).round().min(16383.0) as u16).collect()
 }
 
-fn raw_args(input: &Path, output: &Path, film: FilmArg) -> ImportArgs {
+/// A camera's raw file of light `v` everywhere, exposed for `time`.
+pub(super) fn a_raw(path: &Path, v: f32, time: (u32, u32)) {
+    std::fs::write(path, dng_of(64, 48, &sensor(64, 48, |_, _| [v; 3]), Some(time), |_| ())).unwrap();
+}
+
+pub(super) fn raw_args(input: &Path, output: &Path, film: FilmArg) -> ImportArgs {
     ImportArgs { film, frame_size: None, resolution: Some(2400), ..args(&[input.to_path_buf()], output) }
 }
 
@@ -909,6 +914,37 @@ fn black_and_white_film_that_saturates_one_color_is_recovered() {
         assert!((pixel(&img, 250, 120)[1] - 0.21).abs() < 0.01, "{:?}", pixel(&img, 250, 120));
         // The bare light stays white: it is not the film's base.
         assert_eq!(pixel(&img, 50, 10), [1.0; 3]);
+    }
+}
+
+/// What a camera says of itself is the scan's alone: a positive speaks of the picture's own
+/// camera and exposure, those of the roll's information.
+#[test]
+fn a_positive_says_nothing_of_the_camera_that_scanned() {
+    let d = tmp_dir("import-silent");
+    let (file, roll) = (d.join("DSC_1.NEF"), d.join("roll"));
+    std::fs::write(&file, dng_of(200, 150, &sensor(200, 150, |x, _| [0.05 + x as f32 / 400.0; 3]), Some((1, 60)), |_| ())).unwrap();
+    import(&raw_args(&file, &roll, FilmArg::Color), &Stderr).unwrap();
+    std::fs::write(roll.join("roll.toml"), "camera = \"Leica M6\"\n").unwrap();
+    let has = |p: &Path, s: &str| std::fs::read(p).unwrap().windows(s.len()).any(|w| w.eq_ignore_ascii_case(s.as_bytes()));
+    let scan = roll.join("01.tiff");
+    assert!(has(&scan, "Nikon") && has(&scan, "DSC_1") && has(&scan, "2022:11:01"));
+    for format in ["tiff", "jpeg", "dng"] {
+        use clap::Parser;
+        let options = ["x", "in", "-o", "out", "--format", format];
+        let a = crate::testcli::Convert::parse_from(options).convert;
+        let given = crate::settings_file::Layer::given(&<crate::testcli::Convert as clap::CommandFactory>::command().get_matches_from(options));
+        let out = roll.join(format!("{format}/"));
+        let files = crate::convert::ConvertFiles { inputs: vec![scan.clone()], output: Some(out.clone()), no_ice: false, film: None };
+        crate::convert::convert_files(files, &a, &given, &crate::library::Library::default(), &Stderr).unwrap();
+        let made: Vec<PathBuf> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(made.len(), 1, "{made:?}");
+        for word in ["Nikon", "D750", "DSC_1", "2022:11:01", "2022-11-01"] {
+            assert!(!has(&made[0], word), "{format}: {word}");
+        }
+        assert!(has(&made[0], "Leica"), "{format}");
+        // Nor its exposure.
+        assert_eq!(tiff::read_meta(&made[0]).ok().and_then(|m| m.exposure), None, "{format}");
     }
 }
 

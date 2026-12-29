@@ -5,6 +5,8 @@
 //! resized, added or removed by hand), then each frame scanned into the
 //! folder of the roll open, numbered on after the scans already there.
 
+mod camera;
+
 use crate::look::over;
 use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
@@ -14,6 +16,7 @@ use crate::work::{self, HolderPreview, Lister, Msg, Opener, Orient, ToApp};
 use eframe::egui;
 use plenka_filmscan::frames::Fit;
 use plenka_roll::device::Connected;
+use plenka_roll::import::ImportArgs;
 use plenka_roll::settings::ScanFramesArgs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,6 +81,9 @@ enum Job {
     /// `at`: the frame being scanned; `written`: the frames whose files
     /// are, the one before `at` often still being written.
     Frames { at: usize, count: usize, percent: f64, written: usize },
+    /// A camera's folder watched, its pictures imported so: how many are, and the one
+    /// being.
+    Watch { args: Box<ImportArgs>, taken: usize, now: Option<String> },
 }
 
 /// The preview shown, and what it was scanned for.
@@ -132,6 +138,11 @@ pub struct Scanned {
     pub slide: bool,
     /// With the first frame: the batch it is of.
     pub batch: Option<Batch>,
+    /// A camera's picture, imported so: the settings it needs are the application's to
+    /// write.
+    pub imported: Option<Box<ImportArgs>>,
+    /// What to tell of it.
+    pub warning: Option<String>,
 }
 
 /// The frames a batch scans, and the holder's preview they were found on.
@@ -161,11 +172,15 @@ pub struct Choices {
     pub turned: u8,
     /// The scanner chosen among several, as `--device` takes it.
     pub device: Option<String>,
+    /// A camera instead of a scanner, the folder of its pictures, its raw files kept.
+    pub camera: bool,
+    pub watched: Option<PathBuf>,
+    pub keep_raw: bool,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0, device: None }
+        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0, device: None, camera: false, watched: None, keep_raw: false }
     }
 }
 
@@ -234,6 +249,8 @@ pub struct ScanScreen {
     pub status: Option<Result<String, String>>,
     pub opener: Opener,
     pub lister: Lister,
+    /// A camera in the scanner's place.
+    pub camera: camera::Camera,
 }
 
 /// The texts of the scanner's requests, for the translation.
@@ -284,6 +301,7 @@ impl ScanScreen {
             status: None,
             opener,
             lister: work::usb_scanners(),
+            camera: camera::Camera::default(),
         }
     }
 
@@ -306,13 +324,17 @@ impl ScanScreen {
         match &self.job {
             Some(Job::Frames { at, count, .. }) => Some(format!("{}/{count}", at + 1)),
             Some(Job::Preview { .. } | Job::Eject) => Some("…".into()),
+            Some(Job::Watch { taken, .. }) => Some(if *taken == 0 { "…".into() } else { taken.to_string() }),
             None => None,
         }
     }
 
     /// The roll open: the next batch goes there (a batch under way goes
-    /// on into its own).
+    /// on into its own; a folder is watched for the roll open alone).
     pub fn set_folder(&mut self, dir: Option<&Path>) {
+        if self.watching() && self.folder.as_deref() != dir {
+            self.stop();
+        }
         self.folder = dir.map(Path::to_path_buf);
     }
 
@@ -345,6 +367,9 @@ impl ScanScreen {
             min_frame: self.min_frame,
             turned: self.turned.quarters,
             device: self.device.clone(),
+            camera: self.camera.chosen,
+            watched: self.camera.folder.clone(),
+            keep_raw: self.camera.keep_raw,
         }
     }
 
@@ -374,6 +399,7 @@ impl ScanScreen {
         }
         self.turned.quarters = c.turned % 4;
         self.device = c.device;
+        (self.camera.chosen, self.camera.folder, self.camera.keep_raw) = (c.camera, c.watched, c.keep_raw);
     }
 
     /// How the preview is looked at.
@@ -473,8 +499,15 @@ impl ScanScreen {
                 };
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
                 let frame_size = (self.frame_size != "auto").then(|| self.frame_size.clone());
-                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide, batch: self.batch_seen().filter(|_| first) }));
+                return Ok(Some(Scanned { path, first, dir, black: self.black, frame_size, slide: self.film == Film::Slide, batch: self.batch_seen().filter(|_| first), imported: None, warning: None }));
             }
+            Msg::WatchBegins(path) => {
+                if let Some(Job::Watch { now, .. }) = &mut self.job {
+                    *now = Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                }
+            }
+            Msg::Watched { path, result } => return Ok(self.picture_came(&path, result)),
+            Msg::WatchDone(r) => self.watched(r),
             Msg::ScanDone(r) => {
                 self.running = None;
                 let written = match self.job.take() {
@@ -560,7 +593,7 @@ impl ScanScreen {
 
     /// Whether the frames of the preview can be scanned now.
     pub fn ready(&self) -> bool {
-        !self.busy() && self.folder.is_some() && self.previewed() && self.not_ready().is_none()
+        !self.camera.chosen && !self.busy() && self.folder.is_some() && self.previewed() && self.not_ready().is_none()
     }
 
     /// Whether the preview was made for another film, place or format, or on
@@ -708,17 +741,19 @@ impl ScanScreen {
                 }
             }).response.labelled_by(combo_label.id);
             ui.end_row();
-            let combo_label = ui.label(tr!("Film on"));
-            egui::ComboBox::from_id_salt("source")
-                .selected_text(if self.glass { tr!("Glass") } else { tr!("Holder") })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.glass, false, tr!("Holder"));
-                    ui.selectable_value(&mut self.glass, true, tr!("Glass"));
-                })
-                .response
-                .labelled_by(combo_label.id)
-                .on_hover_text(tr!("Holder: film in the holders. Glass: film laid on the glass (8x10 and other sheets), focused on the glass, without infrared cleaning"));
-            ui.end_row();
+            if !self.camera.chosen {
+                let combo_label = ui.label(tr!("Film on"));
+                egui::ComboBox::from_id_salt("source")
+                    .selected_text(if self.glass { tr!("Glass") } else { tr!("Holder") })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.glass, false, tr!("Holder"));
+                        ui.selectable_value(&mut self.glass, true, tr!("Glass"));
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text(tr!("Holder: film in the holders. Glass: film laid on the glass (8x10 and other sheets), focused on the glass, without infrared cleaning"));
+                ui.end_row();
+            }
             let combo_label = ui.label(tr!("Format"));
             egui::ComboBox::from_id_salt("format").selected_text(if self.frame_size == "auto" { tr!("auto").to_string() } else { self.frame_size.clone() }).show_ui(ui, |ui| {
                 for name in std::iter::once("auto").chain(plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
@@ -877,6 +912,11 @@ impl ScanScreen {
         let ctx = ui.ctx().clone();
         // The panel keeps its width, however little is in it.
         ui.take_available_width();
+        self.source_row(ui);
+        if self.camera.chosen {
+            self.camera_controls(ui);
+            return;
+        }
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
         let idle = !self.busy();
         self.scanner_row(ui, tx, idle);
@@ -966,7 +1006,7 @@ impl ScanScreen {
             Some(Job::Eject) => {
                 ui.spinner();
             }
-            None => {}
+            Some(Job::Watch { .. }) | None => {}
         }
         if let Some(what) = self.asked {
             ui.strong(i18n::t(what));
@@ -1025,6 +1065,10 @@ impl ScanScreen {
 
     /// The holder's preview with the frames on it, to edit.
     pub fn preview_ui(&mut self, ui: &mut egui::Ui) {
+        if self.camera.chosen {
+            self.camera_ui(ui);
+            return;
+        }
         let Some(shown) = &self.shown else {
             if let Some(Job::Preview { since, percent }) = self.job {
                 ui.vertical_centered(|ui| {
@@ -1389,7 +1433,7 @@ mod tests {
     #[test]
     fn choices_kept_if_valid() {
         let mut s = ScanScreen::new(work::usb_scanner());
-        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3, device: Some("04b8:0151@1.4".into()) };
+        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3, device: Some("04b8:0151@1.4".into()), camera: true, watched: Some("cards".into()), keep_raw: true };
         s.choose(mine.clone());
         assert_eq!(s.choices(), mine);
         s.choose(Choices { frame_size: "9x9".into(), resolution: 1, preview_resolution: 150, samples: 9, margin: 1e9, min_frame: -1.0, ..Choices::default() });

@@ -139,6 +139,9 @@ impl Importing {
             keep_raw: self.keep_raw,
             again: false,
             dry_run: false,
+            watch: false,
+            one_by_one: false,
+            settled: false,
         }
     }
 

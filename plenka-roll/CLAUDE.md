@@ -202,6 +202,12 @@ a library (the GUI is to use it too).
   `deskew::sides`), and for negatives the exposure, the shortest of the import
   (`Exposure::gain`, by the real values: 1/60 is 1/64), written in the scans
   (`ScanMeta::exposure`) for the imports to come.
+  `watch.rs`: a folder watched (`--watch`, the GUI's camera), listed again and again; a file
+  is taken once it no longer changes (`Arrivals`, given the time by its tests), each by an
+  `import` of its own, `one_by_one`: the roll's first leaves two stops of room (`with_room`).
+  `settled`: the caller writes the settings (`settle`), the GUI having the roll open.
+  A camera's name, date and exposure are the scan's alone, never a positive's
+  (`a_positive_says_nothing_of_the_camera_that_scanned`).
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

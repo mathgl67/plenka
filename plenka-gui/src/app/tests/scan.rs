@@ -246,7 +246,7 @@ fn the_batch_is_foreseen_on_its_preview() {
     // One is scanned: its scan, not both.
     std::fs::rename(&aside[0].1, &aside[0].0).unwrap();
     let ctx = h.ctx.clone();
-    h.state_mut().scanned(&ctx, Scanned { path: aside[0].0.clone(), first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None });
+    h.state_mut().scanned(&ctx, Scanned { path: aside[0].0.clone(), first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None, imported: None, warning: None });
     settle(&mut h);
     assert!(off(&h) < 0.05, "{}", off(&h));
     // Stopped there: the two frames scanned alone.
@@ -332,7 +332,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     let before = h.state().work.measure_round;
     std::fs::rename(&kept, &later).unwrap();
     let ctx = h.ctx.clone();
-    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None, slide: first, batch: None };
+    let scanned = |first, black| Scanned { path: later.clone(), first, dir: d.clone(), black, frame_size: None, slide: first, batch: None, imported: None, warning: None };
     h.state_mut().scanned(&ctx, scanned(false, None));
     assert_eq!(h.state().frames.len(), 3);
     settle(&mut h);
@@ -355,7 +355,7 @@ fn frames_join_the_roll_as_they_are_scanned() {
     // A batch's first frame into another roll: what the scan adds goes to
     // its file, then it opens.
     let other = synthetic_roll("join-other", 1);
-    let first = Scanned { path: other.join("r-01.tiff"), first: true, dir: other.clone(), black: Some([0.002; 3]), frame_size: Some("135".into()), slide: false, batch: None };
+    let first = Scanned { path: other.join("r-01.tiff"), first: true, dir: other.clone(), black: Some([0.002; 3]), frame_size: Some("135".into()), slide: false, batch: None, imported: None, warning: None };
     h.state_mut().scanned(&ctx, first);
     let file = SettingsFile::load(&other.join(FILE_NAME)).unwrap();
     assert_eq!(file.roll.get("black").and_then(|v| v.as_str()), Some("0.00200,0.00200,0.00200"));
@@ -377,7 +377,7 @@ fn a_frame_scanned_after_stop_is_measured() {
     h.state_mut().stop_work();
     std::fs::rename(&kept, &later).unwrap();
     let ctx = h.ctx.clone();
-    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None });
+    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None, imported: None, warning: None });
     settle(&mut h);
     let f = &h.state().frames[2];
     assert!(f.measured.is_some() && f.texture.is_some() && !f.stopped);
@@ -398,7 +398,7 @@ fn a_frame_not_analysed_yet_can_be_selected() {
     assert_eq!(roll.adapted.as_ref().map(Vec::len), Some(2));
     std::fs::rename(&kept, &later).unwrap();
     let ctx = h.ctx.clone();
-    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None });
+    h.state_mut().scanned(&ctx, Scanned { path: later, first: false, dir: d.clone(), black: None, frame_size: None, slide: false, batch: None, imported: None, warning: None });
     let a = h.state();
     assert_eq!((a.item_of(1), a.item_of(2)), (Some(1), None));
     assert_eq!(a.frame_exposure(2, 0.25), 0.25);

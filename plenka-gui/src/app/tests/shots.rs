@@ -712,6 +712,32 @@ fn pictures_of_import() {
     shoot(&mut h, &out, "import-small");
 }
 
+/// Pictures of the Scan screen with a camera: its folder to choose, ready, watched.
+#[test]
+#[ignore]
+fn pictures_of_the_camera() {
+    let card = plenka_roll::testutil::tmp_dir("gui-camera-shots");
+    std::fs::write(card.join("DSC_0001.NEF"), "x").unwrap();
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let made = synthetic_roll("camera-shots", 2);
+    let mut h = harness(made.to_path_buf(), true);
+    settle(&mut h);
+    h.state_mut().screen = Screen::Scan;
+    h.state_mut().scan.camera.chosen = true;
+    shoot(&mut h, &out, "camera");
+    h.state_mut().scan.frame_size = "135".into();
+    h.state_mut().scan.camera.folder = Some(card.to_path_buf());
+    shoot(&mut h, &out, "camera-ready");
+    h.get_by_label("Watch the folder").click();
+    h.run_steps(5);
+    shoot(&mut h, &out, "camera-watching");
+    h.state_mut().scan.stop();
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
 /// The guide's picture of the perspective: frame 1 of the roll in
 /// `PLENKA_GUI_PERSPECTIVE` (written to: give a copy), put right by the
 /// `perspective-lines` its plenka.toml gives, to

@@ -163,6 +163,10 @@ repository's `CLAUDE.md`.
   interface thread (`work::see_pictures`), its verdict given again when `Asked`
   changes; `propose`, the film; saved before, the roll opened again after; it counts in
   `files_busy`),
+  `scan/camera.rs` (beside `scan.rs`: a camera in the scanner's place, `Camera`; `Job::Watch`,
+  `work::watch`; `App::start_watch`, `App::photographed`, which writes the settings each
+  picture needs; it counts in `ScanScreen::busy`, but holds the window's closing only while a
+  picture is imported, `taking`),
   `renumber.rs` (`Asking`, the window that numbers the frames again, shown in
   their new order; `renumber` does it, `follow_numbers` keeps the
   measurements and the selection; one that fails half-way opens the roll again),
