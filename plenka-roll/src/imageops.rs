@@ -73,14 +73,54 @@ pub fn mirror_plane(w: usize, mut data: Vec<f32>, on: bool) -> Vec<f32> {
     data
 }
 
+/// `img` turned and mirrored as `orientation` (EXIF's, 1 to 8) asks.
+pub fn upright(img: Image, orientation: u32) -> Image {
+    if !(2..=8).contains(&orientation) {
+        return img;
+    }
+    match img.color.bytes_per_pixel() {
+        1 => upright_pixels::<1>(img, orientation),
+        2 => upright_pixels::<2>(img, orientation),
+        3 => upright_pixels::<3>(img, orientation),
+        _ => upright_pixels::<6>(img, orientation),
+    }
+}
+
+/// [`upright`], for pixels of `N` bytes.
+fn upright_pixels<const N: usize>(mut img: Image, orientation: u32) -> Image
+where
+    [u8; N]: Default,
+{
+    let (w, h) = (img.width as usize, img.height as usize);
+    if w == 0 || h == 0 {
+        return img;
+    }
+    if orientation >= 5 {
+        let px = img.data.as_chunks::<N>().0;
+        let data = turned(w, h, px, |x, y| (if orientation >= 7 { w - 1 - x } else { x }, if matches!(orientation, 6 | 7) { h - 1 - y } else { y }));
+        return Image { width: img.height, height: img.width, data: data.into_flattened(), ..img };
+    }
+    let px = img.data.as_chunks_mut::<N>().0;
+    if orientation != 4 {
+        px.par_chunks_mut(w).for_each(|row| row.reverse());
+    }
+    if orientation != 2 {
+        // Its rows, the last one first.
+        let (top, rest) = px.split_at_mut(h / 2 * w);
+        let bottom = rest.len() - top.len();
+        top.par_chunks_mut(w).zip(rest[bottom..].par_chunks_mut(w).rev()).for_each(|(a, b)| a.swap_with_slice(b));
+    }
+    img
+}
+
 /// Rotate a single-channel plane clockwise.
 /// `data` (`w` x `h`) turned a quarter: input pixel (x, y) goes to row
 /// `to(x, y).0`, column `to(x, y).1` of the output (`h` x `w`). Squares of
 /// pixels at a time, the output's rows in parallel bands, so that the
 /// columns read stay in the cache.
-fn turned(w: usize, h: usize, data: &[f32], to: impl Fn(usize, usize) -> (usize, usize) + Sync) -> Vec<f32> {
+fn turned<T: Copy + Default + Send + Sync>(w: usize, h: usize, data: &[T], to: impl Fn(usize, usize) -> (usize, usize) + Sync) -> Vec<T> {
     const B: usize = 64;
-    let mut out = vec![0.0; w * h];
+    let mut out = vec![T::default(); w * h];
     if w == 0 || h == 0 {
         return out;
     }

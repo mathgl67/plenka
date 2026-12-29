@@ -84,20 +84,22 @@ fn a_new_roll_by_its_name() {
     assert_eq!(h.state().dir, Some(tmp.join("2026-021")));
 }
 
+/// A file or folder dropped on the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("not read".into())
+    }
+}
+
 /// A folder dropped on the window is opened, as one of its scans is; not
 /// another file.
 #[test]
 fn a_folder_dropped_is_opened() {
-    #[derive(Debug)]
-    struct Dropped(PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            Err("not read".into())
-        }
-    }
     let d = synthetic_roll("dropped", 2);
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
     let drop = |h: &mut Harness<'_, App>, p: PathBuf| {
@@ -119,16 +121,6 @@ fn a_folder_dropped_is_opened() {
 /// window join them.
 #[test]
 fn pictures_dropped_are_imported() {
-    #[derive(Debug)]
-    struct Dropped(PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            Err("not read".into())
-        }
-    }
     let d = plenka_roll::testutil::tmp_dir("gui-drop-pictures");
     for name in ["a.jpg", "b.JPG", "c.tif"] {
         std::fs::write(d.join(name), name).unwrap();

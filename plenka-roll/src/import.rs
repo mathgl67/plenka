@@ -11,7 +11,16 @@
 //! scans are: only the tone curve of their profile is taken off, the channels
 //! staying what the scanner saw.
 
+mod color;
+mod picture;
+
+pub use color::Reading;
+use color::linear;
+use picture::{channels, decode, orange, read, reduced, Head};
+
 use crate::files::{folder_prefix, inside, ir_path, is_scan, read_as_scan, roll_file, roll_scans, LAST_NUMBER};
+use crate::imageops::upright;
+use crate::perf;
 use crate::progress::{Event, Report};
 use crate::settings::{Compression, FilmArg};
 use crate::settings_file::{SettingsFile, FILE_NAME, FILM, FRAME_SIZE};
@@ -20,8 +29,7 @@ use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::color::Space;
 use plenka_filmscan::frames::FrameSize;
-use rayon::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// `plenka import`.
@@ -202,35 +210,7 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
             break;
         }
         r.event(Event::Import { index, count });
-        let mut one = || -> Result<(u32, PathBuf)> {
-            // Past what a scan taken away may have left, its infrared alone.
-            let free = |&n: &u32| crate::scanning::earlier_file(&scan_of(n)).is_none();
-            let n = (roll.last + 1..=LAST_NUMBER).find(free).context("the roll has no number left for it")?;
-            let path = scan_of(n);
-            if a.dry_run {
-                return Ok((n, path));
-            }
-            let (img, ir, meta) = f.scan(gray)?;
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-            inside(dir, &path)?;
-            inside(dir, &ir_path(&path))?;
-            // Before the scan: it is never seen without them.
-            roll.settle(n, a)?;
-            let write = |img: &Image, meta: &ScanMeta, path: &Path| crate::output::write_scan(img, meta, Compression::Lossless, path);
-            let irp = ir_path(&path);
-            if let Some(ir) = &ir {
-                write(ir, &ScanMeta::default(), &irp)?;
-            }
-            if let Err(e) = write(&img, &meta, &path) {
-                // Alone, it would be taken for the next one's.
-                if ir.is_some() {
-                    let _ = std::fs::remove_file(&irp);
-                }
-                return Err(e);
-            }
-            Ok((n, path))
-        };
-        match one() {
+        match roll.add(&f, a, gray, &scan_of) {
             Ok((n, path)) => {
                 r.line(format!("{} -> {} ({} x {} px, {} dpi, {}{})", f.source.path.display(), path.file_name().unwrap_or_default().to_string_lossy(), f.size.0, f.size.1, f.dpi, f.reading, if f.infrared { ", infrared" } else { "" }));
                 roll.last = n;
@@ -330,6 +310,48 @@ impl Roll {
         self.settings = to;
         Ok(())
     }
+
+    /// Write the picture `f` as the roll's next scan, `scan_of` its number.
+    fn add(&mut self, f: &Found, a: &ImportArgs, gray: bool, scan_of: &dyn Fn(u32) -> PathBuf) -> Result<(u32, PathBuf)> {
+        // Past what a scan taken away may have left, its infrared alone.
+        let free = |&n: &u32| crate::scanning::earlier_file(&scan_of(n)).is_none();
+        let n = (self.last + 1..=LAST_NUMBER).find(free).context("the roll has no number left for it")?;
+        let (path, dir) = (scan_of(n), &a.output);
+        if a.dry_run {
+            return Ok((n, path));
+        }
+        let irp = ir_path(&path);
+        let job = perf::job("import", (n as usize).checked_sub(1));
+        let (img, ir, meta) = f.scan(gray)?;
+        let px = img.width as usize * img.height as usize;
+        job.pixels(px);
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        inside(dir, &path)?;
+        inside(dir, &irp)?;
+        let write = |img: &Image, meta: &ScanMeta, path: &Path| perf::timed("write-scan", px, || crate::output::write_scan(img, meta, Compression::Lossless, path));
+        // Before the scan: it is never seen without its settings and infrared.
+        let before = self.settings.frames.clone();
+        self.settle(n, a)?;
+        let written = ir.as_ref().map_or(Ok(()), |ir| write(ir, &ScanMeta::default(), &irp)).and_then(|()| write(&img, &meta, &path));
+        if let Err(e) = written {
+            // Alone, they would be taken for the next one's.
+            if ir.is_some() {
+                let _ = std::fs::remove_file(&irp);
+            }
+            let _ = self.take_back(before);
+            return Err(e);
+        }
+        Ok((n, path))
+    }
+
+    /// The frames' settings as they were `before` a scan that was not written.
+    fn take_back(&mut self, before: BTreeMap<u32, toml::Table>) -> Result<()> {
+        if self.settings.frames != before {
+            self.settings.frames = before;
+            self.settings.save(&self.dir.join(FILE_NAME))?;
+        }
+        Ok(())
+    }
 }
 
 /// The files to import: those given, those of the folders given, in the order of
@@ -396,28 +418,6 @@ pub struct Found {
     film: FilmArg,
 }
 
-/// How a picture's values are read.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Reading {
-    Srgb,
-    Linear,
-    /// By its own profile, into sRGB: its name.
-    Profile(String),
-    /// By the tone curve of its profile alone (a negative's): its name.
-    Curve(String),
-}
-
-impl std::fmt::Display for Reading {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Reading::Srgb => f.write_str("sRGB"),
-            Reading::Linear => f.write_str("linear"),
-            Reading::Profile(name) => write!(f, "{name}: colors past sRGB's are lost"),
-            Reading::Curve(name) => write!(f, "tones of {name}"),
-        }
-    }
-}
-
 impl Source {
     pub fn open(path: &Path) -> Result<Source> {
         let bytes = read(path)?;
@@ -432,7 +432,7 @@ impl Source {
 
     /// Whether nothing says how its values are read: `--profile` will.
     pub fn unread(&self) -> bool {
-        self.head.icc.is_none() && self.head.bits == 16
+        self.head.profile.is_none() && self.head.bits == 16
     }
 
     /// Whether it is a raw scan, linear: such a file with infrared is.
@@ -441,17 +441,34 @@ impl Source {
     }
 
     /// The picture to import into `dir` as `a` says, or why it cannot be.
-    pub fn asked(self, dir: &Path, a: &ImportArgs) -> Result<Found> {
+    pub fn asked(&self, dir: &Path, a: &ImportArgs) -> Result<Found> {
         // One of the roll's scans is there already, as a frame.
         let folder = |p: &Path| p.canonicalize().ok();
         if read_as_scan(&self.path) && self.path.parent().and_then(|p| folder(if p.as_os_str().is_empty() { Path::new(".") } else { p })).is_some_and(|p| Some(p) == folder(dir)) {
             bail!("its name makes it a scan of this roll already; put the originals in a folder of their own");
         }
         let (size, dpi) = (self.size(), self.dpi(a.frame_size, a.resolution)?);
-        let reading = self.head.reading(a.profile.or(a.unsaid.filter(|_| self.unread())), a.film)?;
+        let reading = self.reading(a.profile.or(a.unsaid.filter(|_| self.unread())), a.film)?;
         // Silver stops infrared as dust does: of no use on black and white film.
         let infrared = self.head.fourth == Some(tiff::Fourth::Infrared) && !a.no_ir && a.film != FilmArg::Bw;
-        Ok(Found { source: self, size, dpi, reading, infrared, film: a.film })
+        Ok(Found { source: self.clone(), size, dpi, reading, infrared, film: a.film })
+    }
+
+    fn reading(&self, asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading> {
+        let h = &self.head;
+        match (asked, h.profile.as_deref()) {
+            (Some(ProfileArg::Srgb), _) => Ok(Reading::Srgb),
+            (Some(ProfileArg::Linear), _) => Ok(Reading::Linear),
+            (None, Some(Err(e))) => bail!("{e}"),
+            (None, Some(Ok(p))) if p.srgb => Ok(Reading::Srgb),
+            (None, Some(Ok(p))) if film == FilmArg::Slide => Ok(Reading::Profile(p.name.clone())),
+            (None, Some(Ok(p))) => {
+                ensure!(p.apart(), "its color profile mixes the channels, which a negative needs apart: scan it without one, or give --profile srgb or linear");
+                Ok(Reading::Curve(p.name.clone()))
+            }
+            (None, None) if h.jpeg || h.bits == 8 => Ok(Reading::Srgb),
+            (None, None) => bail!("16 bits without a color profile: say whether its values are --profile linear (a raw scan) or --profile srgb (a finished picture)"),
+        }
     }
 
     /// The resolution on the film: as given, or worked out from its format, unless
@@ -480,11 +497,11 @@ impl Source {
     /// shown; and the film it seems to be, a color negative by its orange mask. A black
     /// and white negative does not show.
     pub fn preview(&self, edge: u32) -> Result<(Image, FilmArg)> {
-        let p = decode(&read(&self.path)?)?;
-        let small = channels(upright(reduced(&p.image, edge), p.orientation), false, false)?;
+        let (img, _) = decode(&read(&self.path)?, &self.head)?;
+        let small = channels(upright(reduced(&img, edge), self.head.orientation), false, false)?;
         // Values nothing says how to read are most often a raw scan's, linear.
         let reading = if self.unread() { Reading::Linear } else { Reading::Srgb };
-        let light = linear(&small, &reading, None)?;
+        let light = linear(small, &reading, None)?;
         let v: Vec<f32> = light.data.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect();
         // Nor is it seen in a raw scan exposed channel by channel, told by its infrared.
         let film = if self.raw() || orange(&v) { FilmArg::Color } else { FilmArg::Slide };
@@ -496,35 +513,6 @@ impl Source {
 /// How far the resolution a file says may be from the one its format gives.
 const AGREES: f64 = 0.25;
 
-/// Whether linear RGB values are a color negative's: its mask leaves the clear
-/// parts orange, and red over green over blue nearly everywhere.
-fn orange(v: &[f32]) -> bool {
-    let px = v.as_chunks::<3>().0;
-    if px.is_empty() {
-        return false;
-    }
-    let clear = |c: usize| {
-        let mut all: Vec<f32> = px.iter().map(|p| p[c]).collect();
-        let k = all.len() * 95 / 100;
-        *all.select_nth_unstable_by(k, f32::total_cmp).1
-    };
-    let ordered = px.iter().filter(|p| p[0] >= p[1] && p[1] >= p[2]).count();
-    ordered * 100 >= px.len() * 85 && clear(0) > 1.3 * clear(1) && clear(0) > 2.0 * clear(2)
-}
-
-/// `img` with a long side of `edge` pixels at most, one of its pixels for each.
-fn reduced(img: &Image, edge: u32) -> Image {
-    let (w, h, px) = (img.width as usize, img.height as usize, img.color.bytes_per_pixel() as usize);
-    let step = w.max(h).div_ceil(edge.max(1) as usize).max(1);
-    let (nw, nh) = (w / step, h / step);
-    if step == 1 || nw == 0 || nh == 0 {
-        return img.clone();
-    }
-    let at = |k: usize| k * step + step / 2;
-    let data = (0..nh).flat_map(|y| (0..nw).flat_map(move |x| (at(y) * w + at(x)) * px..(at(y) * w + at(x)) * px + px)).map(|i| img.data[i]).collect();
-    Image { width: nw as u32, height: nh as u32, data, ..img.clone() }
-}
-
 impl Found {
     /// What its scan takes on the disk at most, bytes.
     fn bytes(&self, gray: bool) -> u64 {
@@ -535,19 +523,21 @@ impl Found {
     /// infrared.
     fn scan(&self, gray: bool) -> Result<(Image, Option<Image>, ScanMeta)> {
         let s = &self.source;
-        let bytes = read(&s.path)?;
-        ensure!(crc32fast::hash(&bytes) == s.crc, "the file changed meanwhile");
-        let p = decode(&bytes)?;
-        drop(bytes);
+        let px = s.head.size.0 as usize * s.head.size.1 as usize;
+        let (img, ir) = perf::timed("import-decode", px, || {
+            let bytes = read(&s.path)?;
+            // What was looked at is what is imported.
+            ensure!(crc32fast::hash(&bytes) == s.crc, "the file changed meanwhile");
+            decode(&bytes, &s.head)
+        })?;
+        let _t = perf::stage("import-color", px);
+        let made = |img: Image, reading: &Reading| linear(upright(img, s.head.orientation), reading, s.head.profile.as_deref().and_then(|p| p.as_ref().ok()));
         // Its own channels first: a profile is made for them.
-        let img = linear(&upright(p.image, p.orientation), &self.reading, p.icc.as_deref())?;
-        let mut img = channels(img, gray, self.film == FilmArg::Bw)?;
-        img.resolution = self.dpi;
-        let ir = match p.infrared.filter(|_| self.infrared) {
-            // No profile is infrared's.
-            Some(ir) => Some(Image { resolution: self.dpi, ..linear(&upright(ir, p.orientation), if self.reading == Reading::Srgb { &Reading::Srgb } else { &Reading::Linear }, None)? }),
-            None => None,
-        };
+        let img = channels(made(img, &self.reading)?, gray, self.film == FilmArg::Bw)?;
+        let img = Image { resolution: self.dpi, ..img };
+        // No profile is infrared's.
+        let of_ir = if self.reading == Reading::Srgb { Reading::Srgb } else { Reading::Linear };
+        let ir = ir.filter(|_| self.infrared).map(|ir| made(ir, &of_ir)).transpose()?.map(|ir| Image { resolution: self.dpi, ..ir });
         // A name is the user's: nothing in it reaches a terminal as it is.
         let name = s.path.file_name().unwrap_or_default().to_string_lossy();
         let original = format!("{} (crc32 {:08x})", name.replace(|c: char| c.is_control(), "_"), s.crc);
@@ -558,332 +548,6 @@ impl Found {
 /// The checksum [`Found::scan`] wrote after a file's name.
 fn crc_of(original: &str) -> Option<u32> {
     u32::from_str_radix(original.rsplit_once(" (crc32 ")?.1.strip_suffix(')')?, 16).ok()
-}
-
-/// What a file says before it is decoded.
-#[derive(Clone)]
-struct Head {
-    size: (u32, u32),
-    gray: bool,
-    jpeg: bool,
-    bits: u32,
-    /// 0: it does not say.
-    dpi: u32,
-    orientation: u32,
-    icc: Option<Vec<u8>>,
-    fourth: Option<tiff::Fourth>,
-}
-
-/// The bytes of a file: one of a disk, that the memory holds.
-fn read(path: &Path) -> Result<Vec<u8>> {
-    let m = std::fs::metadata(path)?;
-    ensure!(m.is_file(), "not a file");
-    ensure!(crate::perf::available_mb().is_none_or(|mb| m.len() < mb << 20), "not enough memory for a file of this size");
-    Ok(std::fs::read(path)?)
-}
-
-fn is_jpeg(d: &[u8]) -> bool {
-    d.starts_with(&[0xff, 0xd8, 0xff])
-}
-
-impl Head {
-    fn of(d: &[u8]) -> Result<Head> {
-        if is_jpeg(d) {
-            let mut j = jpeg(d);
-            j.decode_headers().map_err(|e| anyhow::anyhow!("not a JPEG that can be read: {e:?}"))?;
-            let info = j.info().context("a JPEG without a picture")?;
-            let gray = match info.components {
-                1 => true,
-                3 => false,
-                4 => bail!("a CMYK JPEG, for a press: save it as RGB first"),
-                n => bail!("a JPEG of {n} channels"),
-            };
-            whole(d)?;
-            let exif = j.exif().map(|e| Exif::read(e)).unwrap_or_default();
-            let dpi = exif.dpi.unwrap_or_else(|| match info.pixel_density {
-                // Per inch, per centimetre.
-                1 => info.x_density.into(),
-                2 => (f64::from(info.x_density) * 2.54).round() as u32,
-                _ => 0,
-            });
-            return Ok(Head { size: (info.width.into(), info.height.into()), gray, jpeg: true, bits: 8, dpi, orientation: exif.orientation.unwrap_or(1), icc: j.icc_profile(), fourth: None });
-        }
-        if d.starts_with(b"MM\0") {
-            bail!("a big-endian TIFF: save it again as an ordinary (Intel) one");
-        }
-        if !d.starts_with(b"II") {
-            bail!("neither a JPEG nor a TIFF");
-        }
-        let h = tiff::picture_head(d)?;
-        let gray = match h.samples {
-            1 => true,
-            3 | 4 => false,
-            n => bail!("a TIFF of {n} channels"),
-        };
-        ensure!(matches!(h.bits, 8 | 16), "a TIFF of {} bits: 8 or 16 are read", h.bits);
-        Ok(Head { size: (h.width, h.height), gray, jpeg: false, bits: h.bits, dpi: h.dpi, orientation: if (1..=8).contains(&h.orientation) { h.orientation } else { 1 }, icc: h.icc, fourth: h.fourth })
-    }
-
-    fn reading(&self, asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading> {
-        match (asked, &self.icc) {
-            (Some(ProfileArg::Srgb), _) => Ok(Reading::Srgb),
-            (Some(ProfileArg::Linear), _) => Ok(Reading::Linear),
-            (None, Some(icc)) => {
-                let t = Transform::new(icc, self.gray)?;
-                if t.is_srgb()? {
-                    return Ok(Reading::Srgb);
-                }
-                if film == FilmArg::Slide {
-                    return Ok(Reading::Profile(t.name));
-                }
-                curves(icc)?;
-                Ok(Reading::Curve(t.name))
-            }
-            (None, None) if self.jpeg || self.bits == 8 => Ok(Reading::Srgb),
-            (None, None) => bail!("16 bits without a color profile: say whether its values are --profile linear (a raw scan) or --profile srgb (a finished picture)"),
-        }
-    }
-}
-
-/// What an EXIF block says that matters here: a small TIFF, in either order of
-/// bytes.
-#[derive(Debug, Default, PartialEq)]
-struct Exif {
-    orientation: Option<u32>,
-    dpi: Option<u32>,
-}
-
-impl Exif {
-    fn read(d: &[u8]) -> Exif {
-        let d = d.strip_prefix(b"Exif\0\0").unwrap_or(d);
-        let big = d.starts_with(b"MM");
-        let num = |at: usize, n: usize| -> Option<u32> {
-            let b = d.get(at..at.checked_add(n)?)?;
-            let add = |v: u32, &x: &u8| v << 8 | u32::from(x);
-            Some(if big { b.iter().fold(0, add) } else { b.iter().rev().fold(0, add) })
-        };
-        let mut exif = Exif::default();
-        if num(2, 2) != Some(42) {
-            return exif;
-        }
-        let Some(ifd) = num(4, 4).map(|v| v as usize) else { return exif };
-        let (mut density, mut unit) = (None, 2);
-        for i in 0..num(ifd, 2).unwrap_or(0) as usize {
-            let at = ifd + 2 + 12 * i;
-            let short = || num(at + 8, 2);
-            match num(at, 2) {
-                Some(274) => exif.orientation = short().filter(|o| (1..=8).contains(o)),
-                Some(282) => {
-                    density = num(at + 8, 4).map(|v| v as usize).and_then(|p| Some((num(p, 4)?, num(p.checked_add(4)?, 4)?))).filter(|d| d.1 > 0).map(|(a, b)| f64::from(a) / f64::from(b));
-                }
-                Some(296) => unit = short().unwrap_or(2),
-                None => break,
-                _ => {}
-            }
-        }
-        exif.dpi = density.map(|v| if unit == 3 { v * 2.54 } else { v }).map(|v| v.round()).filter(|&v| v >= 1.0 && v <= MAX_DPI.into()).map(|v| v as u32);
-        exif
-    }
-}
-
-/// A JPEG's decoder: color given as RGB, gray as gray.
-fn jpeg(d: &[u8]) -> zune_jpeg::JpegDecoder<zune_jpeg::zune_core::bytestream::ZCursor<&[u8]>> {
-    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
-    let options = DecoderOptions::default().set_max_width(u16::MAX.into()).set_max_height(u16::MAX.into());
-    let mut j = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options);
-    if j.decode_headers().is_ok() && j.info().is_some_and(|i| i.components == 1) {
-        return zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options.jpeg_set_out_colorspace(ColorSpace::Luma));
-    }
-    zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options)
-}
-
-/// Refuse a JPEG cut short, which the decoder ends in gray: its end comes after
-/// its last scan (that of a small copy in its EXIF is before).
-fn whole(d: &[u8]) -> Result<()> {
-    let last = |mark: u8| d.windows(2).rposition(|w| w == [0xff, mark]);
-    ensure!(last(0xd9) > last(0xda), "a JPEG cut short");
-    Ok(())
-}
-
-/// How many bytes of pixels one of a JPEG may give, even a blank one.
-const MOST_EXPANDED: usize = 4096;
-
-/// The pixels of a file, not turned yet.
-fn decode(d: &[u8]) -> Result<tiff::Picture> {
-    if !is_jpeg(d) {
-        return Ok(tiff::parse_picture(d)?);
-    }
-    let head = Head::of(d)?;
-    let (color, n) = if head.gray { (ColorFormat::Gray8, 1) } else { (ColorFormat::Rgb24, 3) };
-    let size = head.size.0 as usize * head.size.1 as usize * n;
-    // Checked against the file before allocating: a header alone asks for nothing.
-    ensure!(size / MOST_EXPANDED <= d.len(), "damaged JPEG: larger than the file can hold");
-    // It, and the 16 bits made of it.
-    if crate::perf::available_mb().is_some_and(|mb| (size as u64).saturating_mul(4) > mb << 20) {
-        bail!("not enough memory for the picture ({} x {} pixels)", head.size.0, head.size.1);
-    }
-    let data = jpeg(d).decode().map_err(|e| anyhow::anyhow!("damaged JPEG: {e:?}"))?;
-    ensure!(data.len() == size, "damaged JPEG: {} bytes of pixels for {size}", data.len());
-    Ok(tiff::Picture { image: Image { width: head.size.0, height: head.size.1, color, resolution: 0, data }, orientation: head.orientation, icc: head.icc, infrared: None })
-}
-
-/// `img` turned and mirrored as `orientation` (EXIF's, 1 to 8) asks.
-fn upright(img: Image, orientation: u32) -> Image {
-    if !(2..=8).contains(&orientation) {
-        return img;
-    }
-    let (w, h, px) = (img.width as usize, img.height as usize, img.color.bytes_per_pixel() as usize);
-    let (nw, nh) = if orientation >= 5 { (h, w) } else { (w, h) };
-    // The pixel shown at (x, y).
-    let from = |x: usize, y: usize| match orientation {
-        2 => (w - 1 - x, y),
-        3 => (w - 1 - x, h - 1 - y),
-        4 => (x, h - 1 - y),
-        5 => (y, x),
-        6 => (y, h - 1 - x),
-        7 => (w - 1 - y, h - 1 - x),
-        _ => (w - 1 - y, x),
-    };
-    let mut data = vec![0; img.data.len()];
-    data.par_chunks_mut((nw * px).max(1)).enumerate().for_each(|(y, row)| {
-        for (x, out) in row.chunks_exact_mut(px).enumerate() {
-            let (sx, sy) = from(x, y);
-            out.copy_from_slice(&img.data[(sy * w + sx) * px..][..px]);
-        }
-    });
-    Image { width: nw as u32, height: nh as u32, data, ..img }
-}
-
-/// `img` in one channel (`gray`) or three. A color picture is only made gray
-/// when it is, within what a JPEG adds: gray saved as RGB; or when `tinted`,
-/// black and white film whose base has a color. Green, the sharpest, is kept.
-fn channels(img: Image, gray: bool, tinted: bool) -> Result<Image> {
-    let (n, bytes) = (img.color.samples_per_pixel() as usize, img.color.bits_per_sample() as usize / 8);
-    if (n == 1) == gray {
-        return Ok(img);
-    }
-    let deep = bytes == 2;
-    if !gray {
-        let data = img.data.par_chunks_exact(bytes).flat_map_iter(|v| v.repeat(3)).collect();
-        return Ok(Image { color: if deep { ColorFormat::Rgb48 } else { ColorFormat::Rgb24 }, data, ..img });
-    }
-    let value = |b: &[u8]| {
-        let v = if deep { f32::from(u16::from_le_bytes([b[0], b[1]])) / 65535.0 } else { f32::from(b[0]) / 255.0 };
-        (Space::Srgb.encode(v) * 255.0) as i32
-    };
-    let neutral = tinted || img.data.par_chunks_exact(3 * bytes).all(|p| {
-        let v = [value(p), value(&p[bytes..]), value(&p[2 * bytes..])];
-        v.iter().all(|x| x.abs_diff(v[1]) <= NEAR_GRAY)
-    });
-    ensure!(neutral, "a color picture, and the roll's scans are gray: import it into another folder");
-    let data = img.data.par_chunks_exact(3 * bytes).flat_map_iter(|p| p[bytes..2 * bytes].iter().copied()).collect();
-    Ok(Image { color: if deep { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, data, ..img })
-}
-
-/// How far apart the channels of a gray picture are at most, of a JPEG's 255.
-const NEAR_GRAY: u32 = 4;
-
-/// `img` in 16 bits, linear, its colors sRGB's.
-fn linear(img: &Image, reading: &Reading, icc: Option<&[u8]>) -> Result<Image> {
-    let gray = img.color.samples_per_pixel() == 1;
-    let deep = img.color.bits_per_sample() == 16;
-    let out = |v: f32| (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
-    let srgb = |v: f32| out(Space::Srgb.decode(v));
-    let mut data = vec![0u8; img.data.len() * if deep { 1 } else { 2 }];
-    if let (Reading::Profile(_), Some(icc)) = (reading, icc) {
-        let t = Transform::new(icc, gray)?;
-        let n = if gray { 1 } else { 3 };
-        // 4096 pixels at a time.
-        let (from, to) = (4096 * n * if deep { 2 } else { 1 }, 4096 * n * 2);
-        data.par_chunks_mut(to).zip(img.data.par_chunks(from)).try_for_each(|(to, from)| -> Result<()> {
-            let v: Vec<f32> = if deep { from.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect() } else { from.iter().map(|&b| f32::from(b) / 255.0).collect() };
-            for (o, v) in to.as_chunks_mut::<2>().0.iter_mut().zip(t.to_srgb(&v)?) {
-                *o = srgb(v).to_le_bytes();
-            }
-            Ok(())
-        })?;
-    } else {
-        // A table for each channel, or the same for all.
-        let top = if deep { 65535u32 } else { 255 };
-        let table = |curve: &(dyn Fn(f32) -> f32 + Sync)| -> Vec<[u8; 2]> { (0..=top).into_par_iter().map(|v| out(curve(v as f32 / top as f32)).to_le_bytes()).collect() };
-        let tables = match (reading, icc) {
-            (Reading::Linear, _) => vec![table(&|v| v)],
-            (Reading::Curve(_), Some(icc)) => curves(icc)?.iter().map(|c| table(&|v| c.evaluate_value(v))).collect(),
-            _ => vec![table(&|v| Space::Srgb.decode(v))],
-        };
-        let of = |i: usize| &tables[i % tables.len()];
-        let to = data.as_chunks_mut::<2>().0;
-        if deep {
-            to.par_iter_mut().zip(img.data.as_chunks::<2>().0).enumerate().for_each(|(i, (o, b))| *o = of(i)[usize::from(u16::from_le_bytes(*b))]);
-        } else {
-            to.par_iter_mut().zip(&img.data).enumerate().for_each(|(i, (o, &b))| *o = of(i)[usize::from(b)]);
-        }
-    }
-    let color = if gray { ColorFormat::Gray16 } else { ColorFormat::Rgb48 };
-    Ok(Image { width: img.width, height: img.height, color, resolution: img.resolution, data })
-}
-
-/// The tone curves of a profile, one or three: what a negative is read by, its
-/// channels left as they are. Colors mixed by a table have none.
-fn curves(icc: &[u8]) -> Result<Vec<Box<dyn moxcms::ToneCurveEvaluator + Send + Sync>>> {
-    let p = moxcms::ColorProfile::new_from_slice(icc).map_err(|e| anyhow::anyhow!("its color profile cannot be read ({e})"))?;
-    let table = p.lut_a_to_b_perceptual.is_some() || p.lut_a_to_b_colorimetric.is_some() || p.lut_a_to_b_saturation.is_some();
-    let all = if p.gray_trc.is_some() { vec![&p.gray_trc] } else { vec![&p.red_trc, &p.green_trc, &p.blue_trc] };
-    let all = all.into_iter().map(|c| c.as_ref()?.make_linear_evaluator().ok()).collect::<Option<Vec<_>>>();
-    all.filter(|_| !table).context("its color profile mixes the channels, which a negative needs apart: scan it without one, or give --profile srgb or linear")
-}
-
-/// From the colors of a profile to sRGB, encoded: linear values would lose the
-/// shadows in the transform's 14 bits.
-struct Transform {
-    /// The profile's name, for the report.
-    name: String,
-    channels: usize,
-    by: std::sync::Arc<moxcms::TransformF32Executor>,
-}
-
-impl Transform {
-    fn new(icc: &[u8], gray: bool) -> Result<Transform> {
-        use moxcms::{ColorProfile, DataColorSpace, Layout, ProfileText, TransformOptions};
-        let hint = "give --profile srgb or linear";
-        let from = ColorProfile::new_from_slice(icc).map_err(|e| anyhow::anyhow!("its color profile cannot be read ({e}): {hint}"))?;
-        let (space, layout) = if gray { (DataColorSpace::Gray, Layout::Gray) } else { (DataColorSpace::Rgb, Layout::Rgb) };
-        ensure!(from.color_space == space, "its color profile is not for {} values: {hint}", if gray { "gray" } else { "RGB" });
-        let mut to = ColorProfile::new_srgb();
-        if gray {
-            let curve = to.green_trc.take();
-            to = ColorProfile::new_gray_with_gamma(1.0);
-            to.gray_trc = curve;
-        }
-        let by = from.create_transform_f32(layout, &to, layout, TransformOptions::default()).map_err(|e| anyhow::anyhow!("its color profile cannot be used ({e}): {hint}"))?;
-        let name = match &from.description {
-            Some(ProfileText::PlainString(s)) => s.clone(),
-            Some(ProfileText::Localizable(all)) => all.first().map(|s| s.value.clone()).unwrap_or_default(),
-            Some(ProfileText::Description(d)) => d.ascii_string.clone(),
-            None => String::new(),
-        };
-        let name = name.trim_matches(['\0', ' ']).chars().take(60).collect::<String>();
-        Ok(Transform { name: if name.is_empty() { "its own profile".into() } else { name }, channels: if gray { 1 } else { 3 }, by })
-    }
-
-    fn to_srgb(&self, v: &[f32]) -> Result<Vec<f32>> {
-        let mut out = vec![0.0; v.len()];
-        self.by.transform(v, &mut out).map_err(|e| anyhow::anyhow!("its color profile cannot be used: {e}"))?;
-        Ok(out)
-    }
-
-    /// Whether the profile is sRGB's, whatever its name: it changes no color by
-    /// as much as one of 255. The values are then read exactly.
-    fn is_srgb(&self) -> Result<bool> {
-        let steps = 0..=8u8;
-        let at = |i: u8| f32::from(i) / 8.0;
-        let probe: Vec<f32> = if self.channels == 1 {
-            steps.map(at).collect()
-        } else {
-            steps.clone().flat_map(|r| (0..=8).flat_map(move |g| (0..=8).flat_map(move |b| [at(r), at(g), at(b)]))).collect()
-        };
-        Ok(self.to_srgb(&probe)?.iter().zip(&probe).all(|(a, b)| (a - b).abs() < 1.0 / 255.0))
-    }
 }
 
 #[cfg(test)]

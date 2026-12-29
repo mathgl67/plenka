@@ -91,6 +91,12 @@ impl Importing {
         self.new.name = name.into();
     }
 
+    /// The roll open chosen, by the user.
+    #[cfg(test)]
+    pub(super) fn choose_here(&mut self) {
+        (self.here, self.here_chosen) = (true, true);
+    }
+
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.rows.len()
@@ -153,7 +159,7 @@ fn verdict(source: &Source, output: &Path, a: &ImportArgs) -> Result<String, Str
     if source.unread() && a.unsaid.is_none() {
         return Err(tr!("Nothing says how its values are read: choose below").into());
     }
-    let f = source.clone().asked(output, a).map_err(|e| in_words(&format!("{e:#}")))?;
+    let f = source.asked(output, a).map_err(|e| in_words(&format!("{e:#}")))?;
     let mut text = tr!("{} x {} px, {} dpi, {}", f.size.0, f.size.1, f.dpi, reading_text(&f.reading));
     if f.infrared {
         text = format!("{text}, {}", tr!("infrared"));

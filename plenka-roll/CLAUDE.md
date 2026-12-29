@@ -174,13 +174,16 @@ a library (the GUI is to use it too).
   automatic ones (not taken when unchanged, the newest `KEEP` kept) and
   named ones (never pruned); `load` gives one for the frames as they are
   numbered now.
-- **`import.rs`:** pictures of other programs (JPEG by `zune-jpeg`, TIFF by
+- **`import.rs`, `import/`:** pictures of other programs (JPEG by `zune-jpeg`, TIFF by
   `tiff::parse_picture`, profiles by `moxcms`) made scans of a roll (`plenka
   import`, the GUI's window). `Source` (a file's headers; `preview`), `asked` with the
   options: `Found` (size, resolution, `Reading`), then `Found::scan`: decoded,
   `upright`, `linear`, `channels`; a fourth channel is the infrared
-  (`tiff::Fourth`). A negative is read by its profile's `curves` alone, never through
-  its colors. `NEUTRAL`: the settings that show a positive as it is, the roll's when it
+  (`tiff::Fourth`). `picture.rs`: the files (`Head`, `decode`) and their pixels;
+  `color.rs`: `Reading`, `Profile`: its curves and matrix applied here (exact, the same
+  bits everywhere), by `moxcms` only when it is a table. A negative is read by its
+  profile's curves alone, never through its colors. `import_speed` (ignored): the time
+  of each step. `NEUTRAL`: the settings that show a positive as it is, the roll's when it
   begins, else the frame's own; one that changes the rendering by default goes
   there (`a_positive_comes_out_as_it_went_in`). The original's name and checksum
   are in the scan (`ScanMeta::original`): it is not imported twice.

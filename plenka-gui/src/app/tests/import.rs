@@ -115,6 +115,37 @@ fn into_the_roll_open() {
     assert!(h.state().importing.is_none());
 }
 
+/// Into a roll of negatives: raw values said so, a profile named, positives refused.
+#[test]
+fn into_a_roll_of_negatives() {
+    let d = synthetic_roll("gui-import-negatives", 1);
+    let (raw, own) = (d.join("raw.tif"), d.join("own.tif"));
+    write(&raw, 1, true);
+    let img = Image { width: 540, height: 360, color: ColorFormat::Rgb24, resolution: 300, data: [200, 120, 60].repeat(540 * 360) };
+    let icc = plenka_roll::icc::rgb(plenka_filmscan::color::Space::AdobeRgb);
+    plenka_roll::tiff::write_with_extras(std::fs::File::create(&own).unwrap(), &img, Some(&icc), None, plenka_roll::tiff::Compression::Lossless).unwrap();
+    let mut h = harness(d.to_path_buf(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_import(&ctx, vec![raw, own]);
+    looked(&mut h);
+    h.state_mut().importing.as_mut().unwrap().choose("135", "");
+    h.run_steps(3);
+    click(&mut h, "Raw scans");
+    click(&mut h, "Color negatives");
+    h.get_by_label("540 x 360 px, 381 dpi, linear");
+    assert_eq!(h.get_all_by_label_contains("Adobe").count(), 1);
+    assert_eq!(h.query_all_by_label_contains("are lost").count(), 0);
+    click(&mut h, "Positives");
+    h.get_by_label_contains("are lost");
+    // A new roll is proposed for them; this one, asked for, is refused.
+    assert_eq!(h.query_all_by_label_contains("This roll is one of negatives").count(), 0);
+    h.state_mut().importing.as_mut().unwrap().choose_here();
+    h.run_steps(3);
+    h.get_by_label_contains("This roll is one of negatives");
+    assert!(h.get_by_label("Import 2 pictures").accesskit_node().is_disabled());
+}
+
 /// A mostly orange lot is proposed as negatives, unless told otherwise; what is
 /// sent for a window closed is dropped, and an import under way holds the window
 /// and the quit question.

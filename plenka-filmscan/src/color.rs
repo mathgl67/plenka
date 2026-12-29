@@ -38,6 +38,11 @@ fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) / det))
 }
 
+/// Linear colors of a space of these D50-adapted `colorants` to linear sRGB.
+pub fn colorants_to_srgb(colorants: &[[f64; 3]; 3]) -> Matrix {
+    mul(&inverse(&SRGB_D50), colorants).map(|row| row.map(|v| v as f32))
+}
+
 impl Space {
     /// The colorants of the space, D50-adapted.
     pub fn colorants(self) -> [[f64; 3]; 3] {

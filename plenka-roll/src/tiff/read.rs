@@ -345,17 +345,6 @@ pub(super) fn parse_within(d: &[u8], room: impl FnOnce() -> usize) -> io::Result
     pixels(d, &l, room)
 }
 
-/// A picture another program wrote, and what its tags say of it: for an import,
-/// which turns it and reads its colors.
-pub struct Picture {
-    pub image: Image,
-    /// As EXIF numbers it, 1 to 8.
-    pub orientation: u32,
-    pub icc: Option<Vec<u8>>,
-    /// A color scan's infrared, in its fourth channel.
-    pub infrared: Option<Image>,
-}
-
 /// What a fourth channel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fourth {
@@ -363,22 +352,38 @@ pub enum Fourth {
     Transparency,
 }
 
-/// [`parse`] a picture that may be turned, and have a fourth channel.
-pub fn parse_picture(d: &[u8]) -> io::Result<Picture> {
+/// [`parse`] a picture another program wrote, for an import: it may be turned (its
+/// [`PictureHead`] says so), and have a fourth channel, given apart if it is infrared.
+pub fn parse_picture(d: &[u8]) -> io::Result<(Image, Option<Image>)> {
     let l = Layout::read(d)?;
-    let (mut image, mut infrared) = (None, None);
-    if let Some(fourth) = l.fourth() {
-        let bytes = l.depth()? as usize / 8;
-        let all = samples_of(d, &l, 4 * bytes, bytes, free)?;
-        let part = |color: ColorFormat, of: std::ops::Range<usize>| Image { width: l.width, height: l.height, color, resolution: l.dpi(), data: all.par_chunks_exact(4 * bytes).flat_map_iter(|p| p[of.clone()].iter().copied()).collect() };
-        image = Some(part(if bytes == 2 { ColorFormat::Rgb48 } else { ColorFormat::Rgb24 }, 0..3 * bytes));
-        infrared = (fourth == Fourth::Infrared).then(|| part(if bytes == 2 { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, 3 * bytes..4 * bytes));
-    }
-    let image = match image {
-        Some(i) => i,
-        None => pixels(d, &l, free)?,
+    let Some(fourth) = l.fourth() else { return Ok((pixels(d, &l, free)?, None)) };
+    let bytes = l.depth()? as usize / 8;
+    let all = samples_of(d, &l, 4 * bytes, bytes, free)?;
+    let (rgb, last, color, gray) = if bytes == 2 {
+        let (rgb, last) = apart::<8, 6, 2>(&all);
+        (rgb, last, ColorFormat::Rgb48, ColorFormat::Gray16)
+    } else {
+        let (rgb, last) = apart::<4, 3, 1>(&all);
+        (rgb, last, ColorFormat::Rgb24, ColorFormat::Gray8)
     };
-    Ok(Picture { image, orientation: l.orientation, icc: icc(d)?, infrared })
+    let image = |color, data| Image { width: l.width, height: l.height, color, resolution: l.dpi(), data };
+    Ok((image(color, rgb), (fourth == Fourth::Infrared).then(|| image(gray, last))))
+}
+
+/// Pixels of `P` bytes as their `C` first ones, and their `L` last.
+fn apart<const P: usize, const C: usize, const L: usize>(all: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    const BLOCK: usize = 1 << 14;
+    let n = all.len() / P;
+    let (mut first, mut last) = (vec![0; n * C], vec![0; n * L]);
+    let out = first.par_chunks_mut(BLOCK * C).zip(last.par_chunks_mut(BLOCK * L));
+    out.zip(all.par_chunks(BLOCK * P)).for_each(|((first, last), all)| {
+        let out = first.as_chunks_mut::<C>().0.iter_mut().zip(last.as_chunks_mut::<L>().0);
+        for ((f, l), p) in out.zip(all.as_chunks::<P>().0) {
+            f.copy_from_slice(&p[..C]);
+            l.copy_from_slice(&p[C..]);
+        }
+    });
+    (first, last)
 }
 
 /// What the tags say of a picture, its pixels left alone.
