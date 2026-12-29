@@ -294,7 +294,7 @@ impl App {
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         let mut scanned = Vec::new();
         let mut failed = None;
-        let long = self.exporting() || self.scan.busy() || self.protection.busy();
+        let long = self.exporting() || self.scan.busy() || self.protection.busy() || self.import_busy();
         while let Ok(m) = self.work.rx.try_recv() {
             let fails = matches!(&m, Msg::ScanDone(Err(e)) | Msg::HolderPreview(Err(e)) | Msg::Ejected(Err(e)) if *e != plenka_roll::progress::Cancelled.to_string());
             let m = match self.scan.receive(m, ctx) {
@@ -357,6 +357,7 @@ impl App {
                 }
                 Msg::ExportDone(r) => self.export_done(r),
                 m @ (Msg::ParityStep { .. } | Msg::Parity { .. } | Msg::ParityDone { .. } | Msg::Standing { .. }) => self.protection_told(ctx, m),
+                m @ (Msg::Picture { .. } | Msg::ImportAt { .. } | Msg::Imported { .. }) => self.import_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
                 Msg::Ask(_) | Msg::Ejected(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
@@ -374,7 +375,7 @@ impl App {
         }
         // An export or a scan over while the user is elsewhere: the system
         // marks the window.
-        if long && !self.exporting() && !self.scan.busy() && !self.protection.busy() && !ctx.input(|i| i.focused) {
+        if long && !self.exporting() && !self.scan.busy() && !self.protection.busy() && !self.import_busy() && !ctx.input(|i| i.focused) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
         }
         // The Scan screen shows it; the sheet, where the batch's first

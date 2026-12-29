@@ -26,35 +26,9 @@ numériser à nouveau.
 
 ## import : des images déjà scannées
 
-```sh
-plenka import labo/*.jpg -o 2026-016/ --film slide --frame-size 135
-```
-
-Apporte dans une pellicule des JPEG ou des TIFF faits par un labo ou un autre
-logiciel. Chacun devient un scan (`NN.tiff`, 16 bits), numéroté après ceux qui y
-sont, dans l'ordre des noms de fichiers. Les originaux sont seulement lus. La
-pellicule s'ouvre, se règle et s'exporte ensuite comme une autre. Scanner le film
-avec plenka donne plus de matière : un JPEG a perdu une partie de ses ombres et de
-ses hautes lumières.
-
-- `--film slide` : des positifs, diapositives ou scans de négatifs par un labo. Ils
-  sont montrés tels quels tant que vous ne changez pas de réglage. Les négatifs ne
-  peuvent pas encore être importés.
-- `--frame-size 135` : le format du film, d'où la résolution est calculée ; ou
-  `--resolution 2400`, si vous la connaissez. Les fichiers disent rarement celle du
-  film.
-- `--profile srgb|linear` : comment lire les valeurs, quoi que dise le fichier. Par
-  défaut, son profil de couleur est suivi ; sans profil, un JPEG ou 8 bits sont lus
-  en sRGB, et pour 16 bits la commande demande de choisir.
-- `--dry-run` : dit ce qui serait importé, et n'écrit rien.
-- `--again` : importe de nouveau les images que la pellicule a déjà.
-
-Les couleurs sont ramenées à sRGB : les plus vives d'une image en Adobe RGB ou en
-Display P3 sont perdues, et le compte rendu le dit. Une pellicule est toute grise ou
-toute en couleur : avec des images en couleur, les grises passent en couleur. Des
-positifs ne vont pas dans une pellicule de négatifs. Gardez les originaux hors du
-dossier de la pellicule, ou dans un sous-dossier à eux. Un JPEG CMJN, un TIFF
-« big-endian » et un TIFF à quatre canaux sont refusés.
+`plenka import labo/*.jpg -o 2026-016/ --film slide --frame-size 135` apporte dans un
+rouleau les images d'un labo ou d'un autre logiciel : voir [Importer des images déjà
+scannées](importing.md#en-ligne-de-commande).
 
 ## renumber : les numéros des vues
 

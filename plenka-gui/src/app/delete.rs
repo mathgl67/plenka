@@ -27,7 +27,7 @@ impl App {
     /// Whether the roll's files are in use: frames being measured, an
     /// export, a scan or work on their parity under way (no frame is deleted then).
     pub(super) fn files_busy(&self) -> bool {
-        self.measuring() > 0 || self.export.as_ref().is_some_and(|e| e.done.is_none()) || self.scan.busy() || self.protection.busy()
+        self.measuring() > 0 || self.export.as_ref().is_some_and(|e| e.done.is_none()) || self.scan.busy() || self.protection.busy() || self.import_busy()
     }
 
     /// Asks before the frames `delete` are deleted.

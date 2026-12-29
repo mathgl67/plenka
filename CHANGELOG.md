@@ -4,8 +4,10 @@
 
 - **Turn the preview** (R, Shift+R) on the Scan screen: the holder is seen turned by
   quarters, on the screen only; the scans stay as they are.
-- **`plenka import`**: JPEGs and TIFFs a lab or another program made, positives for
-  now, brought into a roll and shown as they are.
+- **Import pictures…** (`plenka import`): JPEGs and TIFFs a lab or another program made
+  are brought into a roll. Positives are shown as they are; negatives are inverted as
+  plenka's own scans, with the infrared of a four-channel TIFF. Pictures dropped on the
+  window are imported too.
 
 ## 0.5.0 (2026-12-28)
 

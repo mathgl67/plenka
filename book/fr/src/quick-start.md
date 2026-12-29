@@ -17,7 +17,8 @@ Cliquez sur **Nouveau rouleau…**, au milieu, et donnez au rouleau un nom,
 rouleau est un dossier : ses scans, ses réglages et ses positifs y vont tous.
 
 Des scans déjà faits ? **Ouvrir un dossier de scans…**, ou déposez le dossier
-sur la fenêtre.
+sur la fenêtre. Des JPEG d'un labo, ou les fichiers d'un autre logiciel ?
+[Importez-les](importing.md).
 
 ## 3. Faire l'aperçu
 

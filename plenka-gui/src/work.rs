@@ -12,6 +12,8 @@ use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, R
 use plenka_drivers::Scanner;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
+use plenka_roll::import::{ImportArgs, Imported, Source};
+use plenka_roll::settings::FilmArg;
 use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
 use plenka_roll::renumber::Ranges;
 use plenka_roll::scanning::{self, BatchStep};
@@ -89,6 +91,12 @@ pub enum Msg {
     /// How the roll's parity stands, looked at for the `look`th time, and
     /// what each of [`AMOUNTS`] costs; when the scans were last found intact.
     Standing { look: u64, standing: Standing, costs: [Option<Cost>; 2], intact: Option<u64> },
+    /// A picture to import, looked at for the window opened as `round`: its
+    /// file, a small copy and the film it seems to be.
+    Picture { round: u64, path: PathBuf, result: Result<Box<Seen>, String> },
+    /// The import reached picture `index` of `count`; it is over.
+    ImportAt { round: u64, index: usize, count: usize },
+    Imported { round: u64, result: Result<Imported, String> },
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -1019,6 +1027,62 @@ pub fn export(frames: Vec<RollFrame>, measured: Option<Vec<Arc<Measured>>>, a: C
             false => convert::convert_roll_measured(&frames, measured.as_deref(), &a, &to),
         });
         to.send(Msg::ExportDone(result.map_err(|e| format!("{e:#}"))));
+    });
+}
+
+/// A picture to import, as the window shows it.
+pub struct Seen {
+    pub source: Source,
+    pub image: egui::ColorImage,
+    pub film: FilmArg,
+}
+
+/// The long side of the pictures to import as they are shown, pixels.
+const SEEN: u32 = 160;
+
+/// Look at the pictures `paths`, to be imported, one after the other.
+pub fn see_pictures(paths: Vec<PathBuf>, round: u64, to: ToApp) {
+    std::thread::spawn(move || {
+        for path in paths {
+            if to.cancelled() {
+                return;
+            }
+            let result = guarded(|| {
+                let source = Source::open(&path)?;
+                let (img, film) = source.preview(SEEN)?;
+                let image = egui::ColorImage::from_rgb([img.width as usize, img.height as usize], &img.data);
+                Ok(Box::new(Seen { source, image, film }))
+            });
+            to.send(Msg::Picture { round, path, result: result.map_err(|e| format!("{e:#}")) });
+        }
+    });
+}
+
+/// An import's report: its progress, its lines in the interface's.
+struct ImportReport {
+    to: ToApp,
+    round: u64,
+}
+
+impl Report for ImportReport {
+    fn event(&self, e: Event<'_>) {
+        match e {
+            Event::Import { index, count } => self.to.send(Msg::ImportAt { round: self.round, index, count }),
+            e => self.to.event(e),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.to.cancelled()
+    }
+}
+
+/// Import pictures into a roll.
+pub fn import(args: ImportArgs, round: u64, to: ToApp) {
+    std::thread::spawn(move || {
+        let r = ImportReport { to, round };
+        let result = guarded(|| plenka_roll::import::import(&args, &r));
+        r.to.send(Msg::Imported { round, result: result.map_err(|e| format!("{e:#}")) });
     });
 }
 

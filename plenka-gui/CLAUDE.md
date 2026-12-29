@@ -159,6 +159,10 @@ repository's `CLAUDE.md`.
   `new_roll.rs` (`NewRoll`, a window that asks its name and place, `refused` why not;
   `open_folder`: the sheet, or the Scan screen without scans; `dropped`: a
   folder dropped on the window),
+  `import.rs` (`Importing`, the window that imports pictures: each `Row` looked at off the
+  interface thread (`work::see_pictures`), its verdict given again when `Asked`
+  changes; `propose`, the film; saved before, the roll opened again after; it counts in
+  `files_busy`),
   `renumber.rs` (`Asking`, the window that numbers the frames again, shown in
   their new order; `renumber` does it, `follow_numbers` keeps the
   measurements and the selection; one that fails half-way opens the roll again),

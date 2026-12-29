@@ -16,7 +16,8 @@ example, and the folder to put it in, kept for the next one. One roll is one
 folder: its scans, settings and positives all go there.
 
 Scans already made? **Open a folder of scans…**, or drop the folder on the
-window.
+window. A lab's JPEGs, or another program's files? [Import
+them](importing.md).
 
 ## 3. Preview
 

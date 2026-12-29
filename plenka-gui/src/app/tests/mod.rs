@@ -7,6 +7,7 @@ mod by_hand;
 mod crop;
 mod export;
 mod frame_view;
+mod import;
 mod keys;
 mod presets;
 mod print;

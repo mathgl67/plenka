@@ -514,6 +514,7 @@ mod tests {
                 let pages: &[&str] = match sub.get_name() {
                     "convert" => &["converting.md"],
                     "scan-frames" => &["scanning.md", "converting.md"],
+                    "import" => &["importing.md"],
                     "protect" | "verify" | "repair" => &["protecting.md"],
                     // `dust` has the options of `convert`.
                     "dust" => &["other-commands.md", "converting.md"],

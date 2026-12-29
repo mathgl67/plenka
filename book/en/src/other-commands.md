@@ -23,31 +23,9 @@ Scans one area to a TIFF.
 
 ## import: pictures already scanned
 
-```sh
-plenka import lab/*.jpg -o 2026-016/ --film slide --frame-size 135
-```
-
-Brings JPEGs or TIFFs made by a lab or another program into a roll. Each becomes a
-scan (`NN.tiff`, 16 bits), numbered after those there, in the order of the files'
-names. The originals are only read. Then the roll is opened, set and exported as
-any other. Scanning the film with plenka gives more to work with: a JPEG has lost
-part of its shadows and highlights.
-
-- `--film slide`: positives, slides or a lab's scans of negatives. They are shown
-  as they are until you change a setting. Negatives cannot be imported yet.
-- `--frame-size 135`: the film's format, from which the resolution is worked out;
-  or `--resolution 2400`, when you know it. Files seldom say the film's.
-- `--profile srgb|linear`: how the values are read, whatever the file says. By
-  default its color profile is followed; without one, a JPEG or 8 bits are read as
-  sRGB, and 16 bits are asked for.
-- `--dry-run`: says what would be imported, and writes nothing.
-- `--again`: imports again the pictures the roll has already.
-
-Colors are brought to sRGB: the most vivid ones of an Adobe RGB or Display P3
-picture are lost, and the report says so. A roll is all gray or all color: with
-color pictures, gray ones are made color. Positives do not go into a roll of
-negatives. Keep the originals out of the roll's folder, or in a folder of their own
-in it. A CMYK JPEG, a big-endian TIFF and one with a fourth channel are refused.
+`plenka import lab/*.jpg -o 2026-016/ --film slide --frame-size 135` brings the
+pictures of a lab or another program into a roll: see [Import pictures already
+scanned](importing.md#at-the-command-line).
 
 ## renumber: the frames' numbers
 

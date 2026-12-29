@@ -43,6 +43,7 @@ To open a roll:
 - **New roll…** asks for a name, and the folder to put it in;
 - **Open a folder of scans…** opens one already there; a folder dropped on the
   window opens too;
+- **Import pictures…** makes one of [pictures already scanned](importing.md);
 - the rolls opened before are below.
 
 Without a roll open, the window shows those opened before, each with its

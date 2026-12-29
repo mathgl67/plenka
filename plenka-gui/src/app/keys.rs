@@ -69,7 +69,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.renumbering.is_some() || self.protection.open;
+        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.importing.is_some() || self.renumbering.is_some() || self.protection.open;
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -81,7 +81,10 @@ impl App {
             return;
         }
         if !self.popup_open && (window || self.perf.open) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            // One at a time.
+            // One at a time; an import under way is stopped by its button.
+            if self.import_busy() || self.importing.take().is_some() {
+                return;
+            }
             if self.new_roll.take().is_some() || self.renumbering.take().is_some() || self.presetting.draft.take().is_some() {
                 return;
             }
