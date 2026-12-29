@@ -210,6 +210,8 @@ a library (the GUI is to use it too).
   `settled`: the caller writes the settings (`settle`), the GUI having the roll open.
   A camera's name, date and exposure are the scan's alone, never a positive's
   (`a_positive_says_nothing_of_the_camera_that_scanned`).
+- **`camera.rs`:** a camera connected by USB, its pictures written to a folder as they come,
+  where `import --watch` takes them (`plenka dev camera`, on `plenka_drivers::ptp`).
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

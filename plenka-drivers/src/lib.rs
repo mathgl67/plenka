@@ -7,7 +7,7 @@
 //! Epson Scan 2 (`ES2Command`): [`esci`] for legacy ESC/I scanners such as
 //! the Perfection V850, [`esci2`] for recent models. [`hostbase`] is the
 //! Perfection V600's, from USB captures. [`plustek`] is another maker's:
-//! the OpticFilm 135, 135i and 8200i.
+//! the OpticFilm 135, 135i and 8200i. [`ptp`] is for cameras, Nikon's.
 
 pub mod device;
 pub mod esci;
@@ -15,6 +15,7 @@ pub mod esci2;
 pub mod hostbase;
 pub mod model;
 pub mod plustek;
+pub mod ptp;
 pub mod scanner;
 pub mod transport;
 
