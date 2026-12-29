@@ -117,8 +117,10 @@ impl Choices {
         let kind = r.u16()?;
         let value = |r: &mut Reader| match kind {
             2 => r.u8().map(u32::from),
+            // With a sign: its bits, extended.
+            3 => r.u16().map(|v| i32::from(v as i16) as u32),
             4 => r.u16().map(u32::from),
-            6 => r.u32(),
+            5 | 6 => r.u32(),
             _ => Err(Error::Protocol(format!("a setting of kind {kind}"))),
         };
         let free = r.u8()? == 1;

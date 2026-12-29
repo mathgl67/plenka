@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, whose own
-//! operations release the shutter and give the pictures from the camera's memory, so that
-//! no card is needed and the one there is never written nor erased.
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's and Fujifilm's, whose
+//! own operations and settings release the shutter and give the pictures from the camera's
+//! memory, so that no card is needed and the one there is never written nor erased.
 //!
-//! Written from the standard and from what a D750 answers; the numbers of Nikon's
+//! Written from the standard and from what a D750 and an X-T3 answer; the numbers of Nikon's
 //! operations are facts libgphoto2 (LGPL-2.1) records too.
 
 use std::time::Duration;
@@ -19,11 +19,13 @@ pub mod simulator;
 mod usb;
 
 pub use data::{Choices, DeviceInfo, ObjectInfo, View};
+pub use fuji::Fuji;
 pub use nikon::{Dial, Nikon, Picture, Setting};
 pub use usb::{Bus, UsbBus};
 
-/// Nikon's USB vendor ID.
+/// The makers' USB vendor IDs.
 pub const NIKON_VID: u16 = 0x04b0;
+pub const FUJIFILM_VID: u16 = 0x04cb;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -61,11 +63,89 @@ fn reason(code: u16) -> String {
     format!("{words} ({code:#06x})")
 }
 
-/// The cameras of Nikon on the bus that speak PTP.
+/// The cameras of Nikon and Fujifilm on the bus that speak PTP.
 pub fn find_cameras() -> Result<Vec<nusb::DeviceInfo>> {
     use nusb::MaybeFuture;
     let ptp = |d: &nusb::DeviceInfo| d.interfaces().any(|i| usb::is_ptp(i.class(), i.subclass(), i.protocol()));
-    Ok(nusb::list_devices().wait()?.filter(|d| d.vendor_id() == NIKON_VID && ptp(d)).collect())
+    Ok(nusb::list_devices().wait()?.filter(|d| [NIKON_VID, FUJIFILM_VID].contains(&d.vendor_id()) && ptp(d)).collect())
+}
+
+/// A camera driven from here, whatever its make; what was changed is put back when it is
+/// closed or dropped.
+pub trait Tethered {
+    fn info(&self) -> &DeviceInfo;
+
+    /// Whether it has the operations that [`Tethered::shoot`] and [`Tethered::arrived`] take.
+    fn can_shoot(&self) -> bool;
+
+    /// The settings that matter to photograph a film; those it does not have are left out.
+    fn settings(&mut self) -> Result<Vec<Setting>>;
+
+    /// From now on the pictures go to the camera's memory, those of its button too.
+    fn to_memory(&mut self) -> Result<()>;
+
+    /// From now on raw files alone, not the JPEGs beside them; nothing if the camera has no
+    /// such choice.
+    fn raw_only(&mut self) -> Result<()>;
+
+    /// Take the exposure over from the camera's dials: mode M whatever its mode dial says,
+    /// until the end of the session. On M already, nothing: its dials stay usable.
+    fn take_control(&mut self) -> Result<()>;
+
+    /// What `dial` is on, and what it can be on with this lens and in this mode.
+    fn choices(&mut self, dial: Dial) -> Result<Choices>;
+
+    /// Put `dial` on one of its [`Choices`]; the exposure must have been taken over.
+    fn set(&mut self, dial: Dial, to: u32) -> Result<()>;
+
+    /// Show what the lens sees, the mirror up: needed to move the focus.
+    fn live_view(&mut self, on: bool) -> Result<()>;
+
+    /// What the lens sees now, if the camera shows it at this moment; live view must be on.
+    fn seen(&mut self) -> Result<Option<View>>;
+
+    /// The camera's magnifier on its live view: a part `wide` pixels of the picture wide, or
+    /// the nearest it has; none: the whole picture. The next [`View`]s tell what they show.
+    fn magnify(&mut self, wide: Option<u32>) -> Result<()>;
+
+    /// Move the focus by `steps` of the lens' motor, away from the camera if positive; live
+    /// view must be on. `false`: the lens is at the end of its travel.
+    fn move_focus(&mut self, steps: i32) -> Result<bool>;
+
+    /// Let the camera focus by itself.
+    fn autofocus(&mut self) -> Result<()>;
+
+    /// Release the shutter, without focusing; the pictures then come by [`Tethered::arrived`].
+    fn shoot(&mut self) -> Result<()>;
+
+    /// The pictures come in memory since the last time: their numbers.
+    fn arrived(&mut self) -> Result<Vec<u32>>;
+
+    /// Read the picture `number`: the camera then frees its place in memory. One never read
+    /// is told again by the next session.
+    fn fetch(&mut self, number: u32) -> Result<Picture>;
+
+    /// The picture `number` is safe on the computer, written and read again: its place may be
+    /// freed. A Nikon has done it already; a Fujifilm keeps it, and only one released from
+    /// here, in its own memory, is then deleted. Whether its place is free.
+    fn saved(&mut self, number: u32) -> Result<bool>;
+
+    /// Put the setting changed back and end the session.
+    fn close(&mut self) -> Result<()>;
+}
+
+/// Open a session with the camera on `bus`; no setting is changed.
+pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
+    let (ptp, info) = present(bus)?;
+    Ok(if info.maker.to_uppercase().starts_with("FUJI") { Box::new(Fuji::start(ptp, info)?) } else { Box::new(Nikon::start(ptp, info)?) })
+}
+
+/// What the camera on `bus` is, before any session.
+fn present<B: Bus>(bus: B) -> Result<(Ptp<B>, DeviceInfo)> {
+    const GET_DEVICE_INFO: u16 = 0x1001;
+    let mut ptp = Ptp { bus, transaction: 0 };
+    let info = DeviceInfo::parse(&ptp.ask("its description", GET_DEVICE_INFO, &[], None)?)?;
+    Ok((ptp, info))
 }
 
 const OK: u16 = 0x2001;

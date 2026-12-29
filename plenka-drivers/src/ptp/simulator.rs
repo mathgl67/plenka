@@ -4,6 +4,9 @@
 //! A D750 for the tests, in NEF+JPEG, without a card.
 
 use super::*;
+
+mod fuji;
+pub use fuji::{FujiCamera, RAF};
 use std::collections::{BTreeMap, VecDeque};
 
 /// The size of its raw files, unless told otherwise: with their header, whole packets.

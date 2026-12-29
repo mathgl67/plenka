@@ -17,7 +17,7 @@
   place, watching the folder its program saves in; each picture joins the roll as it comes
   (`plenka import --watch`). Tried with a Nikon D750 and gphoto2: reports on
   other cameras are welcome.
-- **A Nikon driven by USB** (tried on a D750): live view, as a positive and magnified, focus,
+- **A Nikon or a Fujifilm driven by USB** (tried on a D750 and an X-T3): live view, as a positive and magnified, focus,
   aperture, shutter speed, ISO and release from the Scan screen, without a memory card.
   A test picture tells whether the film is well exposed and proposes the shutter speed; the
   focus is searched on the film's grain, and said sharp or not.

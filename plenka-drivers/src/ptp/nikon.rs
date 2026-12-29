@@ -8,7 +8,6 @@
 use super::data::{Choices, Reader, View};
 use super::*;
 
-const GET_DEVICE_INFO: u16 = 0x1001;
 const OPEN_SESSION: u16 = 0x1002;
 const CLOSE_SESSION: u16 = 0x1003;
 const GET_OBJECT_INFO: u16 = 0x1008;
@@ -81,7 +80,7 @@ impl Dial {
         }
     }
 
-    fn what(self) -> &'static str {
+    pub(super) fn what(self) -> &'static str {
         match self {
             Dial::Aperture => "setting the aperture",
             Dial::Shutter => "setting the shutter speed",
@@ -123,8 +122,12 @@ pub struct Nikon<B: Bus> {
 impl<B: Bus> Nikon<B> {
     /// Open a session; no setting is changed.
     pub fn open(bus: B) -> Result<Nikon<B>> {
-        let mut ptp = Ptp { bus, transaction: 0 };
-        let mut info = DeviceInfo::parse(&ptp.ask("its description", GET_DEVICE_INFO, &[], None)?)?;
+        let (ptp, info) = present(bus)?;
+        Nikon::start(ptp, info)
+    }
+
+    /// [`Nikon::open`], once the camera has said what it is.
+    pub(super) fn start(mut ptp: Ptp<B>, mut info: DeviceInfo) -> Result<Nikon<B>> {
         // The session is opened by the transaction 0.
         ptp.transaction = 0;
         match ptp.run(OPEN_SESSION, &[1], None)?.0 {
@@ -138,15 +141,6 @@ impl<B: Bus> Nikon<B> {
             info.properties.extend(Reader(&own).codes()?);
         }
         Ok(Nikon { ptp, info, before: Vec::new(), controlled: false, live: false, open: true })
-    }
-
-    pub fn info(&self) -> &DeviceInfo {
-        &self.info
-    }
-
-    /// Whether it has the operations that [`Nikon::shoot`] and [`Nikon::arrived`] take.
-    pub fn can_shoot(&self) -> bool {
-        [GET_EVENTS, DEVICE_READY, CAPTURE].iter().all(|o| self.info.operations.contains(o)) && self.info.properties.contains(&RECORDING_MEDIA)
     }
 
     fn value(&mut self, property: u16) -> Result<Vec<u8>> {
@@ -170,8 +164,33 @@ impl<B: Bus> Nikon<B> {
         Ok(())
     }
 
-    /// The settings that matter to photograph a film; those it does not have are left out.
-    pub fn settings(&mut self) -> Result<Vec<Setting>> {
+    fn end(&mut self) -> Result<()> {
+        if !std::mem::take(&mut self.open) {
+            return Ok(());
+        }
+        let mut back = self.live_view(false);
+        // The last changed first: the mode after what it allowed to set.
+        for (property, was) in std::mem::take(&mut self.before).into_iter().rev() {
+            back = back.and(self.ptp.ask("putting its settings back", SET_VALUE, &[property.into()], Some(&was)).map(drop));
+        }
+        if std::mem::take(&mut self.controlled) {
+            back = back.and(self.ptp.ask("giving its settings back", CONTROL, &[0], None).map(drop));
+        }
+        self.ptp.ask("ending the session", CLOSE_SESSION, &[], None)?;
+        back
+    }
+}
+
+impl<B: Bus> Tethered for Nikon<B> {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn can_shoot(&self) -> bool {
+        [GET_EVENTS, DEVICE_READY, CAPTURE].iter().all(|o| self.info.operations.contains(o)) && self.info.properties.contains(&RECORDING_MEDIA)
+    }
+
+    fn settings(&mut self) -> Result<Vec<Setting>> {
         type Told = fn(&mut Reader) -> Result<String>;
         let known: [(u16, &'static str, Told); 7] = [
             (0x5001, "battery", |r| Ok(format!("{}%", r.u8()?))),
@@ -208,14 +227,11 @@ impl<B: Bus> Nikon<B> {
         Ok(all)
     }
 
-    /// From now on the pictures go to the camera's memory, those of its button too.
-    pub fn to_memory(&mut self) -> Result<()> {
+    fn to_memory(&mut self) -> Result<()> {
         self.change("sending the pictures to its memory", RECORDING_MEDIA, &[MEMORY])
     }
 
-    /// From now on raw files alone, not the JPEGs beside them; nothing if the camera has no
-    /// such choice.
-    pub fn raw_only(&mut self) -> Result<()> {
+    fn raw_only(&mut self) -> Result<()> {
         const RAW: u8 = 4;
         if !self.info.properties.contains(&QUALITY) {
             return Ok(());
@@ -224,9 +240,7 @@ impl<B: Bus> Nikon<B> {
         if c.all.contains(&RAW.into()) { self.change("asking for raw files", QUALITY, &[RAW]) } else { Ok(()) }
     }
 
-    /// Take the exposure over from the camera's dials: mode M whatever its mode dial says,
-    /// until the end of the session. On M already, nothing: its dials stay usable.
-    pub fn take_control(&mut self) -> Result<()> {
+    fn take_control(&mut self) -> Result<()> {
         const WHAT: &str = "giving its settings to the computer";
         if self.value(EXPOSURE_MODE)? == MANUAL {
             return Ok(());
@@ -238,13 +252,11 @@ impl<B: Bus> Nikon<B> {
         self.change(WHAT, EXPOSURE_MODE, &MANUAL)
     }
 
-    /// What `dial` is on, and what it can be on with this lens and in this mode.
-    pub fn choices(&mut self, dial: Dial) -> Result<Choices> {
+    fn choices(&mut self, dial: Dial) -> Result<Choices> {
         Choices::parse(&self.ptp.ask("describing a setting", GET_DESCRIPTION, &[dial.property().into()], None)?)
     }
 
-    /// Put `dial` on one of its [`Choices`]; the exposure must have been taken over.
-    pub fn set(&mut self, dial: Dial, to: u32) -> Result<()> {
+    fn set(&mut self, dial: Dial, to: u32) -> Result<()> {
         let bytes = to.to_le_bytes();
         self.change(dial.what(), dial.property(), &bytes[..if dial == Dial::Shutter { 4 } else { 2 }])?;
         self.ptp.while_busy(dial.what(), DEVICE_READY, SOON)?;
@@ -255,8 +267,7 @@ impl<B: Bus> Nikon<B> {
         Ok(())
     }
 
-    /// Show what the lens sees, the mirror up: needed to move the focus.
-    pub fn live_view(&mut self, on: bool) -> Result<()> {
+    fn live_view(&mut self, on: bool) -> Result<()> {
         const WHAT: &str = "live view";
         if on != self.live {
             self.ptp.ask(WHAT, if on { START_LIVE_VIEW } else { END_LIVE_VIEW }, &[], None)?;
@@ -266,23 +277,18 @@ impl<B: Bus> Nikon<B> {
         Ok(())
     }
 
-    /// What the lens sees now, if the camera shows it at this moment; live view must be on.
-    pub fn seen(&mut self) -> Result<Option<View>> {
+    fn seen(&mut self) -> Result<Option<View>> {
         View::parse(self.ptp.ask("live view", GET_LIVE_VIEW, &[], None)?)
     }
 
-    /// The camera's magnifier on its live view: a part `wide` pixels of the picture wide, or
-    /// the nearest it has; none: the whole picture. The next [`View`]s tell what they show.
-    pub fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
+    fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
         // Its levels, with the width each shows of a D750's 6016 pixels.
         const LEVELS: [(u8, u32); 4] = [(3, 1920), (5, 960), (6, 640), (7, 320)];
         let level = wide.map_or(0, |w| LEVELS.iter().min_by_key(|l| l.1.abs_diff(w)).unwrap().0);
         self.ptp.ask("magnifying the live view", SET_VALUE, &[MAGNIFIER.into()], Some(&[level])).map(drop)
     }
 
-    /// Move the focus by `steps` of the lens' motor, away from the camera if positive; live
-    /// view must be on. `false`: the lens is at the end of its travel.
-    pub fn move_focus(&mut self, steps: i32) -> Result<bool> {
+    fn move_focus(&mut self, steps: i32) -> Result<bool> {
         const WHAT: &str = "moving the focus";
         const AT_THE_END: u16 = 0xA00C;
         if steps == 0 {
@@ -300,23 +306,20 @@ impl<B: Bus> Nikon<B> {
         }
     }
 
-    /// Let the camera focus by itself.
-    pub fn autofocus(&mut self) -> Result<()> {
+    fn autofocus(&mut self) -> Result<()> {
         const WHAT: &str = "focusing";
         self.ptp.ask(WHAT, AUTOFOCUS, &[], None)?;
         self.ptp.while_busy(WHAT, DEVICE_READY, SOON)
     }
 
-    /// Release the shutter, without focusing; the pictures then come by [`Nikon::arrived`].
-    pub fn shoot(&mut self) -> Result<()> {
+    fn shoot(&mut self) -> Result<()> {
         const WHAT: &str = "releasing the shutter";
         self.to_memory()?;
         self.ptp.ask(WHAT, CAPTURE, &[NO_FOCUS, MEMORY.into()], None)?;
         self.ptp.while_busy(WHAT, DEVICE_READY, LONGEST)
     }
 
-    /// The pictures come in memory since the last time: their numbers.
-    pub fn arrived(&mut self) -> Result<Vec<u32>> {
+    fn arrived(&mut self) -> Result<Vec<u32>> {
         let data = match self.ptp.run(GET_EVENTS, &[], None)? {
             (OK, data) => data,
             (BUSY, _) => return Ok(Vec::new()),
@@ -333,9 +336,7 @@ impl<B: Bus> Nikon<B> {
         Ok(all)
     }
 
-    /// Read the picture `number`: the camera then frees its place in memory. One never read
-    /// is told again by the next session.
-    pub fn fetch(&mut self, number: u32) -> Result<Picture> {
+    fn fetch(&mut self, number: u32) -> Result<Picture> {
         let info = ObjectInfo::parse(&self.ptp.ask("describing the picture", GET_OBJECT_INFO, &[number], None)?)?;
         let data = self.ptp.ask("sending the picture", GET_OBJECT, &[number], None)?;
         if data.is_empty() || info.size as usize != data.len() {
@@ -344,25 +345,12 @@ impl<B: Bus> Nikon<B> {
         Ok(Picture { info, data })
     }
 
-    /// Put the setting changed back and end the session.
-    pub fn close(mut self) -> Result<()> {
-        self.end()
+    fn saved(&mut self, _: u32) -> Result<bool> {
+        Ok(true)
     }
 
-    fn end(&mut self) -> Result<()> {
-        if !std::mem::take(&mut self.open) {
-            return Ok(());
-        }
-        let mut back = self.live_view(false);
-        // The last changed first: the mode after what it allowed to set.
-        for (property, was) in std::mem::take(&mut self.before).into_iter().rev() {
-            back = back.and(self.ptp.ask("putting its settings back", SET_VALUE, &[property.into()], Some(&was)).map(drop));
-        }
-        if std::mem::take(&mut self.controlled) {
-            back = back.and(self.ptp.ask("giving its settings back", CONTROL, &[0], None).map(drop));
-        }
-        self.ptp.ask("ending the session", CLOSE_SESSION, &[], None)?;
-        back
+    fn close(&mut self) -> Result<()> {
+        self.end()
     }
 }
 

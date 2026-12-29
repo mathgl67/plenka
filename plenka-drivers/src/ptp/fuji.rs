@@ -1,376 +1,632 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A Fujifilm in its "USB tether shooting" mode. Being found out, on an X-T3.
+//! A Fujifilm in "USB tether shooting" (`docs/fuji.md`; tried on an X-T3): the standard's
+//! operations, and the maker's settings. Its pictures stay in its own memory once read, and
+//! it takes back its settings only without them: those released from here are deleted
+//! there once safe on the computer, and nothing else ever is.
+//!
+//! The order of a live view's picture (described, read, deleted) and of a release is
+//! libgphoto2's (LGPL-2.1-or-later, `camlibs/ptp2`, by Marcus Meissner and others).
 
-#[cfg(test)]
-mod tests {
-    use super::super::*;
-    use std::time::Instant;
+use super::data::Reader;
+use super::*;
 
-    const VID: u16 = 0x04cb;
+const OPEN_SESSION: u16 = 0x1002;
+const CLOSE_SESSION: u16 = 0x1003;
+const GET_STORE_INFO: u16 = 0x1005;
+const LIST_OBJECTS: u16 = 0x1007;
+const GET_OBJECT_INFO: u16 = 0x1008;
+const GET_OBJECT: u16 = 0x1009;
+const DELETE_OBJECT: u16 = 0x100B;
+const CAPTURE: u16 = 0x100E;
+const GET_DESCRIPTION: u16 = 0x1014;
+const GET_VALUE: u16 = 0x1015;
+const SET_VALUE: u16 = 0x1016;
+const END_LIVE_VIEW: u16 = 0x1018;
+const START_LIVE_VIEW: u16 = 0x101C;
 
-    /// What an X-T3 plugged in does of a picture; what is changed is put back. Nothing is deleted.
-    #[test]
-    #[ignore]
-    fn probe() {
-        use nusb::MaybeFuture;
-        let out = std::path::PathBuf::from(std::env::var_os("PLENKA_CAMERA_OUT").unwrap());
-        let info = nusb::list_devices().wait().unwrap().find(|d| d.vendor_id() == VID).expect("no Fujifilm");
-        let mut p = Ptp { bus: UsbBus::open(&info).unwrap(), transaction: 0 };
-        println!("open {:#x}", p.run(0x1002, &[1], None).unwrap().0);
-        p.transaction = p.transaction.max(1);
-        let get = |p: &mut Ptp<UsbBus>, c: u32| p.run(0x1015, &[c], None).unwrap();
-        let set = |p: &mut Ptp<UsbBus>, c: u32, v: u16| p.run(0x1016, &[c], Some(&v.to_le_bytes())).unwrap().0;
-        let handles = |p: &mut Ptp<UsbBus>| p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).unwrap();
-        println!("handles {:x?}", handles(&mut p));
-        let was = [0xD207u32, 0xD018, 0xD20C, 0xD208].map(|c| (c, get(&mut p, c)));
-        println!("was {was:x?}");
-        println!("priority {:#x}", set(&mut p, 0xD207, 2));
-        std::thread::sleep(Duration::from_millis(300));
-        println!("raw {:#x}", set(&mut p, 0xD018, 1));
-        println!("state {:x?}, buffer {:x?}", get(&mut p, 0xD212), get(&mut p, 0xD20E));
-        let t = Instant::now();
-        let mut last = Vec::new();
-        for (name, v) in [("S1", 0x0200), ("S2", 0x0304)] {
-            println!("{:?} {name} {:#x}, capture {:#x}", t.elapsed(), set(&mut p, 0xD208, v), p.run(0x100E, &[0, 0], None).unwrap().0);
-            // Focused, or not, in three seconds.
-            for _ in 0..30 {
-                let now = vec![get(&mut p, 0xD209).1, get(&mut p, 0xD212).1];
-                if now != last {
-                    println!("  {:?} af, state {now:x?}", t.elapsed());
-                    last = now;
-                }
-                if v == 0x0304 || last[0] != [1, 0] {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
-        let mut found = Vec::new();
-        while t.elapsed() < Duration::from_secs(20) {
-            let (_, h) = handles(&mut p);
-            if h.len() > 4 {
-                found = h[4..].as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        println!("{:?}: {found:x?}, state {:x?}, af {:x?}, buffer {:x?}", t.elapsed(), get(&mut p, 0xD212), get(&mut p, 0xD209), get(&mut p, 0xD20E));
-        for &n in &found {
-            let (code, i) = p.run(0x1008, &[n], None).unwrap();
-            println!("info {code:#x} {:?}", ObjectInfo::parse(&i));
-            let t = Instant::now();
-            let (code, d) = p.run(0x1009, &[n], None).unwrap();
-            println!("object {code:#x}, {} bytes in {:?}, begins {:x?}", d.len(), t.elapsed(), &d[..d.len().min(16)]);
-            std::fs::write(out.join(format!("{n:x}.raf")), &d).unwrap();
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        println!("once read: {:x?}, buffer {:x?}", handles(&mut p), get(&mut p, 0xD20E));
-        println!("quality back {:#x}", p.run(0x1016, &[0xD018], Some(&was[1].1 .1)).unwrap().0);
-        println!("release back {:#x}", p.run(0x1016, &[0xD208], Some(&was[3].1 .1)).unwrap().0);
-        println!("priority back {:#x}", p.run(0x1016, &[0xD207], Some(&was[0].1 .1)).unwrap().0);
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
-        // Another session: is the picture still there?
-        p.transaction = 0;
-        println!("open {:#x}", p.run(0x1002, &[1], None).unwrap().0);
-        println!("then: {:x?}, quality {:x?}", handles(&mut p), get(&mut p, 0xD018));
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
+const EXPOSURE_MODE: u16 = 0x500E;
+const FOCUS_MODE: u16 = 0x500A;
+/// Of the exposure and of the focus.
+const MANUAL: [u8; 2] = [1, 0];
+const QUALITY: u16 = 0xD018;
+const MAGNIFIER: u16 = 0xD01B;
+const FOCUS_PLACE: u16 = 0xD171;
+/// Who has the settings: 1 the camera, 2 the computer.
+const PRIORITY: u16 = 0xD207;
+/// What [`CAPTURE`] does.
+const ACTION: u16 = 0xD208;
+const FOCUSED: u16 = 0xD209;
+/// 4: nothing on the card.
+const ON_CARD: u16 = 0xD20C;
+
+/// The live view's picture, always this one.
+const LIVE: u32 = 0x8000_0001;
+/// The kind of a store that is the camera's memory, not a card.
+const FIXED_RAM: u16 = 3;
+const NO_OBJECT: u16 = 0x2009;
+
+/// The longest a setting takes.
+const SOON: Duration = Duration::from_secs(5);
+/// The longest a picture takes to be there, beyond its exposure.
+const COMES: Duration = Duration::from_secs(15);
+const PAUSE: Duration = Duration::from_millis(20);
+
+/// An X-T3's pictures; what a part shows is told in its pixels.
+const WHOLE: (u32, u32) = (6240, 4160);
+
+/// Exposure times by thirds of a stop from 60 s, as cameras write them.
+const TIMES: [(u16, u16); 64] = [
+    (60, 1), (50, 1), (40, 1), (30, 1), (25, 1), (20, 1), (15, 1), (13, 1), (10, 1), (8, 1), (6, 1), (5, 1), (4, 1), (16, 5), (5, 2), (2, 1),
+    (8, 5), (13, 10), (1, 1), (4, 5), (3, 5), (1, 2), (2, 5), (3, 10), (1, 4), (1, 5), (1, 6), (1, 8), (1, 10), (1, 13), (1, 15), (1, 20),
+    (1, 25), (1, 30), (1, 40), (1, 50), (1, 60), (1, 80), (1, 100), (1, 125), (1, 160), (1, 200), (1, 250), (1, 320), (1, 400), (1, 500), (1, 640), (1, 800),
+    (1, 1000), (1, 1250), (1, 1600), (1, 2000), (1, 2500), (1, 3200), (1, 4000), (1, 5000), (1, 6400), (1, 8000), (1, 10000), (1, 13000), (1, 16000), (1, 20000), (1, 25000), (1, 32000),
+];
+/// The place of 1 s there.
+const SECOND: i32 = 18;
+
+/// The camera's microseconds as [`Dial::Shutter`] has them; none: bulb, and the minutes.
+fn time(micros: u32) -> Option<u32> {
+    let thirds = (f64::from(micros.max(1)) / 1e6).log2() * 3.0;
+    let at = usize::try_from(SECOND - thirds.round() as i32).ok()?;
+    TIMES.get(at).map(|&(n, d)| u32::from(n) << 16 | u32::from(d))
+}
+
+const BULB: u32 = 0xFFFF_0000;
+
+pub struct Fuji<B: Bus> {
+    ptp: Ptp<B>,
+    info: DeviceInfo,
+    /// The settings changed and what they were, put back at the end.
+    before: Vec<(u16, Vec<u8>)>,
+    /// The transaction that started the live view.
+    live: Option<u32>,
+    /// The picture of the live view waiting there is from before a change.
+    stale: bool,
+    magnified: u8,
+    /// The lens' travel and where it was put.
+    travel: Option<(i32, i32)>,
+    place: i32,
+    /// The pictures told, and those of them released from here.
+    told: Vec<u32>,
+    ours: Vec<u32>,
+    open: bool,
+}
+
+impl<B: Bus> Fuji<B> {
+    /// Open a session; no setting is changed.
+    pub fn open(bus: B) -> Result<Fuji<B>> {
+        let (ptp, info) = present(bus)?;
+        Fuji::start(ptp, info)
     }
 
-    /// Its priority given back to the camera, as it was found; what it holds.
-    #[test]
-    #[ignore]
-    fn put_back() {
-        use nusb::MaybeFuture;
-        let info = nusb::list_devices().wait().unwrap().find(|d| d.vendor_id() == VID).expect("no Fujifilm");
-        let mut p = Ptp { bus: UsbBus::open(&info).unwrap(), transaction: 0 };
-        println!("open {:#x}", p.run(0x1002, &[1], None).unwrap().0);
-        for _ in 0..30 {
-            let code = p.run(0x1016, &[0xD207], Some(&[1, 0])).unwrap().0;
-            println!("priority {code:#x}");
-            if code == OK {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
+    /// [`Fuji::open`], once the camera has said what it is.
+    pub(super) fn start(mut ptp: Ptp<B>, info: DeviceInfo) -> Result<Fuji<B>> {
+        ptp.transaction = 0;
+        match ptp.run(OPEN_SESSION, &[1], None)?.0 {
+            // One left by a program stopped short.
+            OK | SESSION_OPEN => {}
+            code => return Err(Error::Refused { what: "opening a session", code }),
         }
-        for c in [0xD207u32, 0xD018, 0xD20C, 0xD208, 0xD20E, 0xD212] {
-            println!("{c:x} {:x?}", p.run(0x1015, &[c], None).unwrap());
-        }
-        println!("holds {:x?}", p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).unwrap());
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
+        ptp.transaction = ptp.transaction.max(1);
+        Ok(Fuji { ptp, info, before: Vec::new(), live: None, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
     }
 
-    /// The picture `number` deleted from the camera's own memory: only if it is there, not on
-    /// a card, and if `kept`, the file it was saved to, is the same.
-    fn delete(p: &mut Ptp<UsbBus>, number: u32, kept: &std::path::Path) -> Result<bool> {
-        const FIXED_RAM: u16 = 3;
-        let info = p.ask("describing the picture", 0x1008, &[number], None)?;
-        let store = u32::from_le_bytes(info[..4].try_into().unwrap());
-        let of = p.ask("describing its memory", 0x1005, &[store], None)?;
-        let kind = u16::from_le_bytes([of[0], of[1]]);
-        let data = p.ask("sending the picture", 0x1009, &[number], None)?;
-        if kind != FIXED_RAM || data.is_empty() || std::fs::read(kept).ok().as_ref() != Some(&data) {
-            println!("kept: store {store:#x} of kind {kind}, {} bytes", data.len());
+    /// One operation, again while the camera is busy, `limit` at most.
+    fn patiently(&mut self, what: &'static str, code: u16, params: &[u32], sent: Option<&[u8]>, limit: Duration) -> Result<Vec<u8>> {
+        let mut waited = Duration::ZERO;
+        loop {
+            match self.ptp.run(code, params, sent)? {
+                (OK, data) => return Ok(data),
+                (BUSY, _) if waited < limit => {
+                    self.ptp.bus.sleep(PAUSE);
+                    waited += PAUSE;
+                }
+                (code, _) => return Err(Error::Refused { what, code }),
+            }
+        }
+    }
+
+    fn value(&mut self, property: u16) -> Result<Vec<u8>> {
+        self.ptp.ask("reading a setting", GET_VALUE, &[property.into()], None)
+    }
+
+    fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        self.stale = true;
+        self.patiently(what, SET_VALUE, &[property.into()], Some(to), SOON).map(drop)
+    }
+
+    /// Write a setting, and keep what it was to put it back at the end.
+    fn change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        let was = self.value(property)?;
+        // It is written back at the end: never a damaged one.
+        if was.len() != to.len() {
+            return Err(Error::Protocol(format!("{what}: a value of {} bytes", was.len())));
+        }
+        if was == to {
+            return Ok(());
+        }
+        self.write(what, property, to)?;
+        if !self.before.iter().any(|(p, _)| *p == property) {
+            self.before.push((property, was));
+        }
+        Ok(())
+    }
+
+    /// The settings obey the computer from now on: nothing else is accepted without it.
+    fn priority(&mut self) -> Result<()> {
+        self.change("giving its settings to the computer", PRIORITY, &[2, 0])
+    }
+
+    fn description(&mut self, property: u16) -> Result<Choices> {
+        Choices::parse(&self.ptp.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
+    }
+
+    /// What it writes for `dial`, beside what it stands for.
+    fn values(&mut self, dial: Dial) -> Result<(Choices, Vec<(u32, u32)>)> {
+        let c = self.description(property(dial))?;
+        let known = |v: u32| match dial {
+            Dial::Shutter => time(v),
+            // Beyond: automatic, or the extended ones.
+            Dial::Iso => (1..1 << 24).contains(&v).then_some(v),
+            Dial::Aperture => (1..0xFFFF).contains(&v).then_some(v),
+        };
+        let mut all: Vec<(u32, u32)> = Vec::new();
+        for &v in &c.all {
+            if let Some(k) = known(v).filter(|k| all.iter().all(|a| a.1 != *k)) {
+                all.push((v, k));
+            }
+        }
+        let now = known(c.now).unwrap_or(if dial == Dial::Shutter { BULB } else { 0 });
+        Ok((Choices { now, free: c.free, all: all.iter().map(|a| a.1).collect() }, all))
+    }
+
+    /// The pictures it holds; the live view's is not one.
+    fn held(&mut self) -> Result<Vec<u32>> {
+        let data = self.patiently("asking what is new", LIST_OBJECTS, &[0xFFFF_FFFF, 0, 0], None, SOON)?;
+        let mut r = Reader(&data);
+        let all = (0..r.u32()?).map(|_| r.u32()).collect::<Result<Vec<u32>>>()?;
+        Ok(all.into_iter().filter(|&n| n != LIVE).collect())
+    }
+
+    /// The lens' travel, told only some time after the focus is manual.
+    fn travel(&mut self) -> Result<(i32, i32)> {
+        const WHAT: &str = "moving the focus";
+        if let Some(t) = self.travel {
+            return Ok(t);
+        }
+        for _ in 0..100 {
+            let c = self.description(FOCUS_PLACE)?;
+            if let [near, far, ..] = c.all[..] {
+                let (from, to) = (near as i32, far as i32);
+                if from < to {
+                    self.place = (c.now as i32).clamp(from, to);
+                    self.travel = Some((from, to));
+                    return Ok((from, to));
+                }
+            }
+            self.ptp.bus.sleep(PAUSE);
+        }
+        Err(Error::Refused { what: WHAT, code: 0xA004 })
+    }
+
+    fn act(&mut self, what: &'static str, action: u16) -> Result<()> {
+        self.write(what, ACTION, &action.to_le_bytes())?;
+        self.patiently(what, CAPTURE, &[0, 0], None, SOON).map(drop)
+    }
+
+    fn release(&mut self) -> Result<()> {
+        const WHAT: &str = "releasing the shutter";
+        const HALF: u16 = 0x0200;
+        const LET_GO: u16 = 0x0004;
+        const RELEASE: u16 = 0x0304;
+        let held = self.held()?;
+        let micros = Reader(&self.value(property(Dial::Shutter))?).u32()?;
+        self.act(WHAT, HALF)?;
+        let mut waited = Duration::ZERO;
+        let focused = loop {
+            match Reader(&self.value(FOCUSED)?).u16()? {
+                1 if waited < SOON => {
+                    self.ptp.bus.sleep(PAUSE);
+                    waited += PAUSE;
+                }
+                v => break v,
+            }
+        };
+        if focused != 2 {
+            self.act(WHAT, LET_GO)?;
+            return Err(Error::Refused { what: WHAT, code: 0xA002 });
+        }
+        self.act(WHAT, RELEASE)?;
+        // A long exposure may be followed by a dark one as long.
+        let limit = COMES + 2 * Duration::from_micros(micros.min(3_600_000_000).into());
+        let mut waited = Duration::ZERO;
+        while waited < limit {
+            let new: Vec<u32> = self.held()?.into_iter().filter(|n| !held.contains(n)).collect();
+            if !new.is_empty() {
+                self.ours.extend(new);
+                break;
+            }
+            self.ptp.bus.sleep(5 * PAUSE);
+            waited += 5 * PAUSE;
+        }
+        Ok(())
+    }
+
+    fn end(&mut self) -> Result<()> {
+        if !std::mem::take(&mut self.open) {
+            return Ok(());
+        }
+        let mut back = self.live_view(false);
+        if self.magnified != 1 {
+            back = back.and(self.magnify(None));
+        }
+        // The last changed first, the priority after all it allowed to set.
+        for (property, was) in std::mem::take(&mut self.before).into_iter().rev() {
+            back = back.and(self.write("putting its settings back", property, &was));
+        }
+        self.ptp.ask("ending the session", CLOSE_SESSION, &[], None)?;
+        back
+    }
+}
+
+fn property(dial: Dial) -> u16 {
+    match dial {
+        Dial::Aperture => 0x5007,
+        Dial::Shutter => 0x500D,
+        Dial::Iso => 0x500F,
+    }
+}
+
+impl<B: Bus> Tethered for Fuji<B> {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn can_shoot(&self) -> bool {
+        self.info.operations.contains(&CAPTURE) && [PRIORITY, ACTION].iter().all(|p| self.info.properties.contains(p))
+    }
+
+    fn settings(&mut self) -> Result<Vec<Setting>> {
+        let mut all = Vec::new();
+        let has = |c: &Self, p: u16| c.info.properties.contains(&p);
+        if has(self, EXPOSURE_MODE) {
+            let v = Reader(&self.value(EXPOSURE_MODE)?).u16()?;
+            let value = match v {
+                1 => "M".into(),
+                2 => "P".into(),
+                3 => "A".into(),
+                4 => "S".into(),
+                v => format!("{v:#06x}"),
+            };
+            all.push(Setting { name: "mode", value });
+        }
+        for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
+            if has(self, property(dial)) {
+                let now = self.values(dial)?.0.now;
+                all.push(Setting { name, value: if now == 0 { "automatic".into() } else { dial.told(now) } });
+            }
+        }
+        if has(self, FOCUS_MODE) {
+            let v = Reader(&self.value(FOCUS_MODE)?).u16()?;
+            let value = match v {
+                1 => "manual".into(),
+                0x8001 => "AF-S".into(),
+                0x8002 => "AF-C".into(),
+                v => format!("{v:#06x}"),
+            };
+            all.push(Setting { name: "focus", value });
+        }
+        Ok(all)
+    }
+
+    fn to_memory(&mut self) -> Result<()> {
+        self.priority()?;
+        if self.info.properties.contains(&ON_CARD) {
+            self.change("sending the pictures to its memory", ON_CARD, &[4, 0])?;
+        }
+        Ok(())
+    }
+
+    fn raw_only(&mut self) -> Result<()> {
+        const RAW: u8 = 1;
+        if !self.info.properties.contains(&QUALITY) || !self.description(QUALITY)?.all.contains(&RAW.into()) {
+            return Ok(());
+        }
+        self.priority()?;
+        self.change("asking for raw files", QUALITY, &[RAW, 0])
+    }
+
+    fn take_control(&mut self) -> Result<()> {
+        const WHAT: &str = "giving its settings to the computer";
+        self.priority()?;
+        self.change(WHAT, EXPOSURE_MODE, &MANUAL)?;
+        self.change(WHAT, FOCUS_MODE, &MANUAL)?;
+        // An automatic ISO would undo the exposure.
+        let iso = self.values(Dial::Iso)?.0;
+        if iso.now == 0
+            && let Some(&v) = iso.all.iter().min_by_key(|v| v.abs_diff(160))
+        {
+            self.set(Dial::Iso, v)?;
+        }
+        Ok(())
+    }
+
+    fn choices(&mut self, dial: Dial) -> Result<Choices> {
+        Ok(self.values(dial)?.0)
+    }
+
+    fn set(&mut self, dial: Dial, to: u32) -> Result<()> {
+        let all = self.values(dial)?.1;
+        let Some(&(v, _)) = all.iter().find(|a| a.1 == to) else {
+            return Err(Error::Refused { what: dial.what(), code: 0xA005 });
+        };
+        self.change(dial.what(), property(dial), &v.to_le_bytes()[..if dial == Dial::Aperture { 2 } else { 4 }])?;
+        // Told some time after it is written.
+        let mut now = to;
+        for _ in 0..25 {
+            now = self.values(dial)?.0.now;
+            if now == to {
+                return Ok(());
+            }
+            self.ptp.bus.sleep(PAUSE);
+        }
+        Err(Error::Protocol(format!("{}: on {} still", dial.what(), dial.told(now))))
+    }
+
+    fn live_view(&mut self, on: bool) -> Result<()> {
+        const WHAT: &str = "live view";
+        match (on, self.live) {
+            (true, None) => {
+                // The number of the last try, not of the first.
+                let mut waited = Duration::ZERO;
+                loop {
+                    let id = self.ptp.transaction;
+                    match self.ptp.run(START_LIVE_VIEW, &[0, 0], None)?.0 {
+                        OK => {
+                            self.live = Some(id);
+                            break;
+                        }
+                        BUSY if waited < SOON => {
+                            self.ptp.bus.sleep(PAUSE);
+                            waited += PAUSE;
+                        }
+                        code => return Err(Error::Refused { what: WHAT, code }),
+                    }
+                }
+                // Asked at once for its first picture, the camera stops answering.
+                self.ptp.bus.sleep(Duration::from_millis(300));
+            }
+            (false, Some(id)) => {
+                self.live = None;
+                self.patiently(WHAT, END_LIVE_VIEW, &[id], None, SOON)?;
+                self.ptp.bus.sleep(Duration::from_millis(100));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn seen(&mut self) -> Result<Option<View>> {
+        const WHAT: &str = "live view";
+        if self.live.is_none() {
+            return Err(Error::Refused { what: WHAT, code: 0xA00B });
+        }
+        loop {
+            match self.ptp.run(GET_OBJECT_INFO, &[LIVE], None)?.0 {
+                OK => {}
+                BUSY | NO_OBJECT => return Ok(None),
+                code => return Err(Error::Refused { what: WHAT, code }),
+            }
+            let (code, jpeg) = self.ptp.run(GET_OBJECT, &[LIVE], None)?;
+            if code != OK {
+                return Ok(None);
+            }
+            // The next one comes only once this one is gone: the live view's, never another.
+            self.patiently(WHAT, DELETE_OBJECT, &[LIVE, 0], None, SOON)?;
+            if std::mem::take(&mut self.stale) {
+                continue;
+            }
+            if !jpeg.starts_with(&[0xFF, 0xD8, 0xFF]) {
+                return Ok(None);
+            }
+            let part = WIDTHS[usize::from(self.magnified.clamp(1, 3)) - 1];
+            let shown = (part, part * 2 / 3);
+            return Ok(Some(View { jpeg, whole: WHOLE, shown, center: (WHOLE.0 / 2, WHOLE.1 / 2) }));
+        }
+    }
+
+    fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
+        let level = wide.map_or(1, |w| (2..=3u8).min_by_key(|&l| WIDTHS[usize::from(l) - 1].abs_diff(w)).unwrap());
+        if level != self.magnified {
+            self.write("magnifying the live view", MAGNIFIER, &[level, 0])?;
+            self.magnified = level;
+        }
+        Ok(())
+    }
+
+    fn move_focus(&mut self, steps: i32) -> Result<bool> {
+        if steps == 0 {
+            return Ok(true);
+        }
+        let (from, to) = self.travel()?;
+        let asked = self.place.saturating_add(steps);
+        let place = asked.clamp(from, to);
+        self.write("moving the focus", FOCUS_PLACE, &(place as i16).to_le_bytes())?;
+        self.place = place;
+        Ok(place == asked)
+    }
+
+    /// Its own fails in the live view, then leaves it silent: never asked.
+    fn autofocus(&mut self) -> Result<()> {
+        Err(Error::Refused { what: "focusing", code: 0x2005 })
+    }
+
+    fn shoot(&mut self) -> Result<()> {
+        self.to_memory()?;
+        let live = self.live.is_some();
+        self.live_view(false)?;
+        let released = self.release();
+        released.and(self.live_view(live))
+    }
+
+    fn arrived(&mut self) -> Result<Vec<u32>> {
+        let mut new = self.held()?;
+        new.retain(|n| !self.told.contains(n));
+        self.told.extend(&new);
+        Ok(new)
+    }
+
+    fn fetch(&mut self, number: u32) -> Result<Picture> {
+        let info = ObjectInfo::parse(&self.patiently("describing the picture", GET_OBJECT_INFO, &[number], None, SOON)?)?;
+        let data = self.patiently("sending the picture", GET_OBJECT, &[number], None, SOON)?;
+        if data.is_empty() || info.size as usize != data.len() {
+            return Err(Error::Protocol(format!("{} bytes of a picture of {}", data.len(), info.size)));
+        }
+        Ok(Picture { info, data })
+    }
+
+    fn saved(&mut self, number: u32) -> Result<bool> {
+        const WHAT: &str = "freeing its memory";
+        if !self.ours.contains(&number) {
             return Ok(false);
         }
-        p.ask("freeing its memory", 0x100B, &[number], None)?;
+        let info = self.patiently(WHAT, GET_OBJECT_INFO, &[number], None, SOON)?;
+        let store = Reader(&info).u32()?;
+        let of = self.patiently(WHAT, GET_STORE_INFO, &[store], None, SOON)?;
+        if Reader(&of).u16()? != FIXED_RAM {
+            return Ok(false);
+        }
+        self.patiently(WHAT, DELETE_OBJECT, &[number, 0], None, SOON)?;
+        // Its number may serve again.
+        self.ours.retain(|&n| n != number);
+        self.told.retain(|&n| n != number);
         Ok(true)
     }
 
-    fn open() -> Ptp<UsbBus> {
-        use nusb::MaybeFuture;
-        let info = nusb::list_devices().wait().unwrap().find(|d| d.vendor_id() == VID).expect("no Fujifilm");
-        let mut p = Ptp { bus: UsbBus::open(&info).unwrap(), transaction: 0 };
-        println!("open {:#x}", p.run(0x1002, &[1], None).unwrap().0);
-        p.transaction = p.transaction.max(1);
-        p
+    fn close(&mut self) -> Result<()> {
+        self.end()
+    }
+}
+
+/// How much of the picture's width the live view shows, by its magnifier.
+const WIDTHS: [u32; 3] = [WHOLE.0, 2500, 1040];
+
+impl<B: Bus> Drop for Fuji<B> {
+    fn drop(&mut self) {
+        let _ = self.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::simulator::{FujiCamera, RAF};
+    use super::*;
+
+    #[test]
+    fn times_are_those_of_cameras() {
+        let told = |v| time(v).map(|t| Dial::Shutter.told(t));
+        for (micros, as_written) in [(9843, "1/100 s"), (12401, "1/80 s"), (15625, "1/60 s"), (1_000_000, "1 s"), (500_000, "1/2 s"), (2_519_842, "2.5 s"), (30, "1/32000 s"), (32_000_000, "30 s"), (64_000_000, "60 s")] {
+            assert_eq!(told(micros).as_deref(), Some(as_written), "{micros}");
+        }
+        assert_eq!([told(64_000_030 * 2), told(u32::MAX), told(0)], [None, None, None]);
     }
 
     #[test]
-    #[ignore]
-    fn free_the_first() {
-        let out = std::path::PathBuf::from(std::env::var_os("PLENKA_CAMERA_OUT").unwrap());
-        let mut p = open();
-        let held = p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).unwrap().1;
-        println!("holds {held:x?}, places {:x?}, priority {:x?}", p.run(0x1015, &[0xD20E], None).unwrap(), p.run(0x1015, &[0xD207], None).unwrap());
-        if held.len() == 8 {
-            println!("deleted: {:?}", delete(&mut p, u32::from_le_bytes(held[4..].try_into().unwrap()), &out.join("1.raf")));
-        }
-        std::thread::sleep(Duration::from_millis(300));
-        println!("holds {:x?}, places {:x?}", p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).unwrap(), p.run(0x1015, &[0xD20E], None).unwrap());
-        println!("priority back {:#x}", p.run(0x1016, &[0xD207], Some(&[1, 0])).unwrap().0);
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
-    }
-
-    /// A setting written, again while the camera is busy: the answer, and after how long.
-    fn put(p: &mut Ptp<UsbBus>, c: u32, v: &[u8]) -> (u16, Duration) {
-        let t = Instant::now();
-        loop {
-            let code = p.run(0x1016, &[c], Some(v)).unwrap().0;
-            if code != BUSY || t.elapsed() > Duration::from_secs(4) {
-                return (code, t.elapsed());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-
-    /// Live view, settings, focus: what is asked and answered; all put back.
-    #[test]
-    #[ignore]
-    fn live() {
-        let out = std::path::PathBuf::from(std::env::var_os("PLENKA_CAMERA_OUT").unwrap());
-        let mut p = open();
-        let get = |p: &mut Ptp<UsbBus>, c: u32| p.run(0x1015, &[c], None).unwrap();
-        let about = |p: &mut Ptp<UsbBus>, c: u32| {
-            let (code, d) = p.run(0x1014, &[c], None).unwrap();
-            println!("  {c:x}: {code:#x} {:x?}", &d[..d.len().min(150)]);
-        };
-        let all = [0xD207u32, 0x500E, 0x5007, 0x500D, 0x500F, 0x500A, 0xD359, 0xD01B, 0xD171, 0xD174];
-        let was = all.map(|c| (c, get(&mut p, c)));
-        println!("was {was:x?}");
-        println!("priority {:x?}", put(&mut p, 0xD207, &[2, 0]));
-        println!("mode M {:x?}", put(&mut p, 0x500E, &[1, 0]));
-        for c in [0x500E, 0x5007, 0x500D, 0x500F, 0x500A, 0xD171, 0xD209] {
-            about(&mut p, c);
-        }
-        let mut id = p.transaction;
-        for _ in 0..20 {
-            id = p.transaction;
-            let code = p.run(0x101C, &[0, 0], None).unwrap().0;
-            println!("live view {code:#x}");
-            if code != BUSY {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        let (t, mut n, mut last) = (Instant::now(), 0, Vec::new());
-        let mut codes = std::collections::BTreeMap::new();
-        while t.elapsed() < Duration::from_secs(3) {
-            let (code, d) = p.run(0x1009, &[0x8000_0001], None).unwrap();
-            *codes.entry(code).or_insert(0) += 1;
-            if code == OK && d != last {
-                n += 1;
-                if n == 1 || n == 20 {
-                    println!("  view {n} at {:?}: {} bytes, {:x?}", t.elapsed(), d.len(), &d[..d.len().min(16)]);
-                }
-                last = d;
-            }
-        }
-        println!("  {n} views in 3 s, answers {codes:x?}");
-        std::fs::write(out.join("view.jpg"), &last).unwrap();
-        for c in [0xD171, 0xD01B, 0xD359, 0x500A] {
-            about(&mut p, c);
-        }
-        println!("end {:#x}", p.run(0x1018, &[id], None).unwrap().0);
-        for (c, (code, v)) in was.iter().rev().filter(|w| w.1 .0 == OK && w.0 != 0xD171) {
-            if get(&mut p, *c).1 != *v {
-                println!("back {c:x} ({code:x}) {:x?}", put(&mut p, *c, v));
-            }
-        }
-        println!("now {:x?}", all.map(|c| (c, get(&mut p, c).1)));
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
-    }
-
-    /// A trial of the live view: what is asked in it, and all put back whatever happens.
-    struct Trial {
-        p: Ptp<UsbBus>,
-        live: Option<u32>,
-        out: std::path::PathBuf,
-    }
-
-    impl Trial {
-        fn start(&mut self) -> Result<u16> {
-            let id = self.p.transaction;
-            let code = self.p.run(0x101C, &[0, 0], None)?.0;
-            self.live = (code == OK).then_some(id);
-            // Nothing else is asked before its first picture.
-            let t = Instant::now();
-            while self.live.is_some() && self.view()?.is_empty() && t.elapsed() < Duration::from_secs(2) {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Ok(code)
-        }
-
-        fn stop(&mut self) -> Result<u16> {
-            std::thread::sleep(Duration::from_millis(50));
-            Ok(match self.live.take() {
-                Some(id) => self.p.run(0x1018, &[id], None)?.0,
-                None => OK,
-            })
-        }
-
-        fn view(&mut self) -> Result<Vec<u8>> {
-            Ok(self.p.run(0x1009, &[0x8000_0001], None)?.1)
-        }
-
-        #[expect(dead_code)]
-        /// A setting written, the live view stopped for the time: in it, the camera refuses, then
-        /// answers no more.
-        fn set(&mut self, c: u32, v: &[u8]) -> Result<()> {
-            let t = Instant::now();
-            let (stopped, code) = (self.stop()?, put(&mut self.p, c, v));
-            println!("  {c:x} <- {v:x?}: stopped {stopped:#x}, {code:x?}, started {:#x}, {:?} in all", self.start()?, t.elapsed());
-            Ok(())
-        }
-
-        fn run(&mut self) -> Result<()> {
-            put(&mut self.p, 0xD207, &[2, 0]);
-            for (c, v) in [(0x500E, [1, 0]), (0x500A, [1, 0]), (0xD01B, [3, 0])] {
-                std::thread::sleep(Duration::from_millis(200));
-                println!("{c:x} {:x?}", put(&mut self.p, c, &v));
-            }
-            std::thread::sleep(Duration::from_millis(200));
-            println!("live view {:#x}", self.start()?);
-            std::thread::sleep(Duration::from_millis(200));
-            let t = Instant::now();
-            loop {
-                let (_, d) = self.p.run(0x1014, &[0xD171], None)?;
-                if d[10..].iter().any(|&v| v != 0) || t.elapsed() > Duration::from_secs(3) {
-                    println!("  focus {:?} after {:?}", d.as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b)).collect::<Vec<_>>(), t.elapsed());
-                    println!("  raw {d:x?}");
-                    break;
-                }
-                self.view()?;
-                std::thread::sleep(Duration::from_millis(30));
-            }
-            let v = self.p.run(0x1015, &[0xD171], None)?.1;
-            let first = i16::from_le_bytes(v[..].try_into().map_err(|_| Error::Protocol("no place".into()))?);
-            println!("first {first}");
-            for (name, places) in [("w", (1200i16..=1360).step_by(20).chain((900..1360).step_by(20)).collect::<Vec<_>>()), ("b", vec![first])] {
-                for at in places {
-                    let t = Instant::now();
-                    self.stop()?;
-                    std::thread::sleep(Duration::from_millis(50));
-                    let code = put(&mut self.p, 0xD171, &at.to_le_bytes()).0;
-                    std::thread::sleep(Duration::from_millis(50));
-                    self.start()?;
-                    let mut last = Vec::new();
-                    for _ in 0..5 {
-                        let d = self.view()?;
-                        if !d.is_empty() {
-                            last = d;
-                        }
-                        std::thread::sleep(Duration::from_millis(25));
-                    }
-                    let now = self.p.run(0x1015, &[0xD171], None)?.1;
-                    std::fs::write(self.out.join(format!("{name}{at}.jpg")), last).unwrap();
-                    print!("{at}:{code:x}:{now:x?}:{} ", t.elapsed().as_millis());
-                }
-                println!();
-            }
-            Ok(())
-        }
+    fn what_it_says_changes_nothing() {
+        let mut c = Fuji::open(FujiCamera::default()).unwrap();
+        assert!(c.can_shoot());
+        let all: Vec<String> = c.settings().unwrap().iter().map(|s| format!("{} {}", s.name, s.value)).collect();
+        assert_eq!(all, ["mode 0x0006", "shutter 1/100 s", "aperture f/2.2", "ISO automatic", "focus AF-C"]);
+        c.close().unwrap();
+        assert!(c.ptp.bus.written.is_empty());
     }
 
     #[test]
-    #[ignore]
-    fn focus() {
-        let mut p = open();
-        let was = [0xD207u32, 0x500E, 0x5007, 0x500D, 0x500F, 0xD01B, 0x500A].map(|c| (c, p.run(0x1015, &[c], None).unwrap().1));
-        let mut t = Trial { p, live: None, out: std::env::var_os("PLENKA_CAMERA_OUT").unwrap().into() };
-        println!("was {was:x?}");
-        println!("{:?}, live view ended {:x?}", t.run(), t.stop());
-        std::thread::sleep(Duration::from_millis(300));
-        for (c, v) in was.iter().rev() {
-            if t.p.run(0x1015, &[*c], None).unwrap().1 != *v {
-                println!("back {c:x} {:x?}", put(&mut t.p, *c, v));
-            }
-        }
-        println!("close {:#x}", t.p.run(0x1003, &[], None).unwrap().0);
+    fn its_settings_are_set_then_put_back() {
+        let mut c = Fuji::open(FujiCamera::default()).unwrap();
+        let start = c.ptp.bus.settings.clone();
+        c.take_control().unwrap();
+        c.live_view(true).unwrap();
+        c.set(Dial::Shutter, 1 << 16 | 60).unwrap();
+        c.set(Dial::Aperture, 800).unwrap();
+        let iso = c.choices(Dial::Iso).unwrap();
+        assert_eq!((iso.now, iso.all), (160, vec![160, 200, 1600]));
+        assert_eq!(c.choices(Dial::Shutter).unwrap().now, 1 << 16 | 60);
+        assert!(matches!(c.set(Dial::Shutter, 7 << 16 | 9), Err(Error::Refused { code: 0xA005, .. })));
+        c.magnify(Some(640)).unwrap();
+        c.close().unwrap();
+        assert_eq!((&c.ptp.bus.settings, c.ptp.bus.session, c.ptp.bus.live), (&start, false, false));
+        // The priority after all the others.
+        assert_eq!(c.ptp.bus.written.last(), Some(&u32::from(PRIORITY)));
     }
 
-    /// After a trial cut short: the settings as they were found on 2026-12-29.
     #[test]
-    #[ignore]
-    fn repair() {
-        let mut p = open();
-        println!("end of live view {:?}", p.run(0x1018, &[0xFFFF_FFFF], None).map(|r| r.0));
-        println!("holds {:x?}", p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).map(|r| r.1));
-        println!("priority {:x?}", put(&mut p, 0xD207, &[2, 0]));
-        std::thread::sleep(Duration::from_millis(500));
-        for (c, v) in [(0x500Au32, &[2u8, 0x80][..]), (0xD01B, &[1, 0]), (0x500D, &[0x71, 0x30, 0, 0]), (0x5007, &[0xfa, 0]), (0x500E, &[6, 0]), (0xD207, &[1, 0])] {
-            let now = p.run(0x1015, &[c], None).unwrap().1;
-            println!("{c:x} {now:x?}{}", if now == v { String::new() } else { format!(" back {:x?}", put(&mut p, c, v)) });
-        }
-        println!("then {:x?}", [0x500Au32, 0xD01B, 0x500E, 0xD207, 0xD018].map(|c| p.run(0x1015, &[c], None).unwrap().1));
-        println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
+    fn its_live_view_and_its_focus() {
+        let mut c = Fuji::open(FujiCamera::default()).unwrap();
+        assert!(matches!(c.seen(), Err(Error::Refused { code: 0xA00B, .. })));
+        c.take_control().unwrap();
+        c.live_view(true).unwrap();
+        let place = |c: &mut Fuji<FujiCamera>| c.seen().unwrap().unwrap().jpeg[4..6].to_vec();
+        assert_eq!(place(&mut c), 480i16.to_le_bytes());
+        assert!(c.move_focus(100).unwrap());
+        // Not the one waiting there from before.
+        assert_eq!(place(&mut c), 580i16.to_le_bytes());
+        assert!(!c.move_focus(5000).unwrap(), "the end of its travel");
+        assert_eq!(place(&mut c), 1364i16.to_le_bytes());
+        assert!(c.move_focus(-1000).unwrap());
+        c.ptp.bus.none = true;
+        assert_eq!(c.seen().unwrap(), None);
+        assert!(c.autofocus().is_err());
     }
 
-    /// What makes the live view go on to its next picture; nothing is deleted.
     #[test]
-    #[ignore]
-    fn next_view() {
-        let mut t = Trial { p: open(), live: None, out: Default::default() };
-        let r = (|| -> Result<()> {
-            println!("priority {:x?}", put(&mut t.p, 0xD207, &[2, 0]));
-            std::thread::sleep(Duration::from_millis(300));
-            println!("start {:#x}", t.start()?);
-            for way in ["object", "info, object", "handles, info, object", "events, object"] {
-                let (began, mut seen, mut empty) = (Instant::now(), std::collections::BTreeSet::new(), 0);
-                while began.elapsed() < Duration::from_millis(1500) {
-                    if way.contains("handles") {
-                        t.p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None)?;
-                    }
-                    if way.contains("info") {
-                        t.p.run(0x1008, &[0x8000_0001], None)?;
-                    }
-                    if way.contains("events") {
-                        t.p.run(0x1015, &[0xD212], None)?;
-                    }
-                    let d = t.view()?;
-                    if d.is_empty() { empty += 1 } else { seen.insert(d); }
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-                println!("{way}: {} different, {empty} empty", seen.len());
-            }
-            let (_, h) = t.p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None)?;
-            println!("objects {h:x?}");
-            Ok(())
-        })();
-        println!("{r:?} stop {:x?}", t.stop());
-        std::thread::sleep(Duration::from_millis(300));
-        println!("priority back {:x?}", put(&mut t.p, 0xD207, &[1, 0]));
-        println!("close {:#x}", t.p.run(0x1003, &[], None).unwrap().0);
+    fn only_a_picture_of_ours_once_safe_is_deleted() {
+        let mut c = Fuji::open(FujiCamera::default()).unwrap();
+        // One left there, one of its button.
+        c.ptp.bus.press();
+        c.live_view(true).unwrap();
+        assert_eq!(c.arrived().unwrap(), [1]);
+        c.take_control().unwrap();
+        c.shoot().unwrap();
+        assert!(c.ptp.bus.live, "shown again");
+        c.ptp.bus.press();
+        assert_eq!(c.arrived().unwrap(), [2, 3]);
+        assert!(c.arrived().unwrap().is_empty());
+        assert_eq!(c.fetch(2).unwrap().data.len(), RAF);
+        assert_eq!([c.saved(1).unwrap(), c.saved(2).unwrap(), c.saved(3).unwrap(), c.saved(LIVE).unwrap()], [false, true, false, false]);
+        assert_eq!(c.ptp.bus.pictures.keys().copied().collect::<Vec<_>>(), [1, 3]);
+        // Its priority is refused with pictures left: told, and the session ended all the same.
+        assert!(matches!(c.close(), Err(Error::Refused { code: BUSY, .. })));
+        assert!(!c.ptp.bus.session);
+    }
+
+    #[test]
+    fn nothing_is_deleted_on_a_card() {
+        let mut c = Fuji::open(FujiCamera::with(|c| c.store = 4)).unwrap();
+        c.shoot().unwrap();
+        assert_eq!(c.arrived().unwrap(), [1]);
+        assert!(!c.saved(1).unwrap());
+        assert_eq!(c.ptp.bus.pictures.len(), 1);
+    }
+
+    #[test]
+    fn not_focused_it_lets_go() {
+        let mut c = Fuji::open(FujiCamera::with(|c| c.blurred = true)).unwrap();
+        assert!(matches!(c.shoot(), Err(Error::Refused { code: 0xA002, .. })));
+        assert_eq!(c.ptp.bus.settings[&u32::from(ACTION)], [4, 0]);
+        assert!(c.arrived().unwrap().is_empty());
+    }
+
+    #[test]
+    fn damaged_answers_are_errors() {
+        for cut in 0..600 {
+            let _ = Fuji::open(FujiCamera::with(|c| c.cut = Some(cut))).and_then(|mut c| {
+                c.take_control()?;
+                c.shoot()?;
+                c.arrived()?.into_iter().try_for_each(|n| c.fetch(n).and_then(|_| c.saved(n)).map(drop))
+            });
+        }
     }
 }

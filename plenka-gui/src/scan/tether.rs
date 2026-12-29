@@ -160,7 +160,9 @@ impl ScanScreen {
             });
             return;
         };
-        ui.label(egui::RichText::new(tr!("{}, battery {}", state.model, state.battery)).weak());
+        // Some do not tell it.
+        let told = if state.battery.is_empty() { state.model.clone() } else { tr!("{}, battery {}", state.model, state.battery).to_string() };
+        ui.label(egui::RichText::new(told).weak());
         egui::Grid::new("camera-dials").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             for (dial, c) in &state.dials {
                 dial_row(ui, t, *dial, c);

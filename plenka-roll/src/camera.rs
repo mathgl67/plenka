@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A camera connected by USB (Nikon's, `plenka_drivers::ptp`): its pictures written to a
+//! A camera connected by USB (Nikon's or Fujifilm's, `plenka_drivers::ptp`): its pictures written to a
 //! folder as they come. `trial` is `plenka dev camera`; `drive`, what the interface's Scan
 //! screen has: live view, focus, exposure, release.
 
 use crate::atomic::{write_with, Durable};
 use crate::progress::Report;
 use anyhow::{bail, Context, Result};
-use plenka_drivers::ptp::{find_cameras, Bus, Choices, Dial, Error, Nikon, ObjectInfo, UsbBus, View};
+use plenka_drivers::ptp::{self, find_cameras, Bus, Choices, Dial, Error, ObjectInfo, Tethered, UsbBus, View};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -42,6 +42,8 @@ pub struct Trial {
     pub output: PathBuf,
 }
 
+const NOT_DRIVEN: &str = "this camera cannot be driven: it is not one of the Nikon or Fujifilm ones that can, or its USB mode is another (a Fujifilm: USB tether shooting)";
+
 /// The longest a picture takes to come once the shutter is released.
 const COMES: Duration = Duration::from_secs(15);
 /// With nothing more for this long, a release has given all its files (raw and JPEG).
@@ -60,22 +62,22 @@ pub fn parse_time(s: &str) -> std::result::Result<f64, String> {
 
 /// `plenka dev camera`.
 pub fn trial(t: &Trial, r: &dyn Report) -> Result<()> {
-    let mut camera = Nikon::open(connect()?)?;
-    let result = run(&mut camera, t, r);
+    let mut camera = ptp::open(connect()?)?;
+    let result = run(&mut *camera, t, r);
     // Put back what was changed, whatever happened.
     let closed = camera.close();
     result?;
     Ok(closed?)
 }
 
-fn run<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()> {
+fn run(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
     let i = camera.info();
     r.line(format!("{} {}, firmware {}: {} operations, {} settings", i.maker, i.model, i.version, i.operations.len(), i.properties.len()));
     for s in camera.settings()? {
         r.line(format!("  {}: {}", s.name, s.value));
     }
     if !camera.can_shoot() {
-        bail!("this camera cannot be driven: it does not have Nikon's operations");
+        bail!(NOT_DRIVEN);
     }
     let dials = [(Dial::Aperture, t.aperture), (Dial::Shutter, t.shutter), (Dial::Iso, t.iso)];
     if dials.iter().any(|(_, v)| v.is_some()) {
@@ -177,6 +179,9 @@ pub fn waiting_room(dir: &Path) -> PathBuf {
     dir.join(".plenka").join("camera")
 }
 
+/// The folder there of the pictures taken for their exposure alone: removed once read.
+const TESTS: &str = "tests";
+
 /// The pictures that a session cut short left there.
 pub fn left_there(dir: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(waiting_room(dir)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect();
@@ -188,7 +193,7 @@ pub fn left_there(dir: &Path) -> Vec<PathBuf> {
 pub fn connect() -> Result<Box<dyn Bus + Send>> {
     let found = find_cameras()?;
     match &found[..] {
-        [] => bail!("no Nikon camera found: is it on, and its USB cable in?"),
+        [] => bail!("no Nikon or Fujifilm camera found: is it on, and its USB cable in?"),
         [info] => Ok(Box::new(UsbBus::open(info)?)),
         _ => bail!("several cameras are connected: leave one"),
     }
@@ -198,20 +203,20 @@ pub fn connect() -> Result<Box<dyn Bus + Send>> {
 /// asked done, its pictures (of its button too) written to `to`. Its settings are put
 /// back at the end.
 pub fn drive<B: Bus>(bus: B, to: &Path, asked: &Receiver<Do>, positive: bool, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> Result<()> {
-    let mut camera = Nikon::open(bus)?;
-    let result = session(&mut camera, to, asked, positive, r, tell);
+    let mut camera = ptp::open(bus)?;
+    let result = session(&mut *camera, to, asked, positive, r, tell);
     let closed = camera.close();
     result?;
     Ok(closed?)
 }
 
-fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, positive: bool, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> Result<()> {
+fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive: bool, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> Result<()> {
     /// How often its state is asked, its pictures, its live view.
     const STATE: Duration = Duration::from_secs(2);
     const PICTURES: Duration = Duration::from_millis(200);
     const VIEW: Duration = Duration::from_millis(33);
     if !camera.can_shoot() {
-        bail!("this camera cannot be driven: it does not have Nikon's operations");
+        bail!(NOT_DRIVEN);
     }
     std::fs::create_dir_all(to).with_context(|| format!("create {}", to.display()))?;
     camera.to_memory()?;
@@ -282,7 +287,13 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
             for number in camera.arrived()? {
                 let expected = since.take();
                 if expected.is_some_and(|(_, test)| test) {
-                    measure(camera.fetch(number)?.data, true);
+                    // Written all the same, for a camera that frees only what is safe.
+                    let tests = to.join(TESTS);
+                    std::fs::create_dir_all(&tests).with_context(|| format!("create {}", tests.display()))?;
+                    let (path, data) = save(camera, number, &tests)?;
+                    std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+                    let _ = std::fs::remove_dir(&tests);
+                    measure(data, true);
                 } else {
                     let (path, data) = save(camera, number, to)?;
                     tell(Told::Taken(path));
@@ -334,16 +345,30 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
 }
 
 /// The picture `number` written to `to`: its file and what is in it.
-fn save<B: Bus>(camera: &mut Nikon<B>, number: u32, to: &Path) -> Result<(PathBuf, Vec<u8>)> {
+fn save(camera: &mut dyn Tethered, number: u32, to: &Path) -> Result<(PathBuf, Vec<u8>)> {
     let p = camera.fetch(number)?;
     let path = free_name(to, &p.info);
-    write_with(&path, Durable::Disk, |w| Ok(w.write_all(&p.data)?))?;
+    keep(camera, number, &path, &p.data)?;
     Ok((path, p.data))
+}
+
+/// Write the picture `number`, `data`, to `path`; read again and the same, the camera may
+/// free its place.
+fn keep(camera: &mut dyn Tethered, number: u32, path: &Path, data: &[u8]) -> Result<()> {
+    write_with(path, Durable::Disk, |w| Ok(w.write_all(data)?))?;
+    if std::fs::read(path).with_context(|| format!("read {}", path.display()))? != data {
+        bail!("{}: not what the camera sent", path.display());
+    }
+    match camera.saved(number) {
+        // Kept there: no harm to the file.
+        Ok(_) | Err(Error::Refused { .. }) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
 /// is magnified again.
-fn find_focus<B: Bus>(camera: &mut Nikon<B>, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
     /// The live view follows the lens after this; then so many are looked at.
     const SETTLES: Duration = Duration::from_millis(150);
     const NEXT: Duration = Duration::from_millis(35);
@@ -351,11 +376,12 @@ fn find_focus<B: Bus>(camera: &mut Nikon<B>, wide: Option<u32>, print: &mut Prin
     const PIXELS: u32 = 640;
     camera.magnify(Some(PIXELS))?;
     let mut failed = None;
-    let mut go = |camera: &mut Nikon<B>, steps: i32| -> std::result::Result<Option<f32>, Error> {
+    let at_the_end = std::cell::Cell::new(false);
+    let mut go = |camera: &mut dyn Tethered, steps: i32| -> std::result::Result<Option<f32>, Error> {
         if r.cancelled() {
             return Ok(None);
         }
-        camera.move_focus(steps)?;
+        at_the_end.set(!camera.move_focus(steps)?);
         std::thread::sleep(SETTLES);
         let mut all = Vec::new();
         for _ in 0..3 * VIEWS {
@@ -373,14 +399,22 @@ fn find_focus<B: Bus>(camera: &mut Nikon<B>, wide: Option<u32>, print: &mut Prin
         }
         Ok(Some(all.iter().sum::<f32>() / all.len() as f32))
     };
-    let mut search = |camera: &mut Nikon<B>| focus::search(&mut |steps| go(camera, steps).map_err(|e| {
+    let mut go = |camera: &mut dyn Tethered, steps: i32| go(camera, steps).map_err(|e| {
         failed = Some(e);
         anyhow::anyhow!("the search failed")
-    }));
-    let mut found = search(camera);
-    if matches!(found, Ok(Found::Nothing)) && camera.autofocus().is_ok() {
-        // Far from it: the camera's own brings it near.
-        found = search(camera);
+    });
+    let mut found = focus::search(&mut |steps| go(camera, steps));
+    if matches!(found, Ok(Found::Nothing | Found::Lost)) {
+        // Far from it: the camera's own brings it near; without one, all the lens' travel is seen.
+        found = match camera.autofocus() {
+            Ok(()) => focus::search(&mut |steps| go(camera, steps)),
+            Err(Error::Refused { code: UNKNOWN, .. }) => match focus::sweep(&mut |steps| go(camera, steps), &at_the_end) {
+                Ok(None) => focus::search(&mut |steps| go(camera, steps)),
+                Ok(Some(f)) => Ok(f),
+                Err(e) => Err(e),
+            },
+            Err(_) => found,
+        };
     }
     let back = camera.magnify(wide);
     match (found, failed) {
@@ -390,6 +424,8 @@ fn find_focus<B: Bus>(camera: &mut Nikon<B>, wide: Option<u32>, print: &mut Prin
     }
 }
 
+/// What it says of an operation it does not have.
+const UNKNOWN: u16 = 0x2005;
 /// What the camera says once its live view is off.
 const LIVE_VIEW_OFF: u16 = 0xA00B;
 
@@ -405,7 +441,7 @@ fn refused<T>(result: std::result::Result<T, Error>, tell: &mut dyn FnMut(Told))
     }
 }
 
-fn state<B: Bus>(camera: &mut Nikon<B>) -> Result<State> {
+fn state(camera: &mut dyn Tethered) -> Result<State> {
     let dials = [Dial::Aperture, Dial::Shutter, Dial::Iso].into_iter().map(|d| Ok((d, camera.choices(d)?))).collect::<Result<_>>()?;
     let battery = camera.settings()?.into_iter().find(|s| s.name == "battery").map(|s| s.value).unwrap_or_default();
     Ok(State { model: camera.info().model.clone(), battery, dials })
@@ -422,7 +458,8 @@ struct Print {
 impl Print {
     /// None: a view that does not read, the next one will.
     fn of(&mut self, v: &View) -> Option<Seen> {
-        let (width, height, mut rgb) = crate::import::small_jpeg(&v.jpeg)?;
+        let (width, height, rgb) = crate::import::small_jpeg(&v.jpeg)?;
+        let (height, mut rgb) = without_bars(width, height, rgb, v.shown);
         let sharpness = sharpness(&rgb, width, height);
         if v.shown == v.whole || self.tones.is_none() {
             self.tones = Some(tones(&rgb));
@@ -432,6 +469,20 @@ impl Print {
         }
         Some(Seen { width, height, rgb, shown: v.shown.0, whole: v.whole.0, sharpness })
     }
+}
+
+/// The rows of a view that show the picture, `shown` its size: a Fujifilm's is between two
+/// black bars, which are not the film's densest parts.
+fn without_bars(width: usize, height: usize, mut rgb: Vec<u8>, shown: (u32, u32)) -> (usize, Vec<u8>) {
+    let of = (width as f64 * f64::from(shown.1) / f64::from(shown.0.max(1))).round() as usize;
+    if of == 0 || of * 100 > height * 97 {
+        return (height, rgb);
+    }
+    // Two rows less at each end: the JPEG blurs the bars into them.
+    let (from, rows) = ((height - of) / 2 + 2, of.saturating_sub(4).max(1));
+    rgb.drain(..from * width * 3);
+    rgb.truncate(rows * width * 3);
+    (rows, rgb)
 }
 
 /// The curves that turn a negative seen by the camera (encoded for a screen) into a
@@ -482,10 +533,10 @@ fn nearest(dial: Dial, all: &[u32], to: f64) -> Option<u32> {
 }
 
 /// Move the focus and write what the lens sees.
-fn focus<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()> {
+fn focus(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
     camera.live_view(true)?;
     camera.magnify(t.magnify)?;
-    let look = |camera: &mut Nikon<B>, end: &str| -> Result<()> {
+    let look = |camera: &mut dyn Tethered, end: &str| -> Result<()> {
         let Some(path) = &t.seen else { return Ok(()) };
         // The first ones may be from before.
         for _ in 0..5 {
@@ -508,7 +559,7 @@ fn focus<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()>
 
 /// Write the pictures that come within `limit`, or until none does for `quiet` after one.
 /// How many came.
-fn receive<B: Bus>(camera: &mut Nikon<B>, dir: &Path, limit: Duration, quiet: Option<Duration>, r: &dyn Report) -> Result<usize> {
+fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option<Duration>, r: &dyn Report) -> Result<usize> {
     let (began, mut last, mut count) = (Instant::now(), None::<Instant>, 0);
     while !r.cancelled() && began.elapsed() < limit && !last.zip(quiet).is_some_and(|(l, q)| l.elapsed() > q) {
         for number in camera.arrived()? {
@@ -516,7 +567,7 @@ fn receive<B: Bus>(camera: &mut Nikon<B>, dir: &Path, limit: Duration, quiet: Op
             let p = camera.fetch(number)?;
             let took = t.elapsed().as_secs_f64();
             let path = free_name(dir, &p.info);
-            write_with(&path, Durable::Disk, |w| Ok(w.write_all(&p.data)?))?;
+            keep(camera, number, &path, &p.data)?;
             let mb = p.data.len() as f64 / 1e6;
             r.line(format!("  {}: {mb:.1} MB in {took:.1} s ({:.0} MB/s)", path.display(), mb / took.max(1e-6)));
             (last, count) = (Some(Instant::now()), count + 1);
@@ -612,6 +663,54 @@ mod tests {
         assert_eq!((last.model.as_str(), last.battery.as_str(), end), ("D750", "80%", true));
         assert_eq!(last.dials.iter().map(|(_, c)| c.now).collect::<Vec<_>>(), [800, 1 << 16 | 60, 100]);
         assert_eq!(shooting, [true, false]);
+    }
+
+    #[test]
+    fn black_bars_are_left_out() {
+        let rgb: Vec<u8> = (0..480).flat_map(|y| [if (27..453).contains(&y) { 90 } else { 0 }; 640 * 3]).collect();
+        let (rows, kept) = without_bars(640, 480, rgb.clone(), (6240, 4160));
+        assert_eq!((rows, kept.len()), (423, 423 * 640 * 3));
+        assert!(kept.iter().all(|&v| v == 90));
+        // A Nikon's, magnified or not.
+        assert_eq!(without_bars(640, 480, rgb.clone(), (640, 480)).0, 480);
+        assert_eq!(without_bars(640, 424, rgb[..640 * 424 * 3].to_vec(), (6016, 4016)).0, 424);
+        assert_eq!(without_bars(2, 2, vec![0; 12], (0, 0)).0, 2);
+    }
+
+    /// Its own pictures deleted there once they are here, a test too; the one it had is imported
+    /// and stays.
+    #[test]
+    fn a_fujifilm_driven() {
+        use plenka_drivers::ptp::simulator::FujiCamera;
+        let d = crate::testutil::tmp_dir("camera-fuji");
+        let (ask, asked) = std::sync::mpsc::channel();
+        for what in [Do::Set(Dial::Aperture, 800), Do::Focus(5000), Do::Test, Do::Shoot] {
+            ask.send(what).unwrap();
+        }
+        let r = Quiet(false.into());
+        let (mut taken, mut trouble, mut end, mut shot, mut again) = (Vec::new(), Vec::new(), false, 0, false);
+        let mut camera = FujiCamera::with(|c| c.file = b"raw".to_vec());
+        camera.press();
+        let closed = drive(camera, &d, &asked, true, &r, &mut |t| match t {
+            Told::Taken(p) => taken.push(p),
+            Told::AtTheEnd => end = true,
+            Told::Shooting(false) => {
+                shot += 1;
+                // The one asked while the test was taken is not kept for later.
+                if !std::mem::replace(&mut again, true) {
+                    ask.send(Do::Shoot).unwrap();
+                } else {
+                    r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            Told::Trouble(e) => trouble.push(e),
+            _ => {}
+        });
+        assert_eq!((taken.len(), shot, end), (2, 2, true));
+        assert!(trouble.iter().all(|t| t.contains("cannot be measured")), "{trouble:?}");
+        assert!(!d.join(TESTS).exists());
+        // The picture it had holds its priority back.
+        assert!(closed.unwrap_err().to_string().contains("busy"));
     }
 
     /// The session on the camera plugged in: its focus searched, its exposure tested;

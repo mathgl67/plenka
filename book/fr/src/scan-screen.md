@@ -131,11 +131,16 @@ placée se voit donc pendant que le film est encore là. Comment exposer, et que
 photographier : voir
 [Film photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique).
 
-### Par USB : un Nikon piloté par plenka
+### Par USB : un Nikon ou un Fujifilm piloté par plenka
 
 Allumez l'appareil, branchez son câble USB et mettez sa molette sur **M**. Choisissez le film
 et son **format**, puis **Connecter l'appareil**. Aucune carte mémoire n'est nécessaire : les
 images passent par la mémoire de l'appareil, et une carte présente n'est ni écrite ni effacée.
+
+Un **Fujifilm** demande deux choses de plus : dans son menu, le mode de connexion **prise de
+vue connectée USB automatique**, et l'extinction automatique désactivée. Il garde dans sa
+mémoire interne chaque image envoyée : plenka y supprime celles qu'il a prises lui-même, une
+fois écrites sur l'ordinateur et relues, jamais une autre, jamais sur la carte.
 
 - **Ouverture**, **Vitesse**, **ISO** : ceux qu'ont l'objectif et l'appareil.
 - **Visée directe** : le film, inversé si **En positif** est coché, pour le cadrer. **3x**,
@@ -152,7 +157,9 @@ images passent par la mémoire de l'appareil, et une carte présente n'est ni é
   l'endroit le plus net, sur le grain au milieu de l'image, et l'y laisse : **Net** s'affiche
   alors, au bout d'une vingtaine de secondes. Ne touchez pas au banc pendant ce temps. Les
   flèches déplacent l'objectif à la main, plus près ou plus loin ; la barre de **netteté** est
-  au plus haut là où c'est le plus net, un clic dessus recommence.
+  au plus haut là où c'est le plus net, un clic dessus recommence. Quand rien n'est net à
+  proximité, un Nikon fait d'abord le point lui-même ; avec un Fujifilm, plenka parcourt toute
+  la course de l'objectif, une dizaine de secondes de plus.
 - **Déclencher** (<kbd>Ctrl</kbd>+<kbd>Entrée</kbd>), ou le bouton de l'appareil : la vue
   rejoint le rouleau pendant que la visée continue. Elle est prise sans refaire le point.
 - **Déconnecter** rend ses réglages à l'appareil.
@@ -161,8 +168,10 @@ Si l'appareil est dit utilisé, un autre programme le tient : `gphoto2`, ou le g
 fichiers du bureau ; éjectez-le là.
 
 > [!NOTE]
-> Essayé sur un D750 seulement, sous Linux, et pas encore avec un film. Avec un autre Nikon,
-> [dites-nous](https://github.com/mathgl67/plenka/issues) comment cela s'est passé.
+> Essayé sur un Nikon D750 et un Fujifilm X-T3 seulement, sous Linux, et pas encore avec un
+> film. Les autres Fujifilm à prise de vue connectée (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2,
+> X-Pro3, GFX) se pilotent par les mêmes commandes, mais n'ont pas été essayés. Avec un autre
+> appareil, [dites-nous](https://github.com/mathgl67/plenka/issues) comment cela s'est passé.
 
 ### Par son dossier : n'importe quel appareil
 

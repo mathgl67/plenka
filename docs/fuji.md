@@ -1,7 +1,6 @@
 # Fujifilm cameras by USB
 
-An X-T3 (04cb:02dd, firmware 5.11), on 2026-12-29. Nothing of plenka's drives it yet:
-`plenka-drivers/src/ptp/fuji.rs` holds the trials.
+An X-T3 (04cb:02dd, firmware 5.11), on 2026-12-29; `plenka-drivers/src/ptp/fuji.rs` drives it.
 
 PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
 
@@ -19,15 +18,16 @@ PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
   that plenka took and saved, in the camera's own memory (a store of kind 3, fixed RAM) only.
 - **Settings:** mode `0x500E` (1 is M), aperture `0x5007`, time `0x500D` (microseconds), ISO
   `0x500F`, with their choices in M. 0.05 s each, but only with the priority to the computer and
-  the live view stopped: in it, the camera refuses, and asked again and again it stops
-  answering. Stopping and starting it takes 0.1 s.
+  once more when it says it is busy.
 - **Live view:** `0x101C` starts it, `0x1018` with that transaction's number ends it; the object
   `0x80000001` is a JPEG of 640 x 480, black above and under the picture. The camera keeps
-  the first one, and gives it again and again until it is deleted (`0x100B`), whatever else is
-  asked; not deleted, only stopping and starting shows what is new (0.4 s), and after 10 to 30
-  of these the camera no longer answers for 20 s, then is busy for 8 more. It follows the
-  exposure set. `0xD01B` = 2, 3
+  the first one, and gives it again and again until it is deleted (`0x100B`): then 60 a
+  second, the settings and the focus changed meanwhile. The user allowed that deletion too. It
+  follows the exposure set. `0xD01B` = 2, 3
   magnify it, in manual focus only.
+- **Silences:** its answer to a deletion or a setting was lost now and then, 20 s waited for
+  nothing, while its status (the class' request `0x67`) said it was ready: 2 in 308 views. With
+  the read posted before the command is sent, none in 1650. Its events' endpoint tells nothing.
 - **Focus:** `0x500A` = 1 is manual, whatever the camera's switch says. `0xD171` is then the
   lens' place, written in 0.05 s and come back to exactly. Its description
   gives its limits (-13 to 1364 for the lens tried) only some time after; before, all
