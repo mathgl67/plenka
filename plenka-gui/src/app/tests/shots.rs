@@ -601,6 +601,16 @@ fn shots() {
     shot(&mut h, "narrow-roll");
     let narrow = h.get_by_label("Histogram").rect().left() - 8.0;
     drag(&mut h, narrow, edge);
+    h.state_mut().screen = Screen::Scan;
+    h.run_steps(4);
+    let title = |h: &Harness<'_, App>| h.get_all(By::new().role(Role::Label).label("Scan")).next().unwrap().rect().left() - 8.0;
+    let wide = title(&h);
+    drag(&mut h, wide, 690.0);
+    shot(&mut h, "narrow-scan");
+    let narrow = title(&h);
+    drag(&mut h, narrow, wide);
+    h.state_mut().screen = Screen::Roll;
+    h.run_steps(4);
     h.state_mut().help = true;
     shot(&mut h, "small-help");
     h.state_mut().help = false;

@@ -7,6 +7,7 @@
 
 use crate::look::over;
 use crate::keymap::{self, Act};
+use crate::work::Orient;
 use eframe::egui;
 
 use plenka_roll::settings::AreaMm;
@@ -329,24 +330,46 @@ pub fn moved(a: AreaMm, (dx, dy): (f64, f64), (wmm, hmm): (f64, f64)) -> AreaMm 
     (clamp(a.0 + dx, 0.0, wmm - a.2), clamp(a.1 + dy, 0.0, hmm - a.3), a.2, a.3)
 }
 
-/// `a`, in an image of `size` mm, where it is once the image is turned by
-/// `quarters` clockwise; and the image's size then.
-pub fn turned(a: AreaMm, size: (f64, f64), quarters: u8) -> (AreaMm, (f64, f64)) {
-    (0..quarters % 4).fold((a, size), |((x, y, w, h), (wmm, hmm)), _| ((hmm - y - h, x, h, w), (hmm, wmm)))
+/// The size of a scan of `scan` mm as shown turned by `o`.
+pub fn shown_size(o: Orient, (w, h): (f64, f64)) -> (f64, f64) {
+    if o.quarters % 2 == 1 { (h, w) } else { (w, h) }
 }
 
-/// Paint an image over `img`, turned by `quarters` clockwise.
-pub fn paint_turned(painter: &egui::Painter, texture: egui::TextureId, img: egui::Rect, quarters: u8, tint: egui::Color32) {
-    // Both clockwise from the top left.
-    let corners = [img.left_top(), img.right_top(), img.right_bottom(), img.left_bottom()];
-    let of = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
+/// `m` applied to `r` (mm, in an image of `from` mm), into an image of
+/// `to` mm: about the images' centers.
+fn mapped(r: AreaMm, m: [[i32; 2]; 2], from: (f64, f64), to: (f64, f64)) -> AreaMm {
+    let at = |x: f64, y: f64| {
+        let (u, v) = (x - from.0 / 2.0, y - from.1 / 2.0);
+        (m[0][0] as f64 * u + m[0][1] as f64 * v + to.0 / 2.0, m[1][0] as f64 * u + m[1][1] as f64 * v + to.1 / 2.0)
+    };
+    let (a, b) = (at(r.0, r.1), at(r.0 + r.2, r.1 + r.3));
+    (a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs())
+}
+
+/// `r`, in mm of the scan (`scan` mm), as shown turned by `o`.
+pub fn to_shown(r: AreaMm, o: Orient, scan: (f64, f64)) -> AreaMm {
+    mapped(r, o.matrix(), scan, shown_size(o, scan))
+}
+
+/// `r`, as shown turned by `o`, in mm of the scan.
+pub fn to_scan(r: AreaMm, o: Orient, scan: (f64, f64)) -> AreaMm {
+    let m = o.matrix();
+    // Orthogonal: the inverse is the transpose.
+    mapped(r, [[m[0][0], m[1][0]], [m[0][1], m[1][1]]], shown_size(o, scan), scan)
+}
+
+/// The image of `texture` over `img`, turned by `o`.
+pub fn turned_image(texture: egui::TextureId, img: egui::Rect, o: Orient, tint: egui::Color32) -> egui::Mesh {
+    let (m, size) = (o.matrix(), if o.quarters % 2 == 1 { img.size().yx() } else { img.size() });
     let mut mesh = egui::Mesh::with_texture(texture);
-    for (k, &pos) in corners.iter().enumerate() {
-        mesh.vertices.push(egui::epaint::Vertex { pos, uv: of[(k + 4 - quarters as usize % 4) % 4], color: tint });
+    for uv in [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)] {
+        let p = (uv - egui::pos2(0.5, 0.5)) * size;
+        let pos = img.center() + egui::vec2(m[0][0] as f32 * p.x + m[0][1] as f32 * p.y, m[1][0] as f32 * p.x + m[1][1] as f32 * p.y);
+        mesh.vertices.push(egui::epaint::Vertex { pos, uv, color: tint });
     }
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
-    painter.add(mesh);
+    mesh
 }
 
 /// `a` with its `edges` (left, right, top, bottom) moved by `(dx, dy)` mm,
@@ -424,17 +447,22 @@ mod tests {
         assert_eq!(moved((0.0, 0.0, 120.0, 20.0), (5.0, 0.0), IMAGE).0, 0.0);
     }
 
+    /// A picture's pixels, a frame on it and the point looked at turn together.
     #[test]
-    fn turned_with_the_image_and_back() {
+    fn the_image_turns_with_its_rectangles() {
         let a = (10.0, 5.0, 30.0, 20.0);
-        // Clockwise: what was at the left is at the top.
-        assert_eq!(turned(a, IMAGE, 1), ((25.0, 10.0, 20.0, 30.0), (50.0, 100.0)));
-        assert_eq!(turned(a, IMAGE, 2), ((60.0, 25.0, 30.0, 20.0), IMAGE));
-        for q in 0..4 {
-            let (b, size) = turned(a, IMAGE, q);
-            assert_eq!(turned(b, size, 4 - q), (a, IMAGE), "{q}");
+        for quarters in 0..4 {
+            let o = Orient { mirror: false, quarters };
+            let (w, h) = shown_size(o, IMAGE);
+            let img = egui::Rect::from_min_size(egui::pos2(7.0, 3.0), egui::vec2(w as f32, h as f32) * 2.0);
+            let seen = Placed { img, size_mm: (w, h) }.on_screen(&to_shown(a, o, IMAGE));
+            let mesh = turned_image(egui::TextureId::default(), img, o, egui::Color32::WHITE);
+            // Where the mesh puts the image's point (x, y), mm.
+            let [zero, right, _, down] = [0, 1, 2, 3].map(|k| mesh.vertices[k].pos);
+            let at = |x: f32, y: f32| zero + (right - zero) * (x / IMAGE.0 as f32) + (down - zero) * (y / IMAGE.1 as f32);
+            let drawn = egui::Rect::from_two_pos(at(10.0, 5.0), at(40.0, 25.0));
+            assert!((drawn.min - seen.min).length() < 1e-3 && (drawn.max - seen.max).length() < 1e-3, "{quarters}: {drawn:?} {seen:?}");
         }
-        // The point looked at is the same one.
         let mut z = Zoom { scale: Some(1.0), center: egui::pos2(10.0, 5.0), ..Zoom::default() };
         z.turn(egui::vec2(100.0, 50.0));
         assert_eq!(z.center, egui::pos2(45.0, 10.0));

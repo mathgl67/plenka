@@ -319,7 +319,7 @@ repository's `CLAUDE.md`.
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); areas edited by hand in mm
   of the scanner's axes, on the preview turned (`turned`, in `Choices`, on the screen
-  only: `rects::turned` there and back); `takes`: size
+  only: `rects::to_shown`, `to_scan`); `takes`: size
   and time in words, by `scanning::frame_makes` and `Paces` (in `Remembered`: what
   the batches took on this scanner with these settings); `doubts`: the frames to
   look at, by detection's `Fit` and their size; `stale`: a preview for another film; the
@@ -345,8 +345,8 @@ repository's `CLAUDE.md`.
 - **`rects.rs`:** `canvas` (zoom and pan of an image; a main-button drag
   it `grabs` is left to the caller) and `Editor` (rectangles in mm moved,
   resized, drawn), shared by the Scan screen and the scan view; the
-  geometry (`moved`, `resized`, `drawn`, `clamp`) is in pure, tested
-  functions.
+  geometry (`moved`, `resized`, `drawn`, `clamp`; `to_shown`, `to_scan`: a
+  rectangle through an `Orient`, the crop's too) is in pure, tested functions.
 - kittest checks that every widget has an accessible name: label sliders
   and combo boxes with `labelled_by`. Its label queries skip a widget
   that labels another (a frame's own checkbox): find it with

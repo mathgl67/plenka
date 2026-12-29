@@ -548,6 +548,59 @@ fn the_preview_turned_on_the_screen_only() {
     assert_eq!(h.state().scan.areas, areas[..1]);
 }
 
+/// Whichever way the preview is turned, a frame drawn on it and an edge
+/// dragged are what the scanner scans there; a slip of the hand is nothing.
+#[test]
+fn frames_drawn_and_resized_on_a_turned_preview() {
+    let d = synthetic_roll("turned-drawn", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let s = &mut h.state_mut().scan;
+    (s.resolution, s.ice, s.preview_resolution) = (100, false, 200);
+    let prefix = plenka_roll::files::roll_prefix(&format!("{}/", d.display())).unwrap();
+    scripted_holder(&mut h, &prefix, 0.0);
+    h.state_mut().screen = Screen::Scan;
+    h.run_steps(2);
+    h.get(By::new().role(Role::Button).label("Preview")).click();
+    wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
+    h.run_steps(2);
+    let size = h.state().scan.size_mm().unwrap();
+    // A point of the holder, mm, on the screen.
+    let at = |h: &Harness<'_, App>, x: f64, y: f64| {
+        let s = &h.state().scan;
+        let img = s.on_screen.unwrap();
+        let (u, v) = ((x / size.0) as f32, (y / size.1) as f32);
+        img.lerp_inside(match s.choices().turned {
+            0 => egui::vec2(u, v),
+            1 => egui::vec2(1.0 - v, u),
+            2 => egui::vec2(1.0 - u, 1.0 - v),
+            _ => egui::vec2(v, 1.0 - u),
+        })
+    };
+    let near = |a: plenka_roll::settings::AreaMm, b: plenka_roll::settings::AreaMm| [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3].iter().all(|d| d.abs() < 0.5);
+    for turned in 0..4 {
+        assert_eq!(h.state().scan.choices().turned, turned);
+        h.state_mut().scan.areas.clear();
+        h.run_steps(30);
+        let (from, to) = (at(&h, 10.0, 20.0), at(&h, 40.0, 70.0));
+        drag(&mut h, from, to);
+        assert_eq!(h.state().scan.areas.len(), 1, "{turned}");
+        let drawn = h.state().scan.areas[0];
+        assert!(near(drawn, (10.0, 20.0, 30.0, 50.0)), "{turned}: {drawn:?}");
+        // Its far edge, in the scanner's y: that side alone moves.
+        let (from, to) = (at(&h, 25.0, 70.0), at(&h, 25.0, 90.0));
+        drag(&mut h, from, to);
+        let longer = h.state().scan.areas[0];
+        assert!(near((longer.0, longer.1, longer.2, 0.0), (drawn.0, drawn.1, drawn.2, 0.0)) && longer.3 > drawn.3 + 10.0, "{turned}: {longer:?}");
+        // Too small to be a frame.
+        let (from, to) = (at(&h, 10.0, 150.0), at(&h, 11.0, 151.0));
+        drag(&mut h, from, to);
+        assert_eq!(h.state().scan.areas, [longer], "{turned}");
+        h.key_press(egui::Key::R);
+        h.run_steps(2);
+    }
+}
+
 /// Delete while a frame of the holder is dragged: the drag ends with it.
 #[test]
 fn a_frame_of_the_holder_removed_during_its_drag() {
