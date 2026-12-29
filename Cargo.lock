@@ -2880,7 +2880,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plenka-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2891,7 +2891,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-drivers"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nusb",
  "thiserror 2.0.24",
@@ -2899,7 +2899,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-filmscan"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -2909,7 +2909,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-gui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -2927,7 +2927,7 @@ dependencies = [
 
 [[package]]
 name = "plenka-roll"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
