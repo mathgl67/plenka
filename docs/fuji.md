@@ -22,13 +22,18 @@ PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
   the live view stopped: in it, the camera refuses, and asked again and again it stops
   answering. Stopping and starting it takes 0.1 s.
 - **Live view:** `0x101C` starts it, `0x1018` with that transaction's number ends it; the object
-  `0x80000001` is a JPEG of 640 x 480, black above and under the picture, empty when there is
-  no new one; 40 a second, nothing to delete. It follows the exposure set. `0xD01B` = 2, 3
+  `0x80000001` is a JPEG of 640 x 480, black above and under the picture. The camera keeps
+  the first one, and gives it again and again until it is deleted (`0x100B`), whatever else is
+  asked; not deleted, only stopping and starting shows what is new (0.4 s), and after 10 to 30
+  of these the camera no longer answers for 20 s, then is busy for 8 more. It follows the
+  exposure set. `0xD01B` = 2, 3
   magnify it, in manual focus only.
 - **Focus:** `0x500A` = 1 is manual, whatever the camera's switch says. `0xD171` is then the
-  lens' place, written in the live view too (0.05 s) and come back to exactly. Its description
+  lens' place, written in 0.05 s and come back to exactly. Its description
   gives its limits (-13 to 1364 for the lens tried) only some time after; before, all
   is 0, and the 0 read is not the lens' place.
+- **Sharpness by the focus:** magnified (3), at f/2.2 on an object near: 0.03 at 0, 0.10 at 1040,
+  0.33 at 1280, 0.56 at 1360, rising to the end of the travel.
 - **Autofocus:** `0xD208` = `0x0200` and `0x100E`; in the live view it fails and the picture
   freezes; after it, the camera stays busy, then stopped answering any writing until turned
   off. Not to be used: the focus can be searched by the lens' place.

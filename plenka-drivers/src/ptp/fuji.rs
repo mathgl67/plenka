@@ -224,10 +224,16 @@ mod tests {
             let id = self.p.transaction;
             let code = self.p.run(0x101C, &[0, 0], None)?.0;
             self.live = (code == OK).then_some(id);
+            // Nothing else is asked before its first picture.
+            let t = Instant::now();
+            while self.live.is_some() && self.view()?.is_empty() && t.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             Ok(code)
         }
 
         fn stop(&mut self) -> Result<u16> {
+            std::thread::sleep(Duration::from_millis(50));
             Ok(match self.live.take() {
                 Some(id) => self.p.run(0x1018, &[id], None)?.0,
                 None => OK,
@@ -238,6 +244,7 @@ mod tests {
             Ok(self.p.run(0x1009, &[0x8000_0001], None)?.1)
         }
 
+        #[expect(dead_code)]
         /// A setting written, the live view stopped for the time: in it, the camera refuses, then
         /// answers no more.
         fn set(&mut self, c: u32, v: &[u8]) -> Result<()> {
@@ -247,26 +254,15 @@ mod tests {
             Ok(())
         }
 
-        fn look(&mut self, name: &str) -> Result<()> {
-            let (t, mut last, mut n) = (Instant::now(), Vec::new(), 0);
-            while t.elapsed() < Duration::from_millis(800) {
-                let d = self.view()?;
-                if !d.is_empty() {
-                    (last, n) = (d, n + 1);
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            println!("  {name}: {n} views");
-            std::fs::write(self.out.join(format!("{name}.jpg")), last).unwrap();
-            Ok(())
-        }
-
         fn run(&mut self) -> Result<()> {
             put(&mut self.p, 0xD207, &[2, 0]);
-            put(&mut self.p, 0x500E, &[1, 0]);
+            for (c, v) in [(0x500E, [1, 0]), (0x500A, [1, 0]), (0xD01B, [3, 0])] {
+                std::thread::sleep(Duration::from_millis(200));
+                println!("{c:x} {:x?}", put(&mut self.p, c, &v));
+            }
+            std::thread::sleep(Duration::from_millis(200));
             println!("live view {:#x}", self.start()?);
-            self.set(0x500A, &[1, 0])?;
-            self.set(0xD01B, &[3, 0])?;
+            std::thread::sleep(Duration::from_millis(200));
             let t = Instant::now();
             loop {
                 let (_, d) = self.p.run(0x1014, &[0xD171], None)?;
@@ -279,24 +275,30 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(30));
             }
             let v = self.p.run(0x1015, &[0xD171], None)?.1;
-            let first = i16::from_le_bytes([v[0], v[1]]);
-            for by in (-60i16..=60).step_by(10) {
-                let t = Instant::now();
-                let code = self.p.run(0x1016, &[0xD171], Some(&(first + by).to_le_bytes()))?.0;
-                let took = t.elapsed();
-                std::thread::sleep(Duration::from_millis(250));
-                let mut size = 0;
-                for _ in 0..12 {
-                    let d = self.view()?;
-                    if !d.is_empty() {
-                        size = d.len();
-                        std::fs::write(self.out.join(format!("s{by}.jpg")), d).unwrap();
+            let first = i16::from_le_bytes(v[..].try_into().map_err(|_| Error::Protocol("no place".into()))?);
+            println!("first {first}");
+            for (name, places) in [("w", (1200i16..=1360).step_by(20).chain((900..1360).step_by(20)).collect::<Vec<_>>()), ("b", vec![first])] {
+                for at in places {
+                    let t = Instant::now();
+                    self.stop()?;
+                    std::thread::sleep(Duration::from_millis(50));
+                    let code = put(&mut self.p, 0xD171, &at.to_le_bytes()).0;
+                    std::thread::sleep(Duration::from_millis(50));
+                    self.start()?;
+                    let mut last = Vec::new();
+                    for _ in 0..5 {
+                        let d = self.view()?;
+                        if !d.is_empty() {
+                            last = d;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
                     }
-                    std::thread::sleep(Duration::from_millis(15));
+                    let now = self.p.run(0x1015, &[0xD171], None)?.1;
+                    std::fs::write(self.out.join(format!("{name}{at}.jpg")), last).unwrap();
+                    print!("{at}:{code:x}:{now:x?}:{} ", t.elapsed().as_millis());
                 }
-                println!("  {by}: {code:#x} {took:?}, at {:x?}, {size} bytes", self.p.run(0x1015, &[0xD171], None)?.1);
+                println!();
             }
-            println!("back {:#x}", self.p.run(0x1016, &[0xD171], Some(&first.to_le_bytes()))?.0);
             Ok(())
         }
     }
@@ -307,7 +309,9 @@ mod tests {
         let mut p = open();
         let was = [0xD207u32, 0x500E, 0x5007, 0x500D, 0x500F, 0xD01B, 0x500A].map(|c| (c, p.run(0x1015, &[c], None).unwrap().1));
         let mut t = Trial { p, live: None, out: std::env::var_os("PLENKA_CAMERA_OUT").unwrap().into() };
+        println!("was {was:x?}");
         println!("{:?}, live view ended {:x?}", t.run(), t.stop());
+        std::thread::sleep(Duration::from_millis(300));
         for (c, v) in was.iter().rev() {
             if t.p.run(0x1015, &[*c], None).unwrap().1 != *v {
                 println!("back {c:x} {:x?}", put(&mut t.p, *c, v));
@@ -325,11 +329,48 @@ mod tests {
         println!("holds {:x?}", p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None).map(|r| r.1));
         println!("priority {:x?}", put(&mut p, 0xD207, &[2, 0]));
         std::thread::sleep(Duration::from_millis(500));
-        for (c, v) in [(0x500Au32, &[2u8, 0x80][..]), (0xD01B, &[1, 0]), (0x500D, &[0x71, 0x30, 0, 0]), (0x5007, &[0xc8, 0]), (0x500E, &[6, 0]), (0xD207, &[1, 0])] {
+        for (c, v) in [(0x500Au32, &[2u8, 0x80][..]), (0xD01B, &[1, 0]), (0x500D, &[0x71, 0x30, 0, 0]), (0x5007, &[0xfa, 0]), (0x500E, &[6, 0]), (0xD207, &[1, 0])] {
             let now = p.run(0x1015, &[c], None).unwrap().1;
             println!("{c:x} {now:x?}{}", if now == v { String::new() } else { format!(" back {:x?}", put(&mut p, c, v)) });
         }
         println!("then {:x?}", [0x500Au32, 0xD01B, 0x500E, 0xD207, 0xD018].map(|c| p.run(0x1015, &[c], None).unwrap().1));
         println!("close {:#x}", p.run(0x1003, &[], None).unwrap().0);
+    }
+
+    /// What makes the live view go on to its next picture; nothing is deleted.
+    #[test]
+    #[ignore]
+    fn next_view() {
+        let mut t = Trial { p: open(), live: None, out: Default::default() };
+        let r = (|| -> Result<()> {
+            println!("priority {:x?}", put(&mut t.p, 0xD207, &[2, 0]));
+            std::thread::sleep(Duration::from_millis(300));
+            println!("start {:#x}", t.start()?);
+            for way in ["object", "info, object", "handles, info, object", "events, object"] {
+                let (began, mut seen, mut empty) = (Instant::now(), std::collections::BTreeSet::new(), 0);
+                while began.elapsed() < Duration::from_millis(1500) {
+                    if way.contains("handles") {
+                        t.p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None)?;
+                    }
+                    if way.contains("info") {
+                        t.p.run(0x1008, &[0x8000_0001], None)?;
+                    }
+                    if way.contains("events") {
+                        t.p.run(0x1015, &[0xD212], None)?;
+                    }
+                    let d = t.view()?;
+                    if d.is_empty() { empty += 1 } else { seen.insert(d); }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                println!("{way}: {} different, {empty} empty", seen.len());
+            }
+            let (_, h) = t.p.run(0x1007, &[0xFFFF_FFFF, 0, 0], None)?;
+            println!("objects {h:x?}");
+            Ok(())
+        })();
+        println!("{r:?} stop {:x?}", t.stop());
+        std::thread::sleep(Duration::from_millis(300));
+        println!("priority back {:x?}", put(&mut t.p, 0xD207, &[1, 0]));
+        println!("close {:#x}", t.p.run(0x1003, &[], None).unwrap().0);
     }
 }
