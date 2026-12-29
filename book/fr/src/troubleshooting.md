@@ -4,8 +4,8 @@
 
 ### Le scanner ne répond pas
 
-Une numérisation interrompue par <kbd>Ctrl</kbd>+<kbd>C</kbd>, ou un autre
-programme (VueScan, Epson Scan), peut laisser le scanner au milieu d'un
+Une numérisation coupée net (deux fois <kbd>Ctrl</kbd>+<kbd>C</kbd>, un
+plantage), ou un autre programme (VueScan, Epson Scan), peut laisser le scanner au milieu d'un
 transfert. plenka annule le transfert en attente quand il ouvre le
 scanner, et réinitialise le port USB si cela ne suffit pas.
 
@@ -13,9 +13,13 @@ scanner, et réinitialise le port USB si cela ne suffit pas.
   seul programme à la fois peut s'en servir, plenka compris : une
   numérisation à la fois.
 - Si rien n'y fait, éteignez et rallumez le scanner.
-- **Perfection V600** : une numérisation interrompue par
-  <kbd>Ctrl</kbd>+<kbd>C</kbd> laisse ses chariots hors de leur place.
-  plenka demande alors d'éteindre et de rallumer le scanner.
+- **Perfection V600** : une numérisation coupée net laisse ses chariots hors
+  de leur place. plenka demande alors d'éteindre et de rallumer le scanner.
+
+Pour arrêter une numérisation en ligne de commande, appuyez une fois sur
+<kbd>Ctrl</kbd>+<kbd>C</kbd> et attendez : plenka s'arrête dès que le scanner le
+peut, et ramène ses chariots. Cela peut prendre un moment pendant l'étalonnage.
+Un second <kbd>Ctrl</kbd>+<kbd>C</kbd> quitte aussitôt.
 
 ### macOS : « could not open interface for exclusive access »
 

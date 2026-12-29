@@ -183,15 +183,15 @@ pub(crate) fn hex(data: &[u8]) -> String {
 
 impl<T: Transport> Transport for Trace<T> {
     fn write(&mut self, data: &[u8]) -> Result<()> {
-        eprintln!("> {}", hex(data));
+        trace!("> {}", hex(data));
         self.0.write(data)
     }
 
     fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
         let r = self.0.read_exact(len);
         match &r {
-            Ok(d) => eprintln!("< {}", hex(d)),
-            Err(e) => eprintln!("< error: {e}"),
+            Ok(d) => trace!("< {}", hex(d)),
+            Err(e) => trace!("< error: {e}"),
         }
         r
     }

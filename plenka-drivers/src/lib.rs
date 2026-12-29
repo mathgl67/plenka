@@ -9,6 +9,15 @@
 //! Perfection V600's, from USB captures. [`plustek`] is another maker's:
 //! the OpticFilm 135, 135i and 8200i. [`ptp`] is for cameras, Nikon's and Fujifilm's.
 
+/// An exchange printed on stderr (`PLENKA_TRACE`). `eprintln!` would panic once its reader is
+/// gone, and leave the scanner in the middle of a transfer.
+macro_rules! trace {
+    ($($t:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 pub mod device;
 pub mod esci;
 pub mod esci2;

@@ -196,6 +196,9 @@ pub fn run(a: &ImportArgs, r: &dyn Report) -> Result<()> {
     if !a.dry_run {
         r.line(format!("{n} picture{} imported into {}", if n == 1 { "" } else { "s" }, a.output.display()));
     }
+    if done.stopped {
+        return Err(crate::progress::Cancelled.into());
+    }
     ensure!(failed == 0, "{failed} picture{} could not be imported", if failed == 1 { "" } else { "s" });
     Ok(())
 }

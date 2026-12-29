@@ -4,17 +4,21 @@
 
 ### The scanner does not answer
 
-A scan interrupted by <kbd>Ctrl</kbd>+<kbd>C</kbd>, or another program
-(VueScan, Epson Scan), can leave the scanner in the middle of a transfer.
+A scan ended abruptly (<kbd>Ctrl</kbd>+<kbd>C</kbd> twice, a crash), or another
+program (VueScan, Epson Scan), can leave the scanner in the middle of a transfer.
 plenka cancels the pending transfer when it opens the scanner, and resets
 the USB port if that is not enough.
 
 - If another program still holds the scanner, quit it first: only one
   program at a time can use it, plenka included: one scan at a time.
 - If nothing helps, switch the scanner off and on.
-- **Perfection V600**: a scan interrupted by <kbd>Ctrl</kbd>+<kbd>C</kbd>
-  leaves its carriages away from their place. plenka then asks to switch
-  the scanner off and on.
+- **Perfection V600**: a scan ended abruptly leaves its carriages away from
+  their place. plenka then asks to switch the scanner off and on.
+
+To stop a scan from the command line, press <kbd>Ctrl</kbd>+<kbd>C</kbd> once and
+wait: plenka stops as soon as the scanner can, and sends its carriages back. That
+may take a while when the scanner is calibrating. A second
+<kbd>Ctrl</kbd>+<kbd>C</kbd> quits at once.
 
 ### macOS: "could not open interface for exclusive access"
 

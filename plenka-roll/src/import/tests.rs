@@ -424,8 +424,9 @@ fn stopped_on_the_way() {
     assert!(done.stopped && done.scans.is_empty() && !d.join("roll").exists());
     let done = import(&a, &After(1, AtomicUsize::new(0))).unwrap();
     assert!(done.stopped && numbers(&done) == [1] && roll_scans(&d.join("roll")).len() == 1);
-    // Taken up again: the others alone.
-    assert_eq!(numbers(&import(&a, &Stderr).unwrap()), [2, 3]);
+    // Taken up again: the others alone. The command says it was stopped.
+    assert!(super::run(&a, &After(1, AtomicUsize::new(0))).unwrap_err().is::<crate::progress::Cancelled>());
+    assert_eq!(numbers(&import(&a, &Stderr).unwrap()), [3]);
 }
 
 #[test]

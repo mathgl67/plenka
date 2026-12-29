@@ -9,7 +9,8 @@ use std::path::PathBuf;
 mod dev;
 
 use plenka_roll::library::Library;
-use plenka_roll::progress::printable;
+use plenka_roll::interrupt;
+use plenka_roll::progress::{printable, tell};
 use plenka_roll::settings::*;
 use plenka_roll::output::*;
 use plenka_roll::{camera, convert, device, imageops, presets, scanning, settings, tiff};
@@ -260,17 +261,29 @@ enum DevCommand {
 
 fn main() -> std::process::ExitCode {
     match run() {
-        // Stopped on the scanner: not a failure.
         Err(e) if e.downcast_ref::<plenka_roll::progress::Cancelled>().is_some() => {
-            eprintln!("Cancelled.");
-            std::process::ExitCode::SUCCESS
+            tell("Cancelled.\n");
+            // By its button, on the scanner: not a failure. By a signal: what follows
+            // (`plenka scan && ...`) must not go on.
+            interrupt::came().map_or(std::process::ExitCode::SUCCESS, |n| interrupt::exit_code(n).into())
         }
         Err(e) => {
-            eprintln!("Error: {}", printable(&format!("{e:?}")));
+            tell(&format!("Error: {}\n", printable(&format!("{e:?}"))));
             std::process::ExitCode::FAILURE
         }
         Ok(()) => std::process::ExitCode::SUCCESS,
     }
+}
+
+/// Whether the command asks its report if it should stop: Ctrl+C then does so, between two
+/// blocks of a scan. It ends the others at once.
+fn stops(c: &Command) -> bool {
+    use Command::*;
+    matches!(
+        c,
+        Scan(_) | ScanFrames(_) | Convert { .. } | Import(_) | Protect(_) | Verify(_) | Repair(_)
+            | Dev(DevCommand::Scan { .. } | DevCommand::V600 { .. } | DevCommand::Camera { .. })
+    )
 }
 
 /// Refuse a command whose `files` (what it reads, what it writes) are not
@@ -300,6 +313,9 @@ fn run() -> Result<()> {
     let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     // Everything the work reports is printed on stderr.
     let r = &plenka_roll::progress::Stderr;
+    if stops(&cli.command) {
+        interrupt::listen();
+    }
     // Timing statistics, when asked: PLENKA_PERF=1 for the usual folder.
     if let Some(dir) = std::env::var_os("PLENKA_PERF").filter(|v| !v.is_empty()) {
         let dir = if dir == "1" { plenka_roll::perf::default_dir()? } else { PathBuf::from(dir) };
@@ -402,7 +418,7 @@ fn run() -> Result<()> {
             scanning::frame_lines(&det, img.resolution as f64).iter().for_each(|l| println!("{l}"));
             if let Some(out) = annotate {
                 write_annotated(&img, &det, &out)?;
-                eprintln!("Annotated preview: {}", out.display());
+                tell(&format!("Annotated preview: {}\n", out.display()));
             }
             Ok(())
         }
@@ -489,6 +505,17 @@ mod tests {
         let ok = |a: &[&str]| super::Cli::try_parse_from(a).is_ok();
         assert!(!ok(&["plenka", "frames", "p.tiff", "--film", "color", "--annotate", "a.jpg"]));
         assert!(!ok(&["plenka", "dust", "a.tiff", "-o", "b.tiff", "--mask", "m.png"]));
+    }
+
+    #[test]
+    fn ctrl_c_asks_only_what_can_stop() {
+        let stops = |a: &[&str]| super::stops(&super::Cli::try_parse_from(a).unwrap().command);
+        for a in [&["plenka", "scan", "-o", "a.tiff"][..], &["plenka", "scan-frames", "-o", "r/", "--film", "bw"], &["plenka", "convert", "a.tiff"], &["plenka", "dev", "v600"], &["plenka", "dev", "camera"]] {
+            assert!(stops(a), "{a:?}");
+        }
+        for a in [&["plenka", "list"][..], &["plenka", "info"], &["plenka", "dust", "a.tiff", "-o", "b.tiff"], &["plenka", "dev", "probe"]] {
+            assert!(!stops(a), "{a:?}");
+        }
     }
 
     /// `-h`: the everyday options on a line each; `--help`: all of them.
