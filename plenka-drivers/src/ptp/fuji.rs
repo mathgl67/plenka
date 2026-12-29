@@ -82,6 +82,8 @@ pub struct Fuji<B: Bus> {
     before: Vec<(u16, Vec<u8>)>,
     /// The transaction that started the live view.
     live: Option<u32>,
+    /// It is to start again once the picture just taken is no longer there.
+    resume: bool,
     /// The picture of the live view waiting there is from before a change.
     stale: bool,
     magnified: u8,
@@ -110,7 +112,7 @@ impl<B: Bus> Fuji<B> {
             code => return Err(Error::Refused { what: "opening a session", code }),
         }
         ptp.transaction = ptp.transaction.max(1);
-        Ok(Fuji { ptp, info, before: Vec::new(), live: None, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
+        Ok(Fuji { ptp, info, before: Vec::new(), live: None, resume: false, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
     }
 
     /// One operation, again while the camera is busy, `limit` at most.
@@ -133,8 +135,19 @@ impl<B: Bus> Fuji<B> {
     }
 
     fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        /// Enough for what the live view does not stop.
+        const SHORT: Duration = Duration::from_millis(300);
         self.stale = true;
-        self.patiently(what, SET_VALUE, &[property.into()], Some(to), SOON).map(drop)
+        let live = self.live.is_some();
+        match self.patiently(what, SET_VALUE, &[property.into()], Some(to), if live { SHORT } else { SOON }) {
+            // Refused as long as the live view is on (its magnifier, the focus' mode).
+            Err(Error::Refused { code: BUSY, .. }) if live => {
+                self.live_view(false)?;
+                let written = self.patiently(what, SET_VALUE, &[property.into()], Some(to), SOON).map(drop);
+                written.and(self.live_view(true))
+            }
+            other => other.map(drop),
+        }
     }
 
     /// Write a setting, and keep what it was to put it back at the end.
@@ -157,6 +170,12 @@ impl<B: Bus> Fuji<B> {
     /// The settings obey the computer from now on: nothing else is accepted without it.
     fn priority(&mut self) -> Result<()> {
         self.change("giving its settings to the computer", PRIORITY, &[2, 0])
+    }
+
+    /// The focus from here: its magnifier and the lens' place need it.
+    fn by_hand(&mut self) -> Result<()> {
+        self.priority()?;
+        self.change("focusing by hand", FOCUS_MODE, &MANUAL)
     }
 
     fn description(&mut self, property: u16) -> Result<Choices> {
@@ -196,6 +215,7 @@ impl<B: Bus> Fuji<B> {
         if let Some(t) = self.travel {
             return Ok(t);
         }
+        self.by_hand()?;
         for _ in 0..100 {
             let c = self.description(FOCUS_PLACE)?;
             if let [near, far, ..] = c.all[..] {
@@ -221,20 +241,24 @@ impl<B: Bus> Fuji<B> {
         const HALF: u16 = 0x0200;
         const LET_GO: u16 = 0x0004;
         const RELEASE: u16 = 0x0304;
+        /// [`FOCUSED`]: at work, in focus, focused by hand.
+        const BUSY_WITH_IT: u16 = 1;
+        const WELL: [u16; 2] = [2, 4];
         let held = self.held()?;
         let micros = Reader(&self.value(property(Dial::Shutter))?).u32()?;
+        // Refused without it, by hand too.
         self.act(WHAT, HALF)?;
         let mut waited = Duration::ZERO;
         let focused = loop {
             match Reader(&self.value(FOCUSED)?).u16()? {
-                1 if waited < SOON => {
+                BUSY_WITH_IT if waited < SOON => {
                     self.ptp.bus.sleep(PAUSE);
                     waited += PAUSE;
                 }
                 v => break v,
             }
         };
-        if focused != 2 {
+        if !WELL.contains(&focused) {
             self.act(WHAT, LET_GO)?;
             return Err(Error::Refused { what: WHAT, code: 0xA002 });
         }
@@ -303,9 +327,11 @@ impl<B: Bus> Tethered for Fuji<B> {
             all.push(Setting { name: "mode", value });
         }
         for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
-            if has(self, property(dial)) {
-                let now = self.values(dial)?.0.now;
-                all.push(Setting { name, value: if now == 0 { "automatic".into() } else { dial.told(now) } });
+            // Not all are in its list, though it has them.
+            match self.values(dial) {
+                Ok((c, _)) => all.push(Setting { name, value: if c.now == 0 { "automatic".into() } else { dial.told(c.now) } }),
+                Err(Error::Refused { .. }) => {}
+                Err(e) => return Err(e),
             }
         }
         if has(self, FOCUS_MODE) {
@@ -342,7 +368,7 @@ impl<B: Bus> Tethered for Fuji<B> {
         const WHAT: &str = "giving its settings to the computer";
         self.priority()?;
         self.change(WHAT, EXPOSURE_MODE, &MANUAL)?;
-        self.change(WHAT, FOCUS_MODE, &MANUAL)?;
+        self.by_hand()?;
         // An automatic ISO would undo the exposure.
         let iso = self.values(Dial::Iso)?.0;
         if iso.now == 0
@@ -377,8 +403,11 @@ impl<B: Bus> Tethered for Fuji<B> {
 
     fn live_view(&mut self, on: bool) -> Result<()> {
         const WHAT: &str = "live view";
+        self.resume = false;
         match (on, self.live) {
             (true, None) => {
+                // Refused once it is on.
+                self.by_hand()?;
                 // The number of the last try, not of the first.
                 let mut waited = Duration::ZERO;
                 loop {
@@ -410,6 +439,12 @@ impl<B: Bus> Tethered for Fuji<B> {
 
     fn seen(&mut self) -> Result<Option<View>> {
         const WHAT: &str = "live view";
+        if self.resume {
+            if !self.ours.is_empty() {
+                return Ok(None);
+            }
+            self.live_view(true)?;
+        }
         if self.live.is_none() {
             return Err(Error::Refused { what: WHAT, code: 0xA00B });
         }
@@ -440,6 +475,7 @@ impl<B: Bus> Tethered for Fuji<B> {
     fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
         let level = wide.map_or(1, |w| (2..=3u8).min_by_key(|&l| WIDTHS[usize::from(l) - 1].abs_diff(w)).unwrap());
         if level != self.magnified {
+            self.by_hand()?;
             self.write("magnifying the live view", MAGNIFIER, &[level, 0])?;
             self.magnified = level;
         }
@@ -465,10 +501,17 @@ impl<B: Bus> Tethered for Fuji<B> {
 
     fn shoot(&mut self) -> Result<()> {
         self.to_memory()?;
-        let live = self.live.is_some();
+        // Taken as it was focused, whatever the camera's switch says.
+        self.by_hand()?;
+        let live = self.live.is_some() || self.resume;
         self.live_view(false)?;
         let released = self.release();
-        released.and(self.live_view(live))
+        if released.is_err() {
+            return released.and(self.live_view(live));
+        }
+        // Refused while the picture is in its memory: `seen` starts it again.
+        self.resume = live;
+        Ok(())
     }
 
     fn arrived(&mut self) -> Result<Vec<u32>> {
@@ -511,7 +554,7 @@ impl<B: Bus> Tethered for Fuji<B> {
 }
 
 /// How much of the picture's width the live view shows, by its magnifier.
-const WIDTHS: [u32; 3] = [WHOLE.0, 2500, 1040];
+const WIDTHS: [u32; 3] = [WHOLE.0, 2496, 1024];
 
 impl<B: Bus> Drop for Fuji<B> {
     fn drop(&mut self) {
@@ -590,13 +633,16 @@ mod tests {
         assert_eq!(c.arrived().unwrap(), [1]);
         c.take_control().unwrap();
         c.shoot().unwrap();
-        assert!(c.ptp.bus.live, "shown again");
+        assert_eq!((c.seen().unwrap(), c.ptp.bus.live), (None, false), "its picture is still there");
         c.ptp.bus.press();
         assert_eq!(c.arrived().unwrap(), [2, 3]);
         assert!(c.arrived().unwrap().is_empty());
         assert_eq!(c.fetch(2).unwrap().data.len(), RAF);
         assert_eq!([c.saved(1).unwrap(), c.saved(2).unwrap(), c.saved(3).unwrap(), c.saved(LIVE).unwrap()], [false, true, false, false]);
-        assert_eq!(c.ptp.bus.pictures.keys().copied().collect::<Vec<_>>(), [1, 3]);
+        c.ptp.bus.pictures.retain(|&n, _| n != 3);
+        assert!(c.seen().unwrap().is_some(), "shown again");
+        c.ptp.bus.press();
+        assert_eq!(c.ptp.bus.pictures.keys().copied().collect::<Vec<_>>(), [1, 4]);
         // Its priority is refused with pictures left: told, and the session ended all the same.
         assert!(matches!(c.close(), Err(Error::Refused { code: BUSY, .. })));
         assert!(!c.ptp.bus.session);

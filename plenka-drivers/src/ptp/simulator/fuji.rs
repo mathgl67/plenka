@@ -20,6 +20,8 @@ pub struct FujiCamera {
     pub none: bool,
     /// Its focus fails.
     pub blurred: bool,
+    /// Half pressed.
+    half: bool,
     /// The kind of its store: 3 its memory, 4 a card.
     pub store: u16,
     /// What it gives for each picture.
@@ -63,6 +65,7 @@ impl Default for FujiCamera {
             live: false,
             none: false,
             blurred: false,
+            half: false,
             store: 3,
             file: vec![0x5A; RAF],
             pictures: BTreeMap::new(),
@@ -126,7 +129,7 @@ impl FujiCamera {
                 d.extend([0, 0]);
                 d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x100E, 0x101C]));
                 d.extend(codes(&[0x4002]));
-                d.extend(codes(&self.settings.keys().map(|&k| k as u16).collect::<Vec<_>>()));
+                d.extend(codes(&self.settings.keys().filter(|k| ![0x5007, 0x500D].contains(*k)).map(|&k| k as u16).collect::<Vec<_>>()));
                 d.extend([codes(&[]), codes(&[0x3801])].concat());
                 d.extend([text("FUJIFILM"), text("X-T3"), text("5.11"), text("1")].concat());
                 data = Some(d);
@@ -170,13 +173,21 @@ impl FujiCamera {
             0x100E if self.settings[&0xD207] != [2, 0] => BUSY,
             0x100E => {
                 assert!(!self.live, "released in the live view");
+                let by_hand = self.settings[&0x500A] == [1, 0];
                 match self.settings[&0xD208][..] {
-                    [0, 2] => drop(self.settings.insert(0xD209, vec![if self.blurred { 3 } else { 2 }, 0])),
-                    [4, 3] => self.press(),
-                    [4, 0] => {}
+                    [0, 2] => {
+                        self.half = !self.blurred;
+                        self.settings.insert(0xD209, vec![if self.blurred { 3 } else if by_hand { 4 } else { 2 }, 0]);
+                        OK
+                    }
+                    [4, 3] if std::mem::take(&mut self.half) => {
+                        self.press();
+                        OK
+                    }
+                    [4, 3] => 0x2002,
+                    [4, 0] => OK,
                     ref other => panic!("{other:x?}"),
                 }
-                OK
             }
             0x1014 => {
                 let now = self.settings[&first].clone();
@@ -205,7 +216,7 @@ impl FujiCamera {
                 (self.live, self.waiting) = (false, None);
                 OK
             }
-            0x101C if self.live => BUSY,
+            0x101C if self.live || self.settings[&0xD207] != [2, 0] => BUSY,
             0x101C => {
                 (self.live, self.started) = (true, id);
                 OK
@@ -228,6 +239,7 @@ impl FujiCamera {
             0xD207 if value == [1, 0] && !self.pictures.is_empty() => return BUSY,
             0xD207 => {}
             _ if !ours => return BUSY,
+            0x500A | 0xD01B if self.live => return BUSY,
             0xD171 | 0xD01B if !manual => return 0xA005,
             0x500D if self.settings[&0x500E] != [1, 0] => return 0xA005,
             _ => {}
