@@ -299,6 +299,8 @@ fn a_dial_chosen_and_another_roll_opened() {
     h.run_steps(3);
     wait(&mut h, "f/8", |a| a.scan.dial(plenka_drivers::ptp::Dial::Aperture) == Some(800));
     click(&mut h, "Take the picture");
+    // Taken, on its way to the roll or there: one not taken yet would be given up.
+    wait(&mut h, "the picture", |a| !a.scan.shooting());
     let other = d.join("other");
     std::fs::create_dir_all(&other).unwrap();
     let ctx = h.ctx.clone();

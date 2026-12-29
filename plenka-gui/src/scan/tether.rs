@@ -119,6 +119,12 @@ impl ScanScreen {
         self.camera.tether.as_ref()?.state.as_ref()?.dials.iter().find(|(d, _)| *d == dial).map(|(_, c)| c.now)
     }
 
+    /// Whether a picture asked of the camera has not come yet, for the tests.
+    #[cfg(test)]
+    pub fn shooting(&self) -> bool {
+        self.camera.tether.as_ref().is_some_and(|t| t.shooting)
+    }
+
     /// Release the camera driven.
     pub fn shoot(&mut self) {
         self.release(Do::Shoot);
