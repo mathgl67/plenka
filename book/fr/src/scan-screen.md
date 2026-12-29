@@ -131,6 +131,11 @@ placée se voit donc pendant que le film est encore là. plenka ne pilote pas l'
 son logiciel (celui du fabricant, ou `gphoto2`) enregistre les images dans un dossier, que
 plenka surveille.
 
+> [!NOTE]
+> Essayé avec des raws copiés dans le dossier, pas encore avec un appareil branché. Si vous
+> vous en servez avec le vôtre, [dites-nous](https://github.com/mathgl67/plenka/issues)
+> comment cela s'est passé, avec l'appareil et le logiciel.
+
 1. **Rouleau** : comme plus haut.
 2. **Film** : le film et son **format**, d'où la résolution est calculée.
 3. **Images** : le dossier où le logiciel de l'appareil enregistre, pas celui du rouleau.

@@ -119,6 +119,11 @@ you take it, inverted and shown on the sheet, so that a frame out of focus or ba
 is seen while the film is still there. plenka does not drive the camera: its program (the
 maker's, or `gphoto2`) saves the pictures in a folder, which plenka watches.
 
+> [!NOTE]
+> Tried with raw files copied into the folder, not with a camera connected yet. If you use it
+> with yours, [tell us](https://github.com/mathgl67/plenka/issues) how it went, with the
+> camera and the program.
+
 1. **Roll**: as above.
 2. **Film**: the film and its **format**, from which the resolution is worked out.
 3. **Pictures**: the folder the camera's program saves in, not the roll's own. The pictures
