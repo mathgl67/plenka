@@ -120,8 +120,8 @@ is seen while the film is still there. plenka does not drive the camera: its pro
 maker's, or `gphoto2`) saves the pictures in a folder, which plenka watches.
 
 > [!NOTE]
-> Tried with raw files copied into the folder, not with a camera connected yet. If you use it
-> with yours, [tell us](https://github.com/mathgl67/plenka/issues) how it went, with the
+> Tried with a Nikon D750 and `gphoto2`, without a film yet. If you use it with another
+> camera, [tell us](https://github.com/mathgl67/plenka/issues) how it went, with the
 > camera and the program.
 
 1. **Roll**: as above.
@@ -131,6 +131,15 @@ maker's, or `gphoto2`) saves the pictures in a folder, which plenka watches.
    **Keep them in the roll, as DNG** keeps the raw files beside the scans.
 4. **Watch the folder**. The sheet opens with the first picture. **Scan**, in the left
    column, shows how many came, and its panel has **Stop watching**.
+
+With `gphoto2`, in the folder watched:
+
+```sh
+gphoto2 --set-config recordingmedia=1 --capture-tethered --filename '%Y%m%d-%H%M%S-%f.%C'
+```
+
+`recordingmedia=1` is for a Nikon without a memory card, which otherwise does not release:
+the pictures go through its own memory. The names given keep each picture apart.
 
 A frame whose film saturates the camera is told at once: expose less and take it again.
 A JPEG saved beside a raw file is left out. Opening another roll ends the watching. How to

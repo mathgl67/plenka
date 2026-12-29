@@ -15,7 +15,8 @@
   X-Trans sensors are not read yet.
 - **Film photographed frame by frame**: the Scan screen takes a camera in the scanner's
   place, watching the folder its program saves in; each picture joins the roll as it comes
-  (`plenka import --watch`). Not tried with a camera connected yet: reports are welcome.
+  (`plenka import --watch`). Tried with a Nikon D750 and gphoto2: reports on
+  other cameras are welcome.
 - **The guide says which side of the film to scan**: the emulsion towards the
   sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the
