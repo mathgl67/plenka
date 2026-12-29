@@ -103,6 +103,7 @@ Dans un outil :
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | l'écran Numériser ; pressé à nouveau, l'aperçu du porte-film |
 | <kbd>Ctrl</kbd>+<kbd>Entrée</kbd> | sur cet écran : numériser les vues de l'aperçu ; le rouleau revient sur la planche avec la première |
+| <kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd> | sur cet écran : tourner l'aperçu à droite, à gauche, à l'écran seulement |
 | <kbd>Suppr</kbd>, flèches | retirer, déplacer la vue sélectionnée du porte-film (<kbd>Maj</kbd> : 1 mm) |
 
 ## La souris

@@ -102,6 +102,7 @@ In a tool:
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | the Scan screen; pressed again there, preview the holder |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | on that screen: scan the frames of the preview; the roll comes back on the sheet with the first one |
+| <kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd> | on that screen: turn the preview right, left, on the screen only |
 | <kbd>Delete</kbd>, arrows | remove, move the selected frame of the holder (<kbd>Shift</kbd>: 1 mm) |
 
 ## The mouse

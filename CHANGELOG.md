@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 (not released)
+
+- **Turn the preview** (R, Shift+R) on the Scan screen: the holder is seen turned by
+  quarters, on the screen only; the scans stay as they are.
+
 ## 0.5.0 (2026-12-28)
 
 ### Coming from 0.4.0

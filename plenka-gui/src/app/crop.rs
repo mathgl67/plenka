@@ -17,7 +17,7 @@ use super::App;
 use crate::i18n::{t, tr};
 use crate::icons::{self, Icon};
 use crate::keymap::{hint, keys_of, Act};
-use crate::rects::{canvas, corner_label, zoom_label, Editor, Placed};
+use crate::rects::{canvas, corner_label, shown_size, to_scan, to_shown, zoom_label, Editor, Placed};
 use crate::work::Orient;
 use eframe::egui;
 use plenka_filmscan::perspective::{lines_text, of_lines, parse_lines, Homography, Line, Warp, FOCAL, MAX_LINES, MAX_TILT, STRETCH};
@@ -193,34 +193,6 @@ impl Default for CropTool {
     fn default() -> CropTool {
         CropTool { editor: Editor::new(false, MIN_PICTURE_MM), editing: None, custom: None, focus_custom: false, on_screen: None, gesture: None, turning: None, line: None, level: false, lines: false, chosen: None, refused: None, overlay: Overlay::default(), spiral: 0 }
     }
-}
-
-/// The size of a scan of `scan` mm as shown turned by `o`.
-pub(super) fn shown_size(o: Orient, (w, h): (f64, f64)) -> (f64, f64) {
-    if o.quarters % 2 == 1 { (h, w) } else { (w, h) }
-}
-
-/// `m` applied to `r` (mm, in an image of `from` mm), into an image of
-/// `to` mm: about the images' centers.
-fn mapped(r: AreaMm, m: [[i32; 2]; 2], from: (f64, f64), to: (f64, f64)) -> AreaMm {
-    let at = |x: f64, y: f64| {
-        let (u, v) = (x - from.0 / 2.0, y - from.1 / 2.0);
-        (m[0][0] as f64 * u + m[0][1] as f64 * v + to.0 / 2.0, m[1][0] as f64 * u + m[1][1] as f64 * v + to.1 / 2.0)
-    };
-    let (a, b) = (at(r.0, r.1), at(r.0 + r.2, r.1 + r.3));
-    (a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs())
-}
-
-/// `r`, in mm of the straightened scan (`scan` mm), as shown turned by `o`.
-pub(super) fn to_shown(r: AreaMm, o: Orient, scan: (f64, f64)) -> AreaMm {
-    mapped(r, o.matrix(), scan, shown_size(o, scan))
-}
-
-/// `r`, as shown turned by `o`, in mm of the straightened scan.
-pub(super) fn to_scan(r: AreaMm, o: Orient, scan: (f64, f64)) -> AreaMm {
-    let m = o.matrix();
-    // Orthogonal: the inverse is the transpose.
-    mapped(r, [[m[0][0], m[1][0]], [m[0][1], m[1][1]]], shown_size(o, scan), scan)
 }
 
 /// `r` turned the other way (portrait for landscape), its proportions
