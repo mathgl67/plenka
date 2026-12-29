@@ -30,14 +30,11 @@ pub struct FujiCamera {
     /// Turns the lens' place into the JPEG of its live view; else that place, after a JPEG's
     /// first bytes.
     pub view: Option<fn(i16) -> Vec<u8>>,
-    /// The answer whose end is lost, counted down.
-    pub cut: Option<usize>,
+    pub wire: Wire,
     /// The live view's picture waiting to be deleted.
     waiting: Option<Vec<u8>>,
     /// The transaction that started it.
     started: u32,
-    out: VecDeque<Vec<u8>>,
-    awaiting: Option<(u32, u32)>,
     taken: u32,
 }
 
@@ -70,11 +67,9 @@ impl Default for FujiCamera {
             file: vec![0x5A; RAF],
             pictures: BTreeMap::new(),
             view: None,
-            cut: None,
+            wire: Wire::default(),
             waiting: None,
             started: 0,
-            out: VecDeque::new(),
-            awaiting: None,
             taken: 0,
         }
     }
@@ -97,23 +92,6 @@ impl FujiCamera {
         if self.live && !self.none && self.waiting.is_none() {
             let place = i16::from_le_bytes(self.settings[&0xD171][..].try_into().unwrap());
             self.waiting = Some(self.view.map_or_else(|| [&[0xFF, 0xD8, 0xFF, 0xDB][..], &place.to_le_bytes()].concat(), |v| v(place)));
-        }
-    }
-
-    fn put(&mut self, kind: u16, code: u16, id: u32, body: &[u8]) {
-        let mut whole = container(kind, code, id, body);
-        if let Some(n) = &mut self.cut {
-            if *n < whole.len() {
-                whole.truncate(*n);
-                self.cut = None;
-            } else {
-                *n -= whole.len();
-            }
-        }
-        let full = whole.len().is_multiple_of(self.packet());
-        self.out.push_back(whole);
-        if full {
-            self.out.push_back(Vec::new());
         }
     }
 
@@ -224,9 +202,9 @@ impl FujiCamera {
             _ => 0x2005,
         };
         if let Some(d) = data {
-            self.put(DATA, code, id, &d);
+            self.wire.put(DATA, code, id, &d);
         }
-        self.put(RESPONSE, reply, id, &[]);
+        self.wire.put(RESPONSE, reply, id, &[]);
     }
 
     fn write(&mut self, property: u32, value: &[u8]) -> u16 {
@@ -252,36 +230,23 @@ impl FujiCamera {
 
 impl Bus for FujiCamera {
     fn send(&mut self, c: &[u8]) -> Result<()> {
-        let long = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
-        let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
-        assert_eq!(long(0) as usize, c.len());
-        match (kind, self.awaiting.take()) {
-            (COMMAND, None) if code == 0x1016 => self.awaiting = Some((id, long(12))),
-            (COMMAND, None) => {
-                let p: Vec<u32> = (12..c.len()).step_by(4).map(long).collect();
-                self.answer(code, id, &p);
+        match self.wire.asked(c) {
+            None => {}
+            Some(Asked::Operation(code, id, p)) => self.answer(code, id, &p),
+            Some(Asked::Write(id, property, value)) => {
+                let reply = self.write(property, &value);
+                self.wire.put(RESPONSE, reply, id, &[]);
             }
-            (DATA, Some((of, property))) => {
-                assert_eq!(of, id);
-                let reply = self.write(property, &c[HEADER..]);
-                self.put(RESPONSE, reply, id, &[]);
-            }
-            other => panic!("{other:?}"),
         }
         Ok(())
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
-        assert!(max.is_multiple_of(self.packet()));
-        let mut t = self.out.pop_front().ok_or(Error::Timeout)?;
-        if t.len() > max {
-            self.out.push_front(t.split_off(max));
-        }
-        Ok(t)
+        self.wire.receive(max)
     }
 
     fn packet(&self) -> usize {
-        512
+        Wire::PACKET
     }
 
     fn sleep(&mut self, _: Duration) {}

@@ -12,24 +12,14 @@
 use super::data::Reader;
 use super::*;
 
-const OPEN_SESSION: u16 = 0x1002;
-const CLOSE_SESSION: u16 = 0x1003;
 const GET_STORE_INFO: u16 = 0x1005;
 const LIST_OBJECTS: u16 = 0x1007;
-const GET_OBJECT_INFO: u16 = 0x1008;
-const GET_OBJECT: u16 = 0x1009;
 const DELETE_OBJECT: u16 = 0x100B;
 const CAPTURE: u16 = 0x100E;
-const GET_DESCRIPTION: u16 = 0x1014;
-const GET_VALUE: u16 = 0x1015;
-const SET_VALUE: u16 = 0x1016;
 const END_LIVE_VIEW: u16 = 0x1018;
 const START_LIVE_VIEW: u16 = 0x101C;
 
-const EXPOSURE_MODE: u16 = 0x500E;
 const FOCUS_MODE: u16 = 0x500A;
-/// Of the exposure and of the focus.
-const MANUAL: [u8; 2] = [1, 0];
 const QUALITY: u16 = 0xD018;
 const MAGNIFIER: u16 = 0xD01B;
 const FOCUS_PLACE: u16 = 0xD171;
@@ -79,7 +69,7 @@ pub struct Fuji<B: Bus> {
     ptp: Ptp<B>,
     info: DeviceInfo,
     /// The settings changed and what they were, put back at the end.
-    before: Vec<(u16, Vec<u8>)>,
+    before: Before,
     /// The transaction that started the live view.
     live: Option<u32>,
     /// It is to start again once the picture just taken is no longer there.
@@ -105,14 +95,8 @@ impl<B: Bus> Fuji<B> {
 
     /// [`Fuji::open`], once the camera has said what it is.
     pub(super) fn start(mut ptp: Ptp<B>, info: DeviceInfo) -> Result<Fuji<B>> {
-        ptp.transaction = 0;
-        match ptp.run(OPEN_SESSION, &[1], None)?.0 {
-            // One left by a program stopped short.
-            OK | SESSION_OPEN => {}
-            code => return Err(Error::Refused { what: "opening a session", code }),
-        }
-        ptp.transaction = ptp.transaction.max(1);
-        Ok(Fuji { ptp, info, before: Vec::new(), live: None, resume: false, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
+        ptp.start()?;
+        Ok(Fuji { ptp, info, before: Before::default(), live: None, resume: false, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
     }
 
     /// One operation, again while the camera is busy, `limit` at most.
@@ -128,10 +112,6 @@ impl<B: Bus> Fuji<B> {
                 (code, _) => return Err(Error::Refused { what, code }),
             }
         }
-    }
-
-    fn value(&mut self, property: u16) -> Result<Vec<u8>> {
-        self.ptp.ask("reading a setting", GET_VALUE, &[property.into()], None)
     }
 
     fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
@@ -152,18 +132,9 @@ impl<B: Bus> Fuji<B> {
 
     /// Write a setting, and keep what it was to put it back at the end.
     fn change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
-        let was = self.value(property)?;
-        // It is written back at the end: never a damaged one.
-        if was.len() != to.len() {
-            return Err(Error::Protocol(format!("{what}: a value of {} bytes", was.len())));
-        }
-        if was == to {
-            return Ok(());
-        }
+        let Some(was) = self.ptp.other_than(what, property, to)? else { return Ok(()) };
         self.write(what, property, to)?;
-        if !self.before.iter().any(|(p, _)| *p == property) {
-            self.before.push((property, was));
-        }
+        self.before.keep(property, was);
         Ok(())
     }
 
@@ -178,13 +149,9 @@ impl<B: Bus> Fuji<B> {
         self.change("focusing by hand", FOCUS_MODE, &MANUAL)
     }
 
-    fn description(&mut self, property: u16) -> Result<Choices> {
-        Choices::parse(&self.ptp.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
-    }
-
     /// What it writes for `dial`, beside what it stands for.
     fn values(&mut self, dial: Dial) -> Result<(Choices, Vec<(u32, u32)>)> {
-        let c = self.description(property(dial))?;
+        let c = self.ptp.describe(property(dial))?;
         let known = |v: u32| match dial {
             Dial::Shutter => time(v),
             // Beyond: automatic, or the extended ones.
@@ -217,7 +184,7 @@ impl<B: Bus> Fuji<B> {
         }
         self.by_hand()?;
         for _ in 0..100 {
-            let c = self.description(FOCUS_PLACE)?;
+            let c = self.ptp.describe(FOCUS_PLACE)?;
             if let [near, far, ..] = c.all[..] {
                 let (from, to) = (near as i32, far as i32);
                 if from < to {
@@ -245,12 +212,12 @@ impl<B: Bus> Fuji<B> {
         const BUSY_WITH_IT: u16 = 1;
         const WELL: [u16; 2] = [2, 4];
         let held = self.held()?;
-        let micros = Reader(&self.value(property(Dial::Shutter))?).u32()?;
+        let micros = Reader(&self.ptp.value(property(Dial::Shutter))?).u32()?;
         // Refused without it, by hand too.
         self.act(WHAT, HALF)?;
         let mut waited = Duration::ZERO;
         let focused = loop {
-            match Reader(&self.value(FOCUSED)?).u16()? {
+            match Reader(&self.ptp.value(FOCUSED)?).u16()? {
                 BUSY_WITH_IT if waited < SOON => {
                     self.ptp.bus.sleep(PAUSE);
                     waited += PAUSE;
@@ -286,8 +253,7 @@ impl<B: Bus> Fuji<B> {
         if self.magnified != 1 {
             back = back.and(self.magnify(None));
         }
-        // The last changed first, the priority after all it allowed to set.
-        for (property, was) in std::mem::take(&mut self.before).into_iter().rev() {
+        for (property, was) in self.before.take() {
             back = back.and(self.write("putting its settings back", property, &was));
         }
         self.ptp.ask("ending the session", CLOSE_SESSION, &[], None)?;
@@ -316,15 +282,8 @@ impl<B: Bus> Tethered for Fuji<B> {
         let mut all = Vec::new();
         let has = |c: &Self, p: u16| c.info.properties.contains(&p);
         if has(self, EXPOSURE_MODE) {
-            let v = Reader(&self.value(EXPOSURE_MODE)?).u16()?;
-            let value = match v {
-                1 => "M".into(),
-                2 => "P".into(),
-                3 => "A".into(),
-                4 => "S".into(),
-                v => format!("{v:#06x}"),
-            };
-            all.push(Setting { name: "mode", value });
+            let v = Reader(&self.ptp.value(EXPOSURE_MODE)?).u16()?;
+            all.push(Setting { name: "mode", value: mode(v) });
         }
         for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
             // Not all are in its list, though it has them.
@@ -335,7 +294,7 @@ impl<B: Bus> Tethered for Fuji<B> {
             }
         }
         if has(self, FOCUS_MODE) {
-            let v = Reader(&self.value(FOCUS_MODE)?).u16()?;
+            let v = Reader(&self.ptp.value(FOCUS_MODE)?).u16()?;
             let value = match v {
                 1 => "manual".into(),
                 0x8001 => "AF-S".into(),
@@ -357,7 +316,7 @@ impl<B: Bus> Tethered for Fuji<B> {
 
     fn raw_only(&mut self) -> Result<()> {
         const RAW: u8 = 1;
-        if !self.info.properties.contains(&QUALITY) || !self.description(QUALITY)?.all.contains(&RAW.into()) {
+        if !self.info.properties.contains(&QUALITY) || !self.ptp.describe(QUALITY)?.all.contains(&RAW.into()) {
             return Ok(());
         }
         self.priority()?;
@@ -524,10 +483,7 @@ impl<B: Bus> Tethered for Fuji<B> {
     fn fetch(&mut self, number: u32) -> Result<Picture> {
         let info = ObjectInfo::parse(&self.patiently("describing the picture", GET_OBJECT_INFO, &[number], None, SOON)?)?;
         let data = self.patiently("sending the picture", GET_OBJECT, &[number], None, SOON)?;
-        if data.is_empty() || info.size as usize != data.len() {
-            return Err(Error::Protocol(format!("{} bytes of a picture of {}", data.len(), info.size)));
-        }
-        Ok(Picture { info, data })
+        Picture::whole(info, data)
     }
 
     fn saved(&mut self, number: u32) -> Result<bool> {
@@ -668,7 +624,7 @@ mod tests {
     #[test]
     fn damaged_answers_are_errors() {
         for cut in 0..600 {
-            let _ = Fuji::open(FujiCamera::with(|c| c.cut = Some(cut))).and_then(|mut c| {
+            let _ = Fuji::open(FujiCamera::with(|c| c.wire.cut = Some(cut))).and_then(|mut c| {
                 c.take_control()?;
                 c.shoot()?;
                 c.arrived()?.into_iter().try_for_each(|n| c.fetch(n).and_then(|_| c.saved(n)).map(drop))

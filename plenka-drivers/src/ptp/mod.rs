@@ -18,9 +18,9 @@ mod nikon;
 pub mod simulator;
 mod usb;
 
-pub use data::{Choices, DeviceInfo, ObjectInfo, View};
+pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
-pub use nikon::{Dial, Nikon, Picture, Setting};
+pub use nikon::Nikon;
 pub use usb::{Bus, UsbBus};
 
 /// The makers' USB vendor IDs.
@@ -142,10 +142,34 @@ pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
 
 /// What the camera on `bus` is, before any session.
 fn present<B: Bus>(bus: B) -> Result<(Ptp<B>, DeviceInfo)> {
-    const GET_DEVICE_INFO: u16 = 0x1001;
     let mut ptp = Ptp { bus, transaction: 0 };
     let info = DeviceInfo::parse(&ptp.ask("its description", GET_DEVICE_INFO, &[], None)?)?;
     Ok((ptp, info))
+}
+
+/// The standard's operations.
+const GET_DEVICE_INFO: u16 = 0x1001;
+const OPEN_SESSION: u16 = 0x1002;
+const CLOSE_SESSION: u16 = 0x1003;
+const GET_OBJECT_INFO: u16 = 0x1008;
+const GET_OBJECT: u16 = 0x1009;
+const GET_DESCRIPTION: u16 = 0x1014;
+const GET_VALUE: u16 = 0x1015;
+const SET_VALUE: u16 = 0x1016;
+
+const EXPOSURE_MODE: u16 = 0x500E;
+/// Of the exposure, and of a Fujifilm's focus.
+const MANUAL: [u8; 2] = [1, 0];
+
+/// The exposure mode `v` in words.
+fn mode(v: u16) -> String {
+    match v {
+        1 => "M".into(),
+        2 => "P".into(),
+        3 => "A".into(),
+        4 => "S".into(),
+        v => format!("{v:#06x}"),
+    }
 }
 
 const OK: u16 = 0x2001;
@@ -162,6 +186,24 @@ const HEADER: usize = 12;
 const CHUNK: usize = 1 << 20;
 /// More than any camera's file: a length beyond is not believed.
 const LARGEST: usize = 512 << 20;
+
+/// The settings changed and what they were, to put back at the end.
+#[derive(Default)]
+struct Before(Vec<(u16, Vec<u8>)>);
+
+impl Before {
+    /// `property` was `was` before its first change.
+    fn keep(&mut self, property: u16, was: Vec<u8>) {
+        if !self.0.iter().any(|(p, _)| *p == property) {
+            self.0.push((property, was));
+        }
+    }
+
+    /// The last changed first: a mode after what it allowed to set.
+    fn take(&mut self) -> impl Iterator<Item = (u16, Vec<u8>)> + use<> {
+        std::mem::take(&mut self.0).into_iter().rev()
+    }
+}
 
 /// A camera and its transactions, one at a time.
 struct Ptp<B: Bus> {
@@ -200,6 +242,36 @@ impl<B: Bus> Ptp<B> {
             (OK, data) => Ok(data),
             (code, _) => Err(Error::Refused { what, code }),
         }
+    }
+
+    /// Open a session, by the transaction 0.
+    fn start(&mut self) -> Result<()> {
+        self.transaction = 0;
+        match self.run(OPEN_SESSION, &[1], None)?.0 {
+            // One left by a program stopped short.
+            OK | SESSION_OPEN => {}
+            code => return Err(Error::Refused { what: "opening a session", code }),
+        }
+        self.transaction = self.transaction.max(1);
+        Ok(())
+    }
+
+    fn value(&mut self, property: u16) -> Result<Vec<u8>> {
+        self.ask("reading a setting", GET_VALUE, &[property.into()], None)
+    }
+
+    fn describe(&mut self, property: u16) -> Result<Choices> {
+        Choices::parse(&self.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
+    }
+
+    /// The value of `property`, if it is another than `to`, to be written there.
+    fn other_than(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<Option<Vec<u8>>> {
+        let was = self.value(property)?;
+        // It is written back at the end: never a damaged one.
+        if was.len() != to.len() {
+            return Err(Error::Protocol(format!("{what}: a value of {} bytes", was.len())));
+        }
+        Ok((was != to).then_some(was))
     }
 
     /// The next container: kind, code, transaction and what it holds.

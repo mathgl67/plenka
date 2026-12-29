@@ -370,13 +370,7 @@ fn convert_files_names_and_skips() {
     let err = run(&["a.tiff"], d.join("a.png")).unwrap_err().to_string();
     assert!(err.contains(".tiff, .jpg or .dng") && !d.join("a.png").exists(), "{err}");
     // Named otherwise; the former names told of.
-    #[derive(Default)]
-    struct Lines(std::sync::Mutex<Vec<String>>);
-    impl Report for Lines {
-        fn event(&self, e: Event<'_>) {
-            self.0.lock().unwrap().push(e.to_string());
-        }
-    }
+    use crate::testutil::Lines;
     let lines = Lines::default();
     convert_files(ConvertFiles { inputs: inputs.clone(), output: Some(out.clone()), no_ice: true, film: None }, &args(&["--name", "{scan}-positive"]), &Layer::default(), &Library::default(), &lines).unwrap();
     let older = |r: &Lines| r.0.lock().unwrap().iter().any(|l| l.contains("under their former names"));

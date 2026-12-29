@@ -76,14 +76,15 @@ repository's `CLAUDE.md`.
   speak it** (it NAKs FS X/FS Y).
 - **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750) and Fujifilm's (`docs/fuji.md`, an
   X-T3). `mod.rs`: `Tethered`, what a camera driven does, `open` the driver by the maker; `Ptp`,
-  the transactions (lengths checked); `usb.rs`: `Bus`,
+  the transactions (lengths checked) and what the standard has for both (a session, a setting read,
+  described, `Before` it was changed); `usb.rs`: `Bus`,
   `UsbBus` (never taken from another program; the read posted before the command, else an X-T3's
-  answers are lost); `data.rs`: the camera's answers read;
+  answers are lost); `data.rs`: the camera's answers read, `Dial`, `Picture`;
   `nikon.rs`: `Nikon` (`to_memory`, `shoot`, `arrived`, `fetch`; `take_control`, `choices`,
   `set`: the exposure; `live_view`, `magnify`, `seen` (`View`), `move_focus`, `autofocus`; `close` puts back what
   `change` changed). No operation that erases is written there, and none is to be.
   `fuji.rs`: `Fuji`: a live view's picture is deleted for the next one to come; `saved` deletes a
   picture there only if released from here (`ours`), safe on the computer, and in a store of fixed
   RAM: never anything else, never on a card (the user's rule, 2026-12-29). Never its autofocus.
-  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`. `plenka-roll`'s `camera.rs` writes the pictures to a
+  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, on the same `Wire`. `plenka-roll`'s `camera.rs` writes the pictures to a
   folder (`plenka dev camera`).

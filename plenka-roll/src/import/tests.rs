@@ -5,7 +5,7 @@ use super::color::Profile;
 use super::picture::{whole, Exif};
 use super::*;
 use crate::progress::Stderr;
-use crate::testutil::tmp_dir;
+use crate::testutil::{tmp_dir, Lines};
 
 /// Colors of every kind, smooth enough for a JPEG.
 fn picture(w: u32, h: u32) -> Image {
@@ -685,6 +685,26 @@ fn import_speed() {
     time("write the scan", &mut || crate::output::write_scan(&img, &ScanMeta::default(), Compression::Lossless, &d.join("x.tiff")).unwrap());
 }
 
+/// Times of a raw file's steps, on the files `PLENKA_RAWS` lists (`:` between them):
+/// `cargo test --release -p plenka-roll raw_speed -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn raw_speed() {
+    let files = std::env::var("PLENKA_RAWS").unwrap_or_default();
+    for f in files.split(':').filter(|f| !f.is_empty()) {
+        let d = std::fs::read(f).unwrap();
+        let head = Head::of(&d).unwrap();
+        let time = |name: &str, f: &mut dyn FnMut()| {
+            let best = (0..7).map(|_| { let t = std::time::Instant::now(); f(); t.elapsed().as_secs_f64() * 1000.0 }).fold(f64::MAX, f64::min);
+            println!("  {name:<10} {best:8.1} ms");
+        };
+        println!("{} x {}", head.size.0, head.size.1);
+        time("head", &mut || drop(Head::of(&d)));
+        time("levels", &mut || drop(raw::levels(&d)));
+        time("decode", &mut || drop(raw::decode(&d, &head, Some(raw::Negative { gain: 1.0, gray: false }))));
+    }
+}
+
 /// A camera's DNG of the mosaic `v` (RGGB, black 600, white 15520), a thumbnail first,
 /// as cameras write it.
 fn dng(w: u32, h: u32, v: &[u16], edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
@@ -897,6 +917,58 @@ fn damaged_raws_are_refused_not_believed() {
     }
 }
 
+/// The command: what cannot be read is told, and ends it as an error, the others imported.
+#[test]
+fn the_command_tells_what_it_did() {
+    let d = tmp_dir("import-command");
+    let from = d.join("card");
+    std::fs::create_dir(&from).unwrap();
+    a_raw(&from.join("1.NEF"), 0.4, (1, 2));
+    let r = Lines::default();
+    run(&raw_args(&from, &d.join("roll"), FilmArg::Color), &r).unwrap();
+    assert!(r.text().contains("1.NEF -> 01.tiff"), "{}", r.text());
+    std::fs::write(from.join("2.NEF"), "no picture").unwrap();
+    let r = Lines::default();
+    let a = ImportArgs { again: true, ..raw_args(&from, &d.join("roll"), FilmArg::Color) };
+    assert!(run(&a, &r).is_err() && r.text().contains("2.NEF"), "{}", r.text());
+    assert_eq!(roll_scans(&d.join("roll")).len(), 2);
+    // A folder that is not there to watch.
+    assert!(run(&ImportArgs { watch: true, ..raw_args(&d.join("none"), &d.join("roll"), FilmArg::Color) }, &r).is_err());
+}
+
+/// A scan that cannot be written leaves nothing beside it for the next one.
+#[test]
+#[cfg(unix)]
+fn a_raw_kept_goes_with_its_scan() {
+    let d = tmp_dir("import-kept");
+    let into = d.join("roll");
+    a_raw(&d.join("1.NEF"), 0.4, (1, 2));
+    let a = ImportArgs { keep_raw: true, no_crop: true, ..raw_args(&d.join("1.NEF"), &into, FilmArg::Color) };
+    import(&a, &Stderr).unwrap();
+    a_raw(&d.join("2.NEF"), 0.3, (1, 2));
+    // Its place is taken by a folder that a rename cannot replace.
+    std::fs::create_dir_all(into.join("02.tiff/x")).unwrap();
+    let done = import(&ImportArgs { inputs: vec![d.join("2.NEF")], ..a }, &Stderr);
+    let made: Vec<String> = std::fs::read_dir(&into).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with("-raw.dng")).collect();
+    let scans = done.map(|d| d.scans.len()).unwrap_or(0);
+    assert_eq!(made.len(), 1 + scans, "{made:?}");
+}
+
+/// The film a raw file seems to be: one hue, black and white; an orange base, a color negative.
+#[test]
+fn a_raw_is_seen_as_its_film() {
+    let d = tmp_dir("import-raw-film");
+    let film = |f: &dyn Fn(u32, u32) -> [f32; 3]| {
+        let path = d.join("a.dng");
+        std::fs::write(&path, dng(128, 96, &sensor(128, 96, f), |_| ())).unwrap();
+        Source::open(&path).unwrap().preview(64).unwrap().1
+    };
+    // Balanced by `dng`'s neutral: a half, 1, two thirds.
+    let light = |x: u32, y: u32| 0.1 + 0.6 * ((x / 16 + y / 16) % 4) as f32 / 4.0;
+    assert_eq!(film(&|x, y| [0.5, 1.0, 0.667].map(|c| c * light(x, y))), FilmArg::Bw);
+    assert_eq!(film(&|x, y| if x < 64 { [0.3 * light(x, y), 0.1, 0.2] } else { [0.05, 0.5 * light(x, y), 0.4] }), FilmArg::Slide);
+}
+
 /// Decoding the user's own raws, where they are.
 #[test]
 #[ignore = "needs captures/nef"]
@@ -993,17 +1065,6 @@ fn a_positive_says_nothing_of_the_camera_that_scanned() {
         assert!(has(&made[0], "Leica"), "{format}");
         // Nor its exposure.
         assert_eq!(tiff::read_meta(&made[0]).ok().and_then(|m| m.exposure), None, "{format}");
-    }
-}
-
-/// The lines told.
-#[derive(Default)]
-struct Lines(std::sync::Mutex<Vec<String>>);
-
-impl Report for Lines {
-    fn event(&self, _: Event) {}
-    fn line(&self, s: String) {
-        self.0.lock().unwrap().push(s);
     }
 }
 

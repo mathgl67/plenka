@@ -260,6 +260,67 @@ pub(super) fn film_camera(file: &Path) -> crate::work::Connect {
     std::sync::Arc::new(move || Ok(Box::new(Camera::with(|c| (c.view, c.files) = (view.clone(), vec![("TIF", file.clone())])))))
 }
 
+/// Wait for `text` to be on the screen.
+fn until(h: &mut Harness<'_, App>, text: &str) {
+    for _ in 0..400 {
+        if h.query_by_label_contains(text).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    panic!("no {text}");
+}
+
+/// The Scan screen of a new roll in `d`, driving [`film_camera`].
+fn driving(d: &Path) -> Harness<'static, App> {
+    write(&d.join("p.tif"), 1, false);
+    let mut h = harness(d.join("roll"), false);
+    h.state_mut().screen = Screen::Scan;
+    let scan = &mut h.state_mut().scan;
+    scan.camera.connect = film_camera(&d.join("p.tif"));
+    (scan.camera.chosen, scan.frame_size) = (true, "135".into());
+    h.run_steps(3);
+    click(&mut h, "Connect the camera");
+    until(&mut h, "Not measured yet");
+    h
+}
+
+/// A dial's value chosen in its list; the roll left meanwhile gets the picture under way, with
+/// the settings it needs.
+#[test]
+fn a_dial_chosen_and_another_roll_opened() {
+    let d = plenka_roll::testutil::tmp_dir("gui-dials");
+    let mut h = driving(&d);
+    let first = h.state().dir.clone().unwrap();
+    h.get_by_label("Aperture").click();
+    h.run_steps(3);
+    h.get_by_label("f/8").click();
+    h.run_steps(3);
+    wait(&mut h, "f/8", |a| a.scan.dial(plenka_drivers::ptp::Dial::Aperture) == Some(800));
+    click(&mut h, "Take the picture");
+    let other = d.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().open_folder(&ctx, &other);
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    assert_eq!(plenka_roll::files::roll_scans(&first).len(), 1);
+    assert!(h.state().frames.is_empty() && h.state().errors.is_empty());
+    let text = std::fs::read_to_string(first.join("plenka.toml")).unwrap();
+    assert!(text.contains("frame-size"), "{text}");
+}
+
+/// The window closed while a camera is driven: it gets its settings back, nothing asked.
+#[test]
+fn closed_the_camera_is_let_go() {
+    let d = plenka_roll::testutil::tmp_dir("gui-close");
+    let mut h = driving(&d);
+    h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
+    h.step();
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    assert!(h.query_by_label_contains("Quit during").is_none());
+}
+
 /// A camera driven: connected, seen, set, released; its picture joins the roll while the
 /// live view stays in front, then it is let go.
 #[test]
@@ -278,17 +339,6 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
     h.run_steps(3);
     click(&mut h, "Connect the camera");
     assert!(h.state().scan.driving() && h.state().files_busy());
-    let shown = |h: &Harness<'_, App>, text: &str| h.query_by_label_contains(text).is_some();
-    let until = |h: &mut Harness<'_, App>, text: &str| {
-        for _ in 0..400 {
-            if shown(h, text) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            h.step();
-        }
-        panic!("no {text}");
-    };
     until(&mut h, "D750, battery 80%");
     until(&mut h, "sharpness");
     click(&mut h, ">>>");
@@ -301,7 +351,7 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
     assert!(a.screen == Screen::Scan && a.errors.is_empty() && a.scan.driving());
     assert!(a.resolved.as_ref().unwrap().roll.film == RollFilm::Slide);
     // The camera's file is a scan now.
-    wait(&mut h, "its file gone", |a| plenka_roll::camera::left_there(a.dir.as_ref().unwrap()).is_empty());
+    wait(&mut h, "its file gone", |a| plenka_roll::camera::left_there(&plenka_roll::camera::waiting_room(a.dir.as_ref().unwrap()).unwrap()).is_empty());
     click(&mut h, "1:1");
     until(&mut h, "sharpness");
     click(&mut h, "Disconnect");
@@ -322,25 +372,7 @@ pub(super) fn levels(clear: f32, burnt: bool) -> plenka_roll::camera::Levels {
 fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
     use plenka_roll::camera::{Found, Told};
     let d = plenka_roll::testutil::tmp_dir("gui-verdicts");
-    write(&d.join("p.tif"), 1, false);
-    let mut h = harness(d.join("roll"), false);
-    h.state_mut().screen = Screen::Scan;
-    let scan = &mut h.state_mut().scan;
-    scan.camera.connect = film_camera(&d.join("p.tif"));
-    (scan.camera.chosen, scan.frame_size) = (true, "135".into());
-    h.run_steps(3);
-    click(&mut h, "Connect the camera");
-    let until = |h: &mut Harness<'_, App>, text: &str| {
-        for _ in 0..400 {
-            if h.query_by_label_contains(text).is_some() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            h.step();
-        }
-        panic!("no {text}");
-    };
-    until(&mut h, "Not measured yet");
+    let mut h = driving(&d);
     until(&mut h, "Not checked");
     // What it says, for each of what the camera tells.
     for (told, says) in [

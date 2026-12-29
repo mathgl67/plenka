@@ -227,31 +227,35 @@ fn scaled(r: &RawImage, (x, y, w, h): Part) -> Result<Vec<f32>> {
     let black = |i: usize, j: usize, c: usize| b.levels.get(((j % bh) * bw + i % bw) * b.cpp.max(1) + c.min(b.cpp.max(1) - 1)).or(b.levels.first()).map_or(0.0, |v| v.as_f32());
     let white = |c: usize| r.whitelevel.0.get(c).or(r.whitelevel.0.first()).map_or(65535.0, |&v| v as f32);
     ensure!((0..bh).all(|j| (0..bw).all(|i| (0..cpp).all(|c| white(c) - black(i, j, c) >= 1.0))), "damaged raw file: its white is under its black");
+    // The levels repeat along a row: as many as a vector takes, and more.
+    let period = bw * cpp;
+    let along: Vec<(Vec<f32>, Vec<f32>)> = (0..bh).map(|j| (0..period * 64usize.div_ceil(period)).map(|k| {
+        let (i, c) = (x + k / cpp, k % cpp);
+        (black(i, j, c), white(c) - black(i, j, c))
+    }).unzip()).collect();
     let mut v = vec![0f32; w * h * cpp];
     v.par_chunks_mut(w * cpp).enumerate().for_each(|(j, out)| {
         let j = j + y;
-        // The levels repeat along a row.
-        let levels: Vec<(f32, f32)> = (0..bw).flat_map(|i| (0..cpp).map(move |c| (i, c))).map(|(i, c)| (black(x + i, j, c), white(c) - black(x + i, j, c))).collect();
+        let (black, range) = &along[j % bh];
         let from = j * row + x * cpp..;
-        let fill = |out: &mut [f32], at: &dyn Fn(usize) -> f32| {
-            for (part, k) in out.chunks_mut(levels.len()).zip((0..).step_by(levels.len())) {
-                for (n, (o, &(black, range))) in part.iter_mut().zip(&levels).enumerate() {
-                    *o = (at(k + n) - black) / range;
-                }
-            }
-        };
         match &r.data {
-            RawImageData::Integer(v) => {
-                let v = &v[from];
-                fill(out, &|k| f32::from(v[k]));
-            }
-            RawImageData::Float(v) => {
-                let v = &v[from];
-                fill(out, &|k| if v[k].is_finite() { v[k] } else { 0.0 });
-            }
+            RawImageData::Integer(v) => fill(out, &v[from], black, range, f32::from),
+            RawImageData::Float(v) => fill(out, &v[from], black, range, |v| if v.is_finite() { v } else { 0.0 }),
         }
     });
     Ok(v)
+}
+
+/// A row of `scaled`, its levels repeating.
+#[inline(always)]
+fn fill<T: Copy>(out: &mut [f32], v: &[T], black: &[f32], range: &[f32], value: impl Fn(T) -> f32) {
+    for (out, v) in out.chunks_mut(black.len()).zip(v.chunks(black.len())) {
+        let n = out.len();
+        let (v, black, range) = (&v[..n], &black[..n], &range[..n]);
+        for k in 0..n {
+            out[k] = (value(v[k]) - black[k]) / range[k];
+        }
+    }
 }
 
 /// Pixels between the points of the sensor [`window`] looks at.
@@ -299,6 +303,11 @@ fn window(r: &RawImage, whole: Part) -> Result<Part> {
 
 /// What the raw file `d` says.
 pub fn head(d: &[u8]) -> Result<Head> {
+    Ok(looked_at(d)?.0)
+}
+
+/// [`head`], and the sensor's values.
+fn looked_at(d: &[u8]) -> Result<(Head, RawImage)> {
     let dng = is_dng(d);
     opened(d, |source, decoder| {
         let params = RawDecodeParams::default();
@@ -326,7 +335,7 @@ pub fn head(d: &[u8]) -> Result<Head> {
         let g = r.wb_coeffs[1];
         let balance = [r.wb_coeffs[0] / g, 1.0, r.wb_coeffs[2] / g].map(|v| if v.is_finite() && (0.05..20.0).contains(&v) { v } else { 1.0 });
         let raw = Raw { camera, date, balance, matrix: matrix(&r), exposure, part };
-        Ok(Head { size: (u32::try_from(w)?, u32::try_from(h)?), gray, jpeg: false, bits: 16, dpi: 0, orientation: 1, profile: None, fourth: None, raw: Some(Arc::new(raw)) })
+        Ok((Head { size: (u32::try_from(w)?, u32::try_from(h)?), gray, jpeg: false, bits: 16, dpi: 0, orientation: 1, profile: None, fourth: None, raw: Some(Arc::new(raw)) }, r))
     })
 }
 
@@ -439,8 +448,8 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     const BINS: usize = STOPS * PARTS;
     /// The share of the film over its clearest level: dust, hot pixels, the edges of the bare light.
     const OVER: f64 = 0.005;
-    let raw = head(d)?.raw.context("not a raw file")?;
-    let r = opened(d, |source, decoder| sensor(source, decoder, is_dng(d)))?;
+    let (head, r) = looked_at(d)?;
+    let raw = head.raw.context("not a raw file")?;
     let Kind::Mosaic(p) = kind(&r, raw.part.0, raw.part.1)? else { bail!("not a sensor's values") };
     let v = scaled(&r, raw.part)?;
     drop(r);

@@ -113,6 +113,12 @@ impl ScanScreen {
         self.camera.tether.is_some()
     }
 
+    /// What the camera driven has `dial` on, for the tests.
+    #[cfg(test)]
+    pub fn dial(&self, dial: Dial) -> Option<u32> {
+        self.camera.tether.as_ref()?.state.as_ref()?.dials.iter().find(|(d, _)| *d == dial).map(|(_, c)| c.now)
+    }
+
     /// Release the camera driven.
     pub fn shoot(&mut self) {
         self.release(Do::Shoot);

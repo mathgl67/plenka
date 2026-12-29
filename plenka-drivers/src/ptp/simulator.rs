@@ -12,6 +12,73 @@ use std::collections::{BTreeMap, VecDeque};
 /// The size of its raw files, unless told otherwise: with their header, whole packets.
 pub const NEF: usize = 3 * CHUNK - HEADER;
 
+/// The camera's end of the cable.
+#[derive(Default)]
+pub struct Wire {
+    /// The answer whose end is lost, counted down.
+    pub cut: Option<usize>,
+    /// The transfers to come, and the command whose data are awaited.
+    out: VecDeque<Vec<u8>>,
+    awaiting: Option<(u32, u32)>,
+}
+
+/// What it is asked, the transaction second.
+enum Asked {
+    Operation(u16, u32, Vec<u32>),
+    /// A setting's value.
+    Write(u32, u32, Vec<u8>),
+}
+
+impl Wire {
+    const PACKET: usize = 512;
+
+    /// The transfer `c`; none: its data are to come.
+    fn asked(&mut self, c: &[u8]) -> Option<Asked> {
+        let long = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
+        let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
+        assert_eq!(long(0) as usize, c.len());
+        match (kind, self.awaiting.take()) {
+            (COMMAND, None) if code == SET_VALUE => {
+                self.awaiting = Some((id, long(12)));
+                None
+            }
+            (COMMAND, None) => Some(Asked::Operation(code, id, (12..c.len()).step_by(4).map(long).collect())),
+            (DATA, Some((of, property))) => {
+                assert_eq!(of, id);
+                Some(Asked::Write(id, property, c[HEADER..].to_vec()))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn put(&mut self, kind: u16, code: u16, id: u32, body: &[u8]) {
+        let mut whole = container(kind, code, id, body);
+        if let Some(n) = &mut self.cut {
+            if *n < whole.len() {
+                whole.truncate(*n);
+                self.cut = None;
+            } else {
+                *n -= whole.len();
+            }
+        }
+        // Data that fill their last packet are ended by an empty one.
+        let full = whole.len().is_multiple_of(Wire::PACKET);
+        self.out.push_back(whole);
+        if full {
+            self.out.push_back(Vec::new());
+        }
+    }
+
+    fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
+        assert!(max.is_multiple_of(Wire::PACKET));
+        let mut t = self.out.pop_front().ok_or(Error::Timeout)?;
+        if t.len() > max {
+            self.out.push_front(t.split_off(max));
+        }
+        Ok(t)
+    }
+}
+
 #[derive(Default)]
 pub struct Camera {
     pub session: bool,
@@ -29,11 +96,7 @@ pub struct Camera {
     pub changed: bool,
     /// An operation refused, with which code.
     pub refuse: Option<(u16, u16)>,
-    /// The answer whose end is lost, counted down.
-    pub cut: Option<usize>,
-    /// The transfers to come, and the command whose data are awaited.
-    out: VecDeque<Vec<u8>>,
-    awaiting: Option<(u32, u32)>,
+    pub wire: Wire,
     pictures: BTreeMap<u32, (String, Vec<u8>)>,
     events: Vec<(u16, u32)>,
     busy: u32,
@@ -91,24 +154,6 @@ impl Camera {
             self.events.push((0xC101, n));
         }
         self.events.push((0xC102, 0));
-    }
-
-    fn put(&mut self, kind: u16, code: u16, id: u32, body: &[u8]) {
-        let mut whole = container(kind, code, id, body);
-        if let Some(n) = &mut self.cut {
-            if *n < whole.len() {
-                whole.truncate(*n);
-                self.cut = None;
-            } else {
-                *n -= whole.len();
-            }
-        }
-        // Data that fill their last packet are ended by an empty one.
-        let full = whole.len().is_multiple_of(self.packet());
-        self.out.push_back(whole);
-        if full {
-            self.out.push_back(Vec::new());
-        }
     }
 
     fn answer(&mut self, code: u16, id: u32, p: &[u32]) {
@@ -224,31 +269,24 @@ impl Camera {
             _ => 0x2005,
         };
         if let Some(d) = data {
-            self.put(DATA, code, id, &d);
+            self.wire.put(DATA, code, id, &d);
         }
-        self.put(RESPONSE, reply, id, &[]);
+        self.wire.put(RESPONSE, reply, id, &[]);
     }
 }
 
 impl Bus for Camera {
     fn send(&mut self, c: &[u8]) -> Result<()> {
-        let long = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
-        let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
-        assert_eq!(long(0) as usize, c.len());
-        match (kind, self.awaiting.take()) {
-            (COMMAND, None) if code == 0x1016 => self.awaiting = Some((id, long(12))),
-            (COMMAND, None) => {
-                let p: Vec<u32> = (12..c.len()).step_by(4).map(long).collect();
-                self.answer(code, id, &p);
-            }
-            (DATA, Some((of, property))) => {
-                assert_eq!(of, id);
-                assert_eq!(c.len() - HEADER, self.value(property).len());
+        match self.wire.asked(c) {
+            None => {}
+            Some(Asked::Operation(code, id, p)) => self.answer(code, id, &p),
+            Some(Asked::Write(id, property, value)) => {
+                assert_eq!(value.len(), self.value(property).len());
                 self.changed = true;
                 let m = self.value(0x500E) == [1, 0];
                 let allowed = match property {
                     0xD10B => {
-                        self.media = c[12];
+                        self.media = value[0];
                         true
                     }
                     0x500E => self.controlled,
@@ -256,26 +294,20 @@ impl Bus for Camera {
                     _ => true,
                 };
                 if allowed && property != 0xD10B {
-                    self.settings.insert(property, c[HEADER..].to_vec());
+                    self.settings.insert(property, value);
                 }
-                self.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);
+                self.wire.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);
             }
-            other => panic!("{other:?}"),
         }
         Ok(())
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
-        assert!(max.is_multiple_of(self.packet()));
-        let mut t = self.out.pop_front().ok_or(Error::Timeout)?;
-        if t.len() > max {
-            self.out.push_front(t.split_off(max));
-        }
-        Ok(t)
+        self.wire.receive(max)
     }
 
     fn packet(&self) -> usize {
-        512
+        Wire::PACKET
     }
 
     // Hardly any time: its answers do not depend on it.

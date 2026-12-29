@@ -1152,9 +1152,10 @@ pub fn tether(args: ImportArgs, connect: Connect, asked: std::sync::mpsc::Receiv
                 sender.send(Msg::Watched { path, result: result.map(Box::new).map_err(told) });
             }
         });
-        camera::left_there(&roll).into_iter().for_each(|p| drop(taken.send(p)));
         let result = guarded(|| {
-            camera::drive(connect()?, &camera::waiting_room(&roll), &asked, positive, &to, &mut |t| match t {
+            let room = camera::waiting_room(&roll)?;
+            camera::left_there(&room).into_iter().for_each(|p| drop(taken.send(p)));
+            camera::drive(connect()?, &room, &asked, positive, &to, &mut |t| match t {
                 Told::Taken(path) => drop(taken.send(path)),
                 Told::Seen(s) => {
                     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);

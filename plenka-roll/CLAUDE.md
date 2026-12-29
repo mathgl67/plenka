@@ -183,7 +183,7 @@ a library (the GUI is to use it too).
   (`tiff::Fourth`). `picture.rs`: the files (`Head`, `decode`) and their pixels;
   `color.rs`: `Reading`, `Profile`: its curves and matrix applied here (exact, the same
   bits everywhere), by `moxcms` only when it is a table. A negative is read by its
-  profile's curves alone, never through its colors. `import_speed` (ignored): the time
+  profile's curves alone, never through its colors. `import_speed` and `raw_speed` (ignored): the time
   of each step. `NEUTRAL`: the settings that show a positive as it is, the roll's when it
   begins, else the frame's own; one that changes the rendering by default goes
   there (`a_positive_comes_out_as_it_went_in`). The original's name and checksum
@@ -215,8 +215,10 @@ a library (the GUI is to use it too).
 - **`camera.rs`:** a camera connected by USB, its pictures written to a folder as they come,
   where `import --watch` takes them (`plenka dev camera`, on `plenka_drivers::ptp`). `drive`,
   the interface's session: `Do` asked, `Told` answered, a refusal never ending it; the
-  pictures go to `waiting_room` (`.plenka/camera`) until they are scans, those of a session
-  cut short being imported by the next (`left_there`). `Print`: the live view as a positive.
+  pictures go to `waiting_room` (`.plenka/camera`, refused when a link: they are removed once
+  imported) until they are scans, those of a session cut short being imported by the next
+  (`left_there`). `camera/view.rs`: `Print`, the live view as a positive. `camera/trial.rs`:
+  `plenka dev camera`.
   `camera/exposure.rs`: `Levels`, a picture's raw values (`raw::levels`, on a thread of its
   own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
   picture without keeping it. `camera/focus.rs`: `search`, the lens moved to both sides of the

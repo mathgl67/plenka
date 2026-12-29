@@ -14,6 +14,7 @@
 //! everywhere.
 
 use super::Filters;
+use crate::simd::{self, versions, Level};
 use rayon::prelude::*;
 
 /// Around the mosaic: its pixels 6 further, of the same colors.
@@ -27,10 +28,15 @@ const R: usize = 3;
 const BAND: usize = 64;
 const DIRECTIONS: usize = 4;
 
-/// The weights of the 7 x 7 pixels; the eighth column is 0.
-type Weights = [[f32; 8]; 7];
-/// By the place in the mosaic, `[y][x]`.
-type Table = Vec<[Weights; 6]>;
+/// The weights of the 7 x 7 pixels, `[y][x]`.
+type Weights = [[f32; 7]; 7];
+/// Pixels estimated together: with one's weights beside its neighbors', their sums go on in
+/// one vector, several times faster than one pixel after the other.
+const TOGETHER: usize = 8;
+/// The weights of that many pixels, `[column][row][pixel]`.
+type Side = [[[f32; TOGETHER]; 7]; 7];
+/// By the place in the mosaic of the first of them, `[y][x]`.
+type Table = Vec<[Side; 6]>;
 
 /// Whether `p` is an X-Trans' : 20 greens, 8 reds, 8 blues, each in any 3 x 3 pixels.
 pub fn is_xtrans(p: &Filters) -> bool {
@@ -91,7 +97,7 @@ fn weights(of: &[(f64, f64, u8)], noise: f64, sums: &[(u8, f64)], pair: impl Fn(
         }
     }
     sums.iter().enumerate().for_each(|(k, s)| b[n + k] = s.1);
-    let mut w = [[0.0; 8]; 7];
+    let mut w = [[0.0; 7]; 7];
     for (p, v) in of.iter().zip(solve(a, b)) {
         w[(p.1 + R as f64) as usize][(p.0 + R as f64) as usize] = v as f32;
     }
@@ -99,7 +105,10 @@ fn weights(of: &[(f64, f64, u8)], noise: f64, sums: &[(u8, f64)], pair: impl Fn(
 }
 
 fn table(make: impl Fn(usize, usize) -> Weights + Sync) -> Table {
-    (0..6).into_par_iter().map(|y| std::array::from_fn(|x| make(x, y))).collect()
+    (0..6).into_par_iter().map(|y| {
+        let of: [Weights; 6] = std::array::from_fn(|x| make(x, y));
+        std::array::from_fn(|x| std::array::from_fn(|i| std::array::from_fn(|j| std::array::from_fn(|k| of[(x + k) % 6][j][i]))))
+    }).collect()
 }
 
 /// The 7 x 7 pixels around one at `x`, `y` of the mosaic that `keep` takes.
@@ -127,7 +136,7 @@ fn estimate(p: &Filters, direction: usize, wanted: Option<u8>) -> Table {
 fn difference(p: &Filters, c: u8) -> Table {
     table(|x, y| {
         if p[y][x] == c {
-            let mut w = [[0.0; 8]; 7];
+            let mut w = [[0.0; 7]; 7];
             w[R][R] = 1.0;
             return w;
         }
@@ -161,20 +170,110 @@ impl Rows {
     }
 }
 
-/// The pixels around `x` by their weights.
+/// The pixels around `x` by their weights, and around those after it.
 #[inline(always)]
-fn sum(rows: &[&[f32]; 7], x: usize, w: &Weights) -> f32 {
-    let mut s = [0f32; 8];
-    for (row, w) in rows.iter().zip(w) {
-        let v: &[f32; 8] = row[x - R..][..8].try_into().unwrap();
-        (0..8).for_each(|k| s[k] += v[k] * w[k]);
+fn sums(rows: &[&[f32]; 7], x: usize, w: &Side) -> [f32; TOGETHER] {
+    let mut s = [[0f32; TOGETHER]; 7];
+    for j in 0..7 {
+        let row = &rows[j][x - R..][..6 + TOGETHER];
+        for i in 0..7 {
+            let v: &[f32; TOGETHER] = row[i..][..TOGETHER].try_into().unwrap();
+            for k in 0..TOGETHER {
+                s[i][k] += v[k] * w[i][j][k];
+            }
+        }
     }
-    ((s[0] + s[4]) + (s[1] + s[5])) + ((s[2] + s[6]) + (s[3] + s[7]))
+    let mut all = [0f32; TOGETHER];
+    for k in 0..TOGETHER {
+        all[k] = ((s[0][k] + s[4][k]) + (s[1][k] + s[5][k])) + ((s[2][k] + s[6][k]) + s[3][k]);
+    }
+    all
+}
+
+versions! {
+    /// How far the pixels known, `own`, are from what those around foretell, squared, from `from`
+    /// to `to` and up to [`TOGETHER`] - 1 further.
+    fn misses(out: &mut [f32], rows: &[&[f32]; 7], own: &[f32], table: &[Side; 6], from: usize, to: usize) {
+        for x in (from..to).step_by(TOGETHER) {
+            let made = sums(rows, x, &table[x % 6]);
+            let (out, own) = (&mut out[x..][..TOGETHER], &own[x..][..TOGETHER]);
+            for k in 0..TOGETHER {
+                let d = made[k] - own[k];
+                out[k] = d * d;
+            }
+        }
+    }
+}
+
+versions! {
+    /// How much a direction counts at each pixel, by its misses over the 5 x 5 around;
+    /// `near`, their sums by column.
+    fn trust(out: &mut [f32], near: &mut [f32], r: [&[f32]; 5]) {
+        let n = near.len();
+        let r = r.map(|r| &r[..n]);
+        for x in 0..n {
+            near[x] = r[0][x] + r[1][x] + r[2][x] + r[3][x] + r[4][x];
+        }
+        let n = n - 4;
+        let (a, b, c, d, e) = (&near[..n], &near[1..][..n], &near[2..][..n], &near[3..][..n], &near[4..][..n]);
+        let out = &mut out[2..][..n];
+        for x in 0..n {
+            let e = a[x] + b[x] + c[x] + d[x] + e[x] + 25e-9;
+            out[x] = 1.0 / (e * e);
+        }
+    }
+}
+
+versions! {
+    /// Add what a direction makes green, by its `trust`, to `all`, and that to `much`; as far
+    /// as [`misses`].
+    fn weigh(all: &mut [f32], much: &mut [f32], rows: &[&[f32]; 7], table: &[Side; 6], trust: &[f32], from: usize, to: usize) {
+        for x in (from..to).step_by(TOGETHER) {
+            let made = sums(rows, x, &table[x % 6]);
+            let (all, much, trust) = (&mut all[x..][..TOGETHER], &mut much[x..][..TOGETHER], &trust[x..][..TOGETHER]);
+            for k in 0..TOGETHER {
+                all[k] += trust[k] * made[k];
+                much[k] += trust[k];
+            }
+        }
+    }
+}
+
+versions! {
+    /// Green, `all` / `much` unless it is known (`mask`, all ones), and what the pixels known,
+    /// `own`, differ from it.
+    fn greens(green: &mut [f32], apart: &mut [f32], own: &[f32], mask: &[u32], all: &[f32], much: &[f32]) {
+        let n = green.len();
+        let (apart, own, mask, all, much) = (&mut apart[..n], &own[..n], &mask[..n], &all[..n], &much[..n]);
+        for x in 0..n {
+            let made = all[x] / much[x];
+            let g = f32::from_bits(own[x].to_bits() & mask[x] | made.to_bits() & !mask[x]);
+            green[x] = g;
+            apart[x] = own[x] - g;
+        }
+    }
+}
+
+versions! {
+    /// A color from the pixel `from` on: green and its difference, by those known around.
+    fn others(out: &mut [f32], rows: &[&[f32]; 7], green: &[f32], table: &[Side; 6], from: usize) {
+        for (i, out) in out.as_chunks_mut::<TOGETHER>().0.iter_mut().enumerate() {
+            let x = from + i * TOGETHER;
+            let (made, green) = (sums(rows, x, &table[x % 6]), &green[x..][..TOGETHER]);
+            for k in 0..TOGETHER {
+                out[k] = green[k] + made[k];
+            }
+        }
+    }
 }
 
 /// The picture of the mosaic `v`, `w` x `h`, each pixel's three values given to `make`.
 /// The channels are to be balanced, as for [`super::bayer`].
 pub fn xtrans<T: Copy + Default + Send>(v: &[f32], w: usize, h: usize, p: &Filters, make: impl Fn([f32; 3]) -> T + Sync) -> Vec<T> {
+    xtrans_at(simd::level(), v, w, h, p, make)
+}
+
+fn xtrans_at<T: Copy + Default + Send>(l: Level, v: &[f32], w: usize, h: usize, p: &Filters, make: impl Fn([f32; 3]) -> T + Sync) -> Vec<T> {
     assert!(w >= LEAST && h >= LEAST && v.len() == w * h && is_xtrans(p));
     // PAD is two periods: the colors are at the same places.
     let from = |i: usize, n: usize| match i {
@@ -182,15 +281,20 @@ pub fn xtrans<T: Copy + Default + Send>(v: &[f32], w: usize, h: usize, p: &Filte
         i if i < PAD + n => i - PAD,
         i => i - PAD - 2 * 6,
     };
-    let pw = w + 2 * PAD;
+    let wide = w + 2 * PAD;
+    // Those after the last, estimated with it: never looked at.
+    let pw = wide + TOGETHER;
     let mut m = Rows::new(pw, 0, h + 2 * PAD);
     m.v.par_chunks_mut(pw).enumerate().for_each(|(y, row)| {
         let of = &v[from(y, h) * w..][..w];
-        row.iter_mut().enumerate().for_each(|(x, o)| *o = of[from(x, w)]);
+        row[..wide].iter_mut().enumerate().for_each(|(x, o)| *o = of[from(x, w)]);
     });
-    let greens: Vec<Table> = (0..DIRECTIONS).map(|d| estimate(p, d, Some(1))).collect();
+    let greens_of: Vec<Table> = (0..DIRECTIONS).map(|d| estimate(p, d, Some(1))).collect();
     let selves: Vec<Table> = (0..DIRECTIONS).map(|d| estimate(p, d, None)).collect();
     let [reds, blues] = [0, 2].map(|c| difference(p, c));
+
+    // Where green is known, along the rows of the mosaic.
+    let known: [Vec<u32>; 6] = std::array::from_fn(|y| (0..wide).map(|x| if p[y][x % 6] == 1 { u32::MAX } else { 0 }).collect());
 
     let mut out = vec![T::default(); w * h];
     out.par_chunks_mut(w * BAND).enumerate().for_each(|(band, out)| {
@@ -199,45 +303,31 @@ pub fn xtrans<T: Copy + Default + Send>(v: &[f32], w: usize, h: usize, p: &Filte
         // How far each direction is from the pixels known, squared.
         let mut errors: [Rows; DIRECTIONS] = std::array::from_fn(|_| Rows::new(pw, top - R - 2, end + R + 2));
         for y in top - R - 2..end + R + 2 {
-            let (rows, own) = (m.seven(y), m.row(y));
             for (e, table) in errors.iter_mut().zip(&selves) {
-                let (e, table) = (e.row_mut(y), &table[y % 6]);
-                for x in PAD - R - 2..PAD + w + R + 2 {
-                    let d = sum(&rows, x, &table[x % 6]) - own[x];
-                    e[x] = d * d;
-                }
+                misses(l, e.row_mut(y), &m.seven(y), m.row(y), &table[y % 6], PAD - R - 2, PAD + w + R + 2);
             }
         }
         // Green, then what the pixels known differ from it.
         let (mut green, mut apart) = (Rows::new(pw, top - R, end + R), Rows::new(pw, top - R, end + R));
-        let mut near = vec![[0f32; DIRECTIONS]; pw];
+        let [mut near, mut trusts, mut all, mut much] = std::array::from_fn(|_| vec![0f32; pw]);
         for y in top - R..end + R {
-            for (d, e) in errors.iter().enumerate() {
-                let five: [&[f32]; 5] = std::array::from_fn(|k| e.row(y + k - 2));
-                near.iter_mut().enumerate().for_each(|(x, n)| n[d] = five.iter().map(|r| r[x]).sum());
+            all.fill(0.0);
+            much.fill(0.0);
+            for (e, table) in errors.iter().zip(&greens_of) {
+                trust(l, &mut trusts, &mut near, std::array::from_fn(|k| e.row(y + k - 2)));
+                weigh(l, &mut all, &mut much, &m.seven(y), &table[y % 6], &trusts, PAD - R, PAD + w + R);
             }
-            let (rows, own) = (m.seven(y), m.row(y));
-            for x in PAD - R..PAD + w + R {
-                let g = if p[y % 6][x % 6] == 1 {
-                    own[x]
-                } else {
-                    let (mut all, mut much) = (0.0, 0.0);
-                    for (d, table) in greens.iter().enumerate() {
-                        let e = near[x - 2..=x + 2].iter().map(|n| n[d]).sum::<f32>() + 25e-9;
-                        let much_of = 1.0 / (e * e);
-                        all += much_of * sum(&rows, x, &table[y % 6][x % 6]);
-                        much += much_of;
-                    }
-                    all / much
-                };
-                green.row_mut(y)[x] = g;
-                apart.row_mut(y)[x] = own[x] - g;
-            }
+            let to = PAD - R..PAD + w + R;
+            greens(l, &mut green.row_mut(y)[to.clone()], &mut apart.row_mut(y)[to.clone()], &m.row(y)[to.clone()], &known[y % 6][to.clone()], &all[to.clone()], &much[to]);
         }
+        let most = w.next_multiple_of(TOGETHER);
+        let (mut red, mut blue) = (vec![0f32; most], vec![0f32; most]);
         for (y, out) in (top..end).zip(out.chunks_mut(w)) {
             let (rows, g) = (apart.seven(y), green.row(y));
-            for (x, out) in (PAD..).zip(out) {
-                *out = make([g[x] + sum(&rows, x, &reds[y % 6][x % 6]), g[x], g[x] + sum(&rows, x, &blues[y % 6][x % 6])]);
+            others(l, &mut red, &rows, g, &reds[y % 6], PAD);
+            others(l, &mut blue, &rows, g, &blues[y % 6], PAD);
+            for (((out, r), g), b) in out.iter_mut().zip(&red).zip(&g[PAD..]).zip(&blue) {
+                *out = make([*r, *g, *b]);
             }
         }
     });
@@ -288,10 +378,13 @@ mod tests {
     }
 
     #[test]
-    fn it_does_not_depend_on_the_threads() {
+    fn it_does_not_depend_on_the_threads_nor_the_instructions() {
         let m: Vec<f32> = (0..97 * 161).map(|k| (k * 7919 % 1000) as f32 / 999.0).collect();
         let bits = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| xtrans(&m, 97, 161, &P, |v| v.map(f32::to_bits)));
         assert_eq!(bits(1), bits(5));
+        let at = |l: Level| xtrans_at(l, &m, 97, 161, &P, |v| v.map(f32::to_bits));
+        let plain = at(Level::SCALAR);
+        assert!(simd::available().into_iter().all(|l| at(l) == plain));
     }
 
     #[test]
