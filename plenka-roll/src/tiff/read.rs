@@ -236,13 +236,15 @@ struct Layout {
     tile: (u32, u32),
     /// How the picture is turned, as EXIF numbers it: 1, as it is.
     orientation: u32,
+    /// What a fourth channel is (ExtraSamples); 0, unsaid.
+    extra: u32,
 }
 
 impl Layout {
     /// From the tags of `d`; what [`parse`] does not read is refused.
     fn read(mut d: &[u8]) -> io::Result<Layout> {
         let s = &mut d;
-        let mut l = Layout { width: 0, height: 0, bits: vec![1], samples: 1, resolution: 0.0, unit: 2, compression: 1, predictor: 1, offsets: Vec::new(), counts: Vec::new(), rows: u32::MAX, tile: (0, 0), orientation: 1 };
+        let mut l = Layout { width: 0, height: 0, bits: vec![1], samples: 1, resolution: 0.0, unit: 2, compression: 1, predictor: 1, offsets: Vec::new(), counts: Vec::new(), rows: u32::MAX, tile: (0, 0), orientation: 1, extra: 0 };
         for e in entries(s)? {
             match e.tag {
                 256 => l.width = e.first(s)?,
@@ -261,6 +263,7 @@ impl Layout {
                 317 => l.predictor = e.first(s)?,
                 322 => l.tile.0 = e.first(s)?,
                 323 => l.tile.1 = e.first(s)?,
+                338 if e.count > 0 => l.extra = e.first(s)?,
                 339 if e.all(s)?.iter().any(|&f| f != 1) => return Err(bad("only unsigned integer samples are supported")),
                 _ => {}
             }
@@ -276,6 +279,19 @@ impl Layout {
 
     /// The format of its pixels, one that [`parse`] reads.
     fn color(&self) -> io::Result<ColorFormat> {
+        if !matches!(self.samples, 1 | 3) {
+            return Err(bad("unsupported sample format"));
+        }
+        Ok(match (self.samples, self.depth()?) {
+            (1, 8) => ColorFormat::Gray8,
+            (1, _) => ColorFormat::Gray16,
+            (_, 8) => ColorFormat::Rgb24,
+            _ => ColorFormat::Rgb48,
+        })
+    }
+
+    /// The bits of its samples, one or several a pixel, written in a way that is read.
+    fn depth(&self) -> io::Result<u64> {
         if !matches!(self.compression, 1 | 5 | 7 | 8 | 32946) {
             return Err(bad(&format!("compressed TIFF not supported (compression {}; only Deflate, LZW and lossless JPEG are)", self.compression)));
         }
@@ -286,20 +302,23 @@ impl Layout {
             return Err(bad("channels of different bit depths"));
         }
         let Some(&depth) = self.bits.first() else { return Err(bad("bad BitsPerSample tag")) };
-        let color = match (self.samples, depth) {
-            (1, 8) => ColorFormat::Gray8,
-            (1, 16) => ColorFormat::Gray16,
-            (3, 8) => ColorFormat::Rgb24,
-            (3, 16) => ColorFormat::Rgb48,
-            _ => return Err(bad("unsupported sample format")),
-        };
+        if !matches!((self.samples, depth), (1..=4, 8 | 16)) {
+            return Err(bad("unsupported sample format"));
+        }
         if self.bits.len() != 1 && self.bits.len() != self.samples as usize {
             return Err(bad("bad BitsPerSample tag"));
         }
         if self.offsets.len() != self.counts.len() || self.offsets.is_empty() {
             return Err(bad("bad strip tags"));
         }
-        Ok(color)
+        Ok(depth)
+    }
+
+    /// The fourth channel, when there is one: transparency where it is said to be
+    /// or in 8 bits, else infrared (VueScan's raw scans say nothing of it).
+    fn fourth(&self) -> Option<Fourth> {
+        let infrared = self.extra == 0 && self.bits.first() == Some(&16);
+        (self.samples == 4).then_some(if infrared { Fourth::Infrared } else { Fourth::Transparency })
     }
 
     /// Strip or tile `i` of `d`.
@@ -333,12 +352,33 @@ pub struct Picture {
     /// As EXIF numbers it, 1 to 8.
     pub orientation: u32,
     pub icc: Option<Vec<u8>>,
+    /// A color scan's infrared, in its fourth channel.
+    pub infrared: Option<Image>,
 }
 
-/// [`parse`] a picture that may be turned.
+/// What a fourth channel is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fourth {
+    Infrared,
+    Transparency,
+}
+
+/// [`parse`] a picture that may be turned, and have a fourth channel.
 pub fn parse_picture(d: &[u8]) -> io::Result<Picture> {
     let l = Layout::read(d)?;
-    Ok(Picture { image: pixels(d, &l, free)?, orientation: l.orientation, icc: icc(d)? })
+    let (mut image, mut infrared) = (None, None);
+    if let Some(fourth) = l.fourth() {
+        let bytes = l.depth()? as usize / 8;
+        let all = samples_of(d, &l, 4 * bytes, bytes, free)?;
+        let part = |color: ColorFormat, of: std::ops::Range<usize>| Image { width: l.width, height: l.height, color, resolution: l.dpi(), data: all.par_chunks_exact(4 * bytes).flat_map_iter(|p| p[of.clone()].iter().copied()).collect() };
+        image = Some(part(if bytes == 2 { ColorFormat::Rgb48 } else { ColorFormat::Rgb24 }, 0..3 * bytes));
+        infrared = (fourth == Fourth::Infrared).then(|| part(if bytes == 2 { ColorFormat::Gray16 } else { ColorFormat::Gray8 }, 3 * bytes..4 * bytes));
+    }
+    let image = match image {
+        Some(i) => i,
+        None => pixels(d, &l, free)?,
+    };
+    Ok(Picture { image, orientation: l.orientation, icc: icc(d)?, infrared })
 }
 
 /// What the tags say of a picture, its pixels left alone.
@@ -351,12 +391,13 @@ pub struct PictureHead {
     pub dpi: u32,
     pub orientation: u32,
     pub icc: Option<Vec<u8>>,
+    pub fourth: Option<Fourth>,
 }
 
 /// The [`PictureHead`] of the TIFF `d`.
 pub fn picture_head(d: &[u8]) -> io::Result<PictureHead> {
     let l = Layout::read(d)?;
-    Ok(PictureHead { width: l.width, height: l.height, samples: l.samples, bits: l.bits.first().map_or(1, |&b| b.min(64) as u32), dpi: l.dpi(), orientation: l.orientation, icc: icc(d)? })
+    Ok(PictureHead { width: l.width, height: l.height, samples: l.samples, bits: l.bits.first().map_or(1, |&b| b.min(64) as u32), dpi: l.dpi(), orientation: l.orientation, icc: icc(d)?, fourth: l.fourth() })
 }
 
 /// The color profile of the TIFF `d`.
@@ -379,6 +420,12 @@ fn free() -> usize {
 /// The pixels of `d`, as `l` says they are.
 fn pixels(d: &[u8], l: &Layout, room: impl FnOnce() -> usize) -> io::Result<Image> {
     let color = l.color()?;
+    let data = samples_of(d, l, color.bytes_per_pixel() as usize, color.bits_per_sample() as usize / 8, room)?;
+    Ok(Image { width: l.width, height: l.height, color, resolution: l.dpi(), data })
+}
+
+/// The samples of `d`, `bytes` each, `px` bytes a pixel.
+fn samples_of(d: &[u8], l: &Layout, px: usize, bytes: usize, room: impl FnOnce() -> usize) -> io::Result<Vec<u8>> {
     let (width, height) = (l.width, l.height);
     if width == 0 || height == 0 {
         return Err(bad("an image with no pixels"));
@@ -389,7 +436,7 @@ fn pixels(d: &[u8], l: &Layout, room: impl FnOnce() -> usize) -> io::Result<Imag
     }
     // Checked against the file before allocating: a corrupt header must
     // not ask for gigabytes.
-    let row = (width as usize).checked_mul(color.bytes_per_pixel() as usize).ok_or_else(too_large)?;
+    let row = (width as usize).checked_mul(px).ok_or_else(too_large)?;
     let plain = l.compression == 1 && l.tile == (0, 0);
     let limit = if plain { d.len() } else { d.len().saturating_mul(MOST_EXPANDED) };
     let expected = row.checked_mul(height as usize).filter(|&n| n <= limit).ok_or_else(too_large)?;
@@ -397,12 +444,11 @@ fn pixels(d: &[u8], l: &Layout, room: impl FnOnce() -> usize) -> io::Result<Imag
     if expected > room {
         return Err(bad(&format!("not enough memory for the image ({width} x {height} pixels)")));
     }
-    let data = if plain { joined(d, l, color, row, expected)? } else { decoded(d, l, color, row, expected, (limit, room - expected))? };
-    Ok(Image { width, height, color, resolution: l.dpi(), data })
+    if plain { joined(d, l, bytes, row, expected) } else { decoded(d, l, (px, bytes), row, expected, (limit, room - expected)) }
 }
 
 /// The pixels (`expected` bytes, `row` in a row) of uncompressed strips.
-fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize) -> io::Result<Vec<u8>> {
+fn joined(d: &[u8], l: &Layout, bytes: usize, row: usize, expected: usize) -> io::Result<Vec<u8>> {
     let mut data = Vec::with_capacity(expected);
     for i in 0..l.offsets.len() {
         // No more than the image: many strips may say the same bytes.
@@ -414,7 +460,7 @@ fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize)
     }
     data.truncate(expected);
     if l.predictor == 2 {
-        let (samples, bytes) = (l.samples as usize, color.bits_per_sample() as usize / 8);
+        let samples = l.samples as usize;
         data.par_chunks_mut(row.max(1)).for_each(|line| unpredict(line, samples, bytes));
     }
     Ok(data)
@@ -423,8 +469,8 @@ fn joined(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize)
 /// The pixels (`expected` bytes, `row` in a row) of compressed strips, or of
 /// tiles, bands of them in parallel. A tile is at most `limit` bytes, those
 /// read at once (one a thread) at most `room`.
-fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize, (limit, room): (usize, usize)) -> io::Result<Vec<u8>> {
-    let (w, h, px) = (l.width as usize, l.height as usize, color.bytes_per_pixel() as usize);
+fn decoded(d: &[u8], l: &Layout, (px, bytes): (usize, usize), row: usize, expected: usize, (limit, room): (usize, usize)) -> io::Result<Vec<u8>> {
+    let (w, h) = (l.width as usize, l.height as usize);
     let strips = l.tile == (0, 0);
     // Bands of rows: a strip each, or a row of tiles.
     let (cw, ch) = match l.tile {
@@ -440,7 +486,7 @@ fn decoded(d: &[u8], l: &Layout, color: ColorFormat, row: usize, expected: usize
     if h.div_ceil(ch) * across > l.offsets.len() {
         return Err(bad("truncated pixel data"));
     }
-    let (samples, bytes) = (l.samples as usize, color.bits_per_sample() as usize / 8);
+    let samples = l.samples as usize;
     // An error, where the allocation itself would end the program.
     Vec::<u8>::new().try_reserve_exact(expected).map_err(|_| bad("not enough memory for the image"))?;
     let mut data = vec![0; expected];

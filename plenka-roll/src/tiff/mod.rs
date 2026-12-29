@@ -15,7 +15,7 @@ mod write;
 
 pub use crate::settings::Compression;
 pub use dng::{write_dng, Dng, Preview};
-pub use read::{parse, parse_picture, picture_head, pixel_bytes, read, read_meta, read_place, samples, Picture, PictureHead};
+pub use read::{parse, parse_picture, picture_head, pixel_bytes, read, read_meta, read_place, samples, Fourth, Picture, PictureHead};
 pub use write::{write, write_scan, write_with_extras};
 pub(crate) use write::{tags_alone, Val};
 
@@ -72,4 +72,4 @@ pub fn exif_date(t: std::time::SystemTime) -> String {
 #[cfg(test)]
 mod dng_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

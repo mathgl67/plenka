@@ -518,3 +518,13 @@ fn exif_is_where_its_tag_says() {
     let time = find(&exif, 33434).3;
     assert_eq!(&blob[time..time + 8], [1, 0, 0, 0, 30, 0, 0, 0]);
 }
+
+/// A TIFF of four channels, as VueScan's raw scans; `extra`: what the fourth is
+/// said to be.
+pub(crate) fn four_channels(w: u32, h: u32, bits: u16, extra: Option<u16>, orientation: u16, data: &[u8]) -> Vec<u8> {
+    let mut tags = vec![(256, Val::Long(vec![w])), (257, Val::Long(vec![h])), (258, Val::Short(vec![bits; 4])), (259, Val::Short(vec![1])), (262, Val::Short(vec![2])), (274, Val::Short(vec![orientation])), (277, Val::Short(vec![4]))];
+    tags.extend(extra.map(|e| (338, Val::Short(vec![e]))));
+    let mut out = Vec::new();
+    write_ifd(&mut out, tags, &[data], false, Kind::Classic).unwrap();
+    out
+}
