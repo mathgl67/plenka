@@ -534,7 +534,7 @@ fn shots() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &image.data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
+        Ok(plenka_roll::scanning::Session { scanner: Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), model: None, id: "04b8:0151@1".into() })
     });
     // The window laid out for the new folder before the click.
     h.run_steps(2);
@@ -556,6 +556,20 @@ fn shots() {
     h.run_steps(2);
     shot(&mut h, "scan-stale");
     h.state_mut().scan.film = film;
+    // Two scanners of a model, then the one chosen switched off.
+    let id = |port: &str| format!("04b8:0151@{port}");
+    let two = ["1.4", "2"].map(|p| plenka_roll::device::Connected { id: id(p), name: "Perfection V850 Pro".into() });
+    let ctx = h.ctx.clone();
+    for (n, port, name) in [(2, "2", "scan-two-scanners"), (1, "2", "scan-scanner-gone")] {
+        let scan = &mut h.state_mut().scan;
+        scan.device = Some(id(port));
+        scan.receive(crate::work::Msg::Scanners(Ok(two[..n].to_vec())), &ctx).ok().unwrap();
+        h.run_steps(2);
+        shot(&mut h, name);
+    }
+    let scan = &mut h.state_mut().scan;
+    scan.device = None;
+    scan.receive(crate::work::Msg::Scanners(Ok(Vec::new())), &ctx).ok().unwrap();
     // The smallest window, then the first start.
     h.state_mut().screen = Screen::Roll;
     h.set_size(egui::vec2(960.0, 600.0));

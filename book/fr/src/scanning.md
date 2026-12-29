@@ -59,7 +59,7 @@ un préfixe continue avec lui.
 | `--dry-run` | | aperçu et détection seulement |
 | `--first N` | next | numéro de la première vue de ce lot |
 | `--convert` | | faire aussi les positifs, comme un seul rouleau avec les lots précédents |
-| `-d`, `--device VID:PID` | | quel scanner, quand plusieurs sont branchés |
+| `-d`, `--device VID:PID` | | quel scanner, quand plusieurs sont branchés : voir [Le scanner](other-commands.md#le-scanner) |
 
 Avec `--convert`, chaque option de [convert](converting.md#options) peut
 aussi être donnée.

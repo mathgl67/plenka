@@ -15,7 +15,8 @@ pub type AreaMm = (f64, f64, f64, f64);
 /// Which scanner, for the commands that talk to one.
 #[derive(clap::Args, Clone)]
 pub struct DeviceArgs {
-    /// Device to use, as VID:PID in hex (default: first known scanner)
+    /// Device to use, as VID:PID in hex, or VID:PID@PORT for one of two of
+    /// the same model, as `plenka list` shows them (default: first known scanner)
     #[arg(long, short)]
     pub device: Option<String>,
 }

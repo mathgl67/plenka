@@ -321,7 +321,9 @@ repository's `CLAUDE.md`.
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
-  `a_roll_scanned_from_the_interface`); areas edited by hand in mm
+  `a_roll_scanned_from_the_interface`); `scanner_row`: which scanner, shown when
+  there are several (`Lister`, none in the tests); the frames go to the preview's (`on`);
+  areas edited by hand in mm
   of the scanner's axes, on the preview turned (`turned`, in `Choices`, on the screen
   only: `rects::to_shown`, `to_scan`); `takes`: size
   and time in words, by `scanning::frame_makes` and `Paces` (in `Remembered`: what

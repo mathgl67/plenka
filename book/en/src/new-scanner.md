@@ -22,7 +22,7 @@ you spend an hour on it, ask:
 1. Find your scanner's USB identifier. It is two groups of four
    characters, the first being `04b8` for Epson:
    - with plenka: run `plenka list`, which prints for example
-     `04b8:013a  bus 3 addr 8  unknown (EPSON Scanner)`;
+     `04b8:013a@2  bus 3 addr 8  unknown (EPSON Scanner)`;
    - on Linux without plenka: `lsusb`, the line with "Seiko Epson";
    - on Windows without plenka: Device Manager, the scanner (under
      "Imaging devices"), Properties → Details → Hardware Ids:

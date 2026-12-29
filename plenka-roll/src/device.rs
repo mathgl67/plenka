@@ -34,39 +34,130 @@ pub fn scanner_lines() -> Result<Vec<String>> {
                 Some(m) => m.name.to_string(),
                 None => format!("unknown ({})", d.product_string().unwrap_or("?")),
             };
-            format!("{:04x}:{:04x}  bus {} addr {}  {name}{}", d.vendor_id(), d.product_id(), d.bus_id(), d.device_address(), driver_note(d))
+            format!("{}  bus {} addr {}  {name}{}", id(s), d.bus_id(), d.device_address(), driver_note(d))
         })
         .collect())
 }
 
-/// The scanner `device` (VID:PID in hex) names, else the first known one.
-pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_drivers::FoundScanner> {
-    let found = plenka_drivers::find_scanners()?;
-    let ids: Vec<_> = found.iter().map(|s| (s.info.vendor_id(), s.info.product_id(), s.model)).collect();
-    let Some(i) = choose(&ids, device)? else { bail!("no matching scanner found (try `plenka list`)") };
-    let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
-    if let Some(m) = scanner.model {
-        r.line(format!("Using {} ({:04x}:{:04x})", m.name, m.vid, m.pid));
-    }
-    Ok(scanner)
+/// A scanner that can be scanned with: what `--device` calls it, and its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Connected {
+    pub id: String,
+    pub name: String,
 }
 
-/// Which of the devices `found` (VID, PID, model) `device` names: with
-/// none, the first known one, an ESC/I scanner before a host based one
-/// (one plenka can scan with first, if there are several).
-fn choose(found: &[(u16, u16, Option<&plenka_drivers::Model>)], device: Option<&str>) -> Result<Option<usize>> {
-    let all = found.iter().enumerate();
-    Ok(match device {
-        Some(spec) => {
-            let (vid, pid) = spec.split_once(':').context("--device must be VID:PID")?;
-            let (vid, pid) = (u16::from_str_radix(vid, 16)?, u16::from_str_radix(pid, 16)?);
-            all.clone().find(|(_, s)| (s.0, s.1) == (vid, pid)).map(|(i, _)| i)
+/// The scanners plugged in that plenka knows, the one taken by default first.
+pub fn connected() -> Result<Vec<Connected>> {
+    Ok(known(&plenka_drivers::find_scanners()?.iter().map(Place::of).collect::<Vec<_>>()))
+}
+
+fn known(found: &[Place]) -> Vec<Connected> {
+    by_default(found).into_iter().filter_map(|i| Some(Connected { id: found[i].id(), name: found[i].model?.name.to_string() })).collect()
+}
+
+/// What tells a scanner from the others.
+#[derive(Clone)]
+struct Place {
+    vid: u16,
+    pid: u16,
+    /// The ports from the computer to it: the same after a reset or a
+    /// restart, unlike its address. Empty where the system does not tell.
+    ports: Vec<u8>,
+    model: Option<&'static plenka_drivers::Model>,
+}
+
+impl Place {
+    fn of(s: &plenka_drivers::FoundScanner) -> Place {
+        Place { vid: s.info.vendor_id(), pid: s.info.product_id(), ports: s.info.port_chain().to_vec(), model: s.model }
+    }
+
+    /// As `--device` takes it: `04b8:0151@1.4`.
+    fn id(&self) -> String {
+        let at = if self.ports.is_empty() { "" } else { "@" };
+        format!("{:04x}:{:04x}{at}{}", self.vid, self.pid, self.ports.iter().map(u8::to_string).collect::<Vec<_>>().join("."))
+    }
+
+    fn told(&self) -> String {
+        format!("{} ({})", self.model.map_or("unknown", |m| m.name), self.id())
+    }
+}
+
+/// `scanner` as `--device` takes it.
+pub fn id(scanner: &plenka_drivers::FoundScanner) -> String {
+    Place::of(scanner).id()
+}
+
+/// The scanner `device` (VID:PID in hex, @ its port) names, else the first
+/// known one; the others are told.
+pub fn select(device: Option<&str>, r: &dyn Report) -> Result<plenka_drivers::FoundScanner> {
+    let found = plenka_drivers::find_scanners()?;
+    let i = pick(&found.iter().map(Place::of).collect::<Vec<_>>(), device, r)?;
+    found.into_iter().nth(i).context("the scanner chosen")
+}
+
+/// Which of `found` [`select`] takes, told to `r`.
+fn pick(found: &[Place], device: Option<&str>, r: &dyn Report) -> Result<usize> {
+    let i = choose(found, device)?.with_context(|| match device {
+        Some(d) => format!("the scanner {d} is not connected (try `plenka list`)"),
+        None => "no matching scanner found (try `plenka list`)".to_string(),
+    })?;
+    if found[i].model.is_some() {
+        r.line(format!("Using {}", found[i].told()));
+    }
+    if let Some(note) = others(found, i).filter(|_| device.is_none()) {
+        r.line(note);
+    }
+    Ok(i)
+}
+
+/// [`pick`] among those that draw their film holder in.
+fn pick_film(found: &[Place], device: Option<&str>, r: &dyn Report) -> Result<usize> {
+    let film: Vec<usize> = (0..found.len()).filter(|&i| found[i].model.is_some_and(is_film)).collect();
+    if device.is_none() {
+        if film.is_empty() {
+            bail!("no scanner that draws its film holder in was found");
         }
-        None => all
-            .filter(|(_, s)| s.2.is_some())
-            .min_by_key(|(_, s)| s.2.is_some_and(|m| m.command_set == CommandSet::HostBase))
-            .map(|(i, _)| i),
-    })
+        let places: Vec<Place> = film.iter().map(|&i| found[i].clone()).collect();
+        return Ok(film[pick(&places, None, r)?]);
+    }
+    let i = pick(found, device, r)?;
+    if !film.contains(&i) {
+        bail!("this scanner does not draw its film holder in");
+    }
+    Ok(i)
+}
+
+/// The known ones of `found`, the one taken by default first: as the system
+/// lists them, a host based one (V600) after the others.
+fn by_default(found: &[Place]) -> Vec<usize> {
+    let mut known: Vec<usize> = (0..found.len()).filter(|&i| found[i].model.is_some()).collect();
+    known.sort_by_key(|&i| found[i].model.is_some_and(|m| m.command_set == CommandSet::HostBase));
+    known
+}
+
+/// Which of the devices `found` `device` names (an error if several are);
+/// with none, the first by default.
+fn choose(found: &[Place], device: Option<&str>) -> Result<Option<usize>> {
+    let Some(spec) = device else { return Ok(by_default(found).first().copied()) };
+    let (ids, port) = spec.split_once('@').map_or((spec, None), |(ids, port)| (ids, Some(port)));
+    let wrong = || format!("--device must be VID:PID or VID:PID@PORT, as `plenka list` shows them, not {spec}");
+    let (vid, pid) = ids.split_once(':').with_context(wrong)?;
+    let (vid, pid) = (u16::from_str_radix(vid, 16).with_context(wrong)?, u16::from_str_radix(pid, 16).with_context(wrong)?);
+    let ports = port.map(|p| p.split('.').map(str::parse).collect::<Result<Vec<u8>, _>>()).transpose().with_context(wrong)?;
+    let named: Vec<usize> = (0..found.len()).filter(|&i| (found[i].vid, found[i].pid) == (vid, pid) && ports.as_ref().is_none_or(|p| *p == found[i].ports)).collect();
+    if named.len() > 1 {
+        let all: Vec<String> = named.iter().map(|&i| found[i].told()).collect();
+        // Two at the same port of two controllers: nothing to type tells them.
+        let how = if all.iter().any(|t| *t != all[0]) { "add its port to --device" } else { "unplug one, or plug it in elsewhere" };
+        bail!("{spec} names {} scanners: {}; {how}", named.len(), all.join(", "));
+    }
+    Ok(named.first().copied())
+}
+
+/// The other known scanners when `chosen` was taken without being named.
+fn others(found: &[Place], chosen: usize) -> Option<String> {
+    let all: Vec<String> = by_default(found).into_iter().filter(|&i| i != chosen).map(|i| found[i].told()).collect();
+    (!all.is_empty()).then(|| format!("note: also connected: {}; --device chooses the scanner", all.join(", ")))
 }
 
 /// The USB transport of `scanner`, as it is: not brought back to a known
@@ -134,10 +225,8 @@ fn film_bus(s: &plenka_drivers::FoundScanner) -> Result<(OpticFilm, Box<dyn Bus>
 /// `plenka eject`: give the film holder back.
 pub fn eject(device: Option<&str>, r: &dyn Report) -> Result<&'static str> {
     let found = plenka_drivers::find_scanners()?;
-    let scanner = if device.is_none() { found.into_iter().find(|s| s.model.is_some_and(is_film)).context("no scanner that draws its film holder in was found")? } else { select(device, r)? };
-    if !scanner.model.is_some_and(is_film) {
-        bail!("this scanner does not draw its film holder in");
-    }
+    let i = pick_film(&found.iter().map(Place::of).collect::<Vec<_>>(), device, r)?;
+    let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
     let (model, bus) = film_bus(&scanner)?;
     plustek::eject(model, bus)
 }
@@ -161,10 +250,11 @@ pub fn transport(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Resu
         usb = resynced(usb, |usb| {
             usb.into_inner().reset().context("USB reset")?;
             std::thread::sleep(Duration::from_secs(3));
-            let (vid, pid) = (scanner.info.vendor_id(), scanner.info.product_id());
+            // At the same place: there may be another one of this model.
+            let place = |s: &plenka_drivers::FoundScanner| (id(s), s.info.bus_id().to_string());
             let again = plenka_drivers::find_scanners()?
                 .into_iter()
-                .find(|s| s.info.vendor_id() == vid && s.info.product_id() == pid)
+                .find(|s| place(s) == place(scanner))
                 .context("the scanner did not come back after the USB reset")?;
             open(&again)
         }, r)?;
@@ -407,19 +497,37 @@ pub fn section(title: &str, dict: &Dict) -> String {
 
 /// `plenka info`.
 pub fn info(device: Option<&str>, r: &dyn Report) -> Result<String> {
-    let scanner = select(device, r)?;
+    info_of(&select(device, r)?, r)
+}
+
+/// What every known scanner plugged in says, for the report for support.
+pub(crate) fn info_all(r: &dyn Report) -> Result<String> {
+    let known: Vec<_> = plenka_drivers::find_scanners()?.into_iter().filter(|s| s.model.is_some()).collect();
+    if known.len() < 2 {
+        return info(None, r);
+    }
+    Ok(each(&known, |s| Place::of(s).told(), |s| info_of(s, r)))
+}
+
+/// What `ask` gets of each scanner, under its name; one that fails does not
+/// hide the others.
+fn each<S>(all: &[S], name: impl Fn(&S) -> String, ask: impl Fn(&S) -> Result<String>) -> String {
+    all.iter().map(|s| format!("-- {}\n{}\n", name(s), ask(s).unwrap_or_else(|e| format!("error: {e:#}")).trim_end())).collect()
+}
+
+fn info_of(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<String> {
     let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
     if set == CommandSet::Esci {
-        return esci_info(transport(&scanner, r)?);
+        return esci_info(transport(scanner, r)?);
     }
     if set == CommandSet::OpticFilm {
-        let (model, bus) = film_bus(&scanner)?;
+        let (model, bus) = film_bus(scanner)?;
         return plustek::info(model, bus);
     }
     if set == CommandSet::HostBase {
-        return hostbase_info(&mut HostBase::new(transport(&scanner, r)?));
+        return hostbase_info(&mut HostBase::new(transport(scanner, r)?));
     }
-    let mut s = Esci2::new(transport(&scanner, r)?);
+    let mut s = Esci2::new(transport(scanner, r)?);
     let out = [section("INFO", &s.info()?), section("CAPA", &s.capabilities()?), section("STAT", &s.status()?)].concat();
     s.close()?;
     Ok(out)
@@ -446,23 +554,87 @@ mod tests {
         assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
     }
 
-    fn model(pid: u16) -> Option<&'static plenka_drivers::Model> {
-        plenka_drivers::MODELS.iter().find(|m| m.pid == pid)
+    /// A device at `ports`.
+    fn at(pid: u16, ports: &[u8]) -> Place {
+        Place { vid: 0x04b8, pid, ports: ports.to_vec(), model: plenka_drivers::MODELS.iter().find(|m| m.pid == pid) }
     }
 
     #[test]
     fn the_scanner_named_else_the_first_known() {
-        let (v850, v600) = ((0x04b8, 0x0151, model(0x0151)), (0x04b8, 0x013a, model(0x013a)));
-        let unknown = (0x04b8, 0x0001, None);
+        let (v850, v600, unknown) = (at(0x0151, &[1, 4]), at(0x013a, &[2]), at(0x0001, &[3]));
+        let all = |p: &[&Place]| p.iter().map(|&p| p.clone()).collect::<Vec<_>>();
         // An ESC/I scanner first, whatever the order; an unknown one never.
-        assert_eq!(choose(&[unknown, v600, v850], None).unwrap(), Some(2));
-        assert_eq!(choose(&[unknown, v600], None).unwrap(), Some(1));
-        assert_eq!(choose(&[unknown], None).unwrap(), None);
+        assert_eq!(choose(&all(&[&unknown, &v600, &v850]), None).unwrap(), Some(2));
+        assert_eq!(choose(&all(&[&unknown, &v600]), None).unwrap(), Some(1));
+        assert_eq!(choose(&all(&[&unknown]), None).unwrap(), None);
         // Named, even unknown.
-        assert_eq!(choose(&[v850, unknown], Some("04b8:0001")).unwrap(), Some(1));
-        assert_eq!(choose(&[v850], Some("04B8:013A")).unwrap(), None);
-        assert!(choose(&[v850], Some("04b8")).unwrap_err().to_string().contains("VID:PID"));
-        assert!(choose(&[v850], Some("04b8:zz")).is_err());
+        assert_eq!(choose(&all(&[&v850, &unknown]), Some("04b8:0001")).unwrap(), Some(1));
+        let one = all(&[&v850]);
+        assert_eq!(choose(&one, Some("04B8:013A")).unwrap(), None);
+        for wrong in ["04b8", "04b8:zz", "04b8:0151@", "04b8:0151@1.x", "04b8:0151@1.999"] {
+            let e = choose(&one, Some(wrong)).unwrap_err().to_string();
+            assert!(e.contains("VID:PID@PORT") && e.ends_with(wrong), "{e}");
+        }
+    }
+
+    /// Two of the same model: told apart by their ports, never one for the
+    /// other.
+    #[test]
+    fn two_scanners_of_a_model() {
+        let two = [at(0x0151, &[1, 4]), at(0x0151, &[2])];
+        assert_eq!(two.each_ref().map(Place::id), ["04b8:0151@1.4", "04b8:0151@2"]);
+        assert_eq!(choose(&two, Some("04b8:0151@1.4")).unwrap(), Some(0));
+        assert_eq!(choose(&two, Some(&two[1].id())).unwrap(), Some(1));
+        assert_eq!(choose(&two, Some("04b8:0151@1")).unwrap(), None);
+        let e = choose(&two, Some("04b8:0151")).unwrap_err().to_string();
+        assert!(e.contains("names 2 scanners") && e.contains("04b8:0151@2") && e.contains("add its port"), "{e}");
+        let same = [at(0x0151, &[2]), at(0x0151, &[2])];
+        assert!(choose(&same, Some("04b8:0151@2")).unwrap_err().to_string().contains("unplug one"));
+        // Without ports, as before.
+        let bare = at(0x0151, &[]);
+        assert_eq!((bare.id().as_str(), choose(std::slice::from_ref(&bare), Some("04b8:0151")).unwrap()), ("04b8:0151", Some(0)));
+        // The first by default, the other told.
+        assert_eq!(choose(&two, None).unwrap(), Some(0));
+        assert!(others(&two, 0).unwrap().contains("04b8:0151@2"));
+        assert_eq!(others(&[at(0x0151, &[2]), at(0x0001, &[3])], 0), None);
+    }
+
+    /// What is taken is told, and what is not there named.
+    #[test]
+    fn the_scanner_taken_is_told() {
+        let rec = crate::progress::tests::Recorder::default();
+        let found = [at(0x013a, &[3]), at(0x0151, &[1, 4]), at(0x0001, &[5])];
+        assert_eq!(known(&found).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["04b8:0151@1.4", "04b8:013a@3"]);
+        assert_eq!(pick(&found, None, &rec).unwrap(), 1);
+        let said = rec.lines.take();
+        assert!(said.len() == 2 && said[0].starts_with("Using ") && said[0].contains("04b8:0151@1.4") && said[1].contains("04b8:013a@3"), "{said:?}");
+        // Named: the others are no news.
+        assert_eq!(pick(&found, Some("04b8:013a"), &rec).unwrap(), 0);
+        assert_eq!(rec.lines.take().len(), 1);
+        assert_eq!(pick(&found, Some("04b8:0001"), &rec).unwrap(), 2);
+        assert!(rec.lines.take().is_empty());
+        let e = |found: &[Place], d| pick(found, d, &rec).unwrap_err().to_string();
+        assert!(e(&found, Some("04b8:0151@9")).contains("04b8:0151@9 is not connected"));
+        assert!(e(&found[2..], None).contains("no matching scanner"));
+    }
+
+    /// The holder given back is never asked of another kind of scanner.
+    #[test]
+    fn the_scanner_that_gives_its_holder_back() {
+        let rec = crate::progress::tests::Recorder::default();
+        let m = plenka_drivers::MODELS.iter().find(|m| is_film(m)).unwrap();
+        let film = |port| Place { vid: m.vid, pid: m.pid, ports: vec![port], model: Some(m) };
+        let found = [at(0x0151, &[1]), film(2), film(3)];
+        assert_eq!(pick_film(&found, None, &rec).unwrap(), 1);
+        assert_eq!(pick_film(&found, Some(&found[2].id()), &rec).unwrap(), 2);
+        assert!(pick_film(&found, Some("04b8:0151"), &rec).unwrap_err().to_string().contains("does not draw"));
+        assert!(pick_film(&found[..1], None, &rec).unwrap_err().to_string().contains("no scanner that draws"));
+    }
+
+    #[test]
+    fn one_scanner_silent_does_not_hide_the_other() {
+        let t = each(&[1, 2], |n| format!("scanner {n}"), |&n| if n == 1 { bail!("no answer") } else { Ok("ready\n".into()) });
+        assert_eq!(t, "-- scanner 1\nerror: no answer\n-- scanner 2\nready\n");
     }
 
     #[test]

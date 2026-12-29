@@ -23,7 +23,7 @@ enregistrement. Avant d'y passer une heure, demandez :
 1. Trouvez l'identifiant USB de votre scanner. Ce sont deux groupes de
    quatre caractères, le premier étant `04b8` pour Epson :
    - avec plenka : lancez `plenka list`, qui affiche par exemple
-     `04b8:013a  bus 3 addr 8  unknown (EPSON Scanner)` ;
+     `04b8:013a@2  bus 3 addr 8  unknown (EPSON Scanner)` ;
    - sous Linux sans plenka : `lsusb`, la ligne « Seiko Epson » ;
    - sous Windows sans plenka : Gestionnaire de périphériques, le scanner
      (sous « Périphériques d'images »), Propriétés → Détails → ID du

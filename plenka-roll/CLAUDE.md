@@ -21,7 +21,8 @@ a library (the GUI is to use it too).
   most behind, `BatchStep` told on the caller's thread), then
   `convert_roll`. The frame
   list goes to the report (`frame_lines`). **`device.rs`:** opening the
-  scanner; `scanner_lines` and `info` return text, notes go to the
+  scanner, chosen by `choose` (`Place`: VID, PID, USB ports; `id`, what
+  `--device` takes); `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
 - **`awake.rs`:** no sleep while a scanner works: `awake::keep()`, a guard
   held by `preview`, `scan_batch`, `scan`, `scan_ice` (nothing in the tests).

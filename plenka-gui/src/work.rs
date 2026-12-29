@@ -9,14 +9,14 @@ use crate::i18n::tr;
 use eframe::egui;
 use eframe::egui::Color32;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
-use plenka_drivers::Scanner;
+use plenka_roll::device::Connected;
 use plenka_roll::perf;
 use plenka_roll::progress::{Cancelled, Event, Halt, Pass, Report};
 use plenka_roll::import::{ImportArgs, Imported, Source};
 use plenka_roll::settings::FilmArg;
 use plenka_roll::parity::{self, Amount, Cost, Outcome, Standing, Step};
 use plenka_roll::renumber::Ranges;
-use plenka_roll::scanning::{self, BatchStep};
+use plenka_roll::scanning::{self, BatchStep, Session};
 use plenka_roll::settings::{AreaMm, ColorSpaceArg, ConvertArgs, OutFormat, RollFilm, ScanFramesArgs};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::collections::BTreeSet;
@@ -67,6 +67,8 @@ pub enum Msg {
     Ask(&'static str),
     /// The film holder given back, in words (or not).
     Ejected(Result<&'static str, String>),
+    /// The scanners plugged in.
+    Scanners(Result<Vec<Connected>, String>),
     /// The holder's preview, and the frames found on it.
     HolderPreview(Result<Box<HolderPreview>, String>),
     /// The scan reached frame `index` of `count` (the one before may still
@@ -1137,13 +1139,28 @@ pub fn standing(dir: PathBuf, look: u64, to: ToApp) {
 }
 
 /// Opens the scanner for what `scan-frames` is asked, its notes to
-/// the report: the session and the model's name. Tests give a scripted
-/// scanner.
-pub type Opener = Arc<dyn Fn(&ScanFramesArgs, &dyn Report) -> anyhow::Result<(Box<dyn Scanner>, Option<String>)> + Send + Sync>;
+/// the report. Tests give a scripted scanner.
+pub type Opener = Arc<dyn Fn(&ScanFramesArgs, &dyn Report) -> anyhow::Result<Session> + Send + Sync>;
+
+/// Lists the scanners plugged in.
+pub type Lister = Arc<dyn Fn() -> anyhow::Result<Vec<Connected>> + Send + Sync>;
 
 /// The scanner plugged in.
 pub fn usb_scanner() -> Opener {
-    Arc::new(|a, r| scanning::open_for(a, r).map(|(s, model)| (s, model.map(str::to_string))))
+    Arc::new(scanning::open_for)
+}
+
+/// The scanners on the USB; none in the tests, whatever is plugged in.
+pub fn usb_scanners() -> Lister {
+    Arc::new(|| if cfg!(test) { Ok(Vec::new()) } else { plenka_roll::device::connected() })
+}
+
+/// List the scanners plugged in.
+pub fn list_scanners(list: Lister, to: ToApp) {
+    std::thread::spawn(move || {
+        let found = guarded(|| list()).map_err(|e| format!("{e:#}"));
+        to.send(Msg::Scanners(found));
+    });
 }
 
 /// The holder's preview for the interface.
@@ -1157,6 +1174,8 @@ pub struct HolderPreview {
     pub fits: Vec<plenka_filmscan::frames::Fit>,
     /// The scanner's model.
     pub scanner: Option<String>,
+    /// What `--device` calls it: the frames are scanned on this one.
+    pub device: String,
     /// Whether the scanner drew the holder in, and can give it back.
     pub ejects: bool,
     /// The holder's black level (color film).
@@ -1209,21 +1228,32 @@ pub fn support(path: PathBuf, said: Vec<String>, ask: Asker, to: ToApp) {
 
 /// Scan the holder's preview (written as `preview<batch>.tiff` under `prefix`
 /// with its annotated copy) and find the frames.
-pub fn scan_preview(open: Opener, a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
+///
+/// The scanner chosen, if it is not among those `list` finds now, is left for
+/// the one taken by default.
+pub fn scan_preview(open: Opener, list: Lister, mut a: ScanFramesArgs, prefix: String, batch: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = guarded(|| {
-            let (mut s, model) = open(&a, &to)?;
+            if let Ok(found) = list() {
+                // With none, the opening's error names the one chosen.
+                let gone = |d: &mut String| !found.is_empty() && found.iter().all(|c| c.id != *d);
+                if let Some(d) = a.device.device.take_if(gone) {
+                    to.send(Msg::Line(format!("the scanner {d} is not connected: the first found is used")));
+                }
+                to.send(Msg::Scanners(Ok(found)));
+            }
+            let Session { scanner: mut s, model, id } = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.as_deref().is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model, path: p.path }))
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135")), fits: p.detection.fits, scanner: model.map(str::to_string), device: id, path: p.path }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });
 }
 
-/// Give back the film holder the scanner drew in.
-pub fn eject(to: ToApp) {
+/// Give back the film holder the scanner `device` drew in.
+pub fn eject(device: Option<String>, to: ToApp) {
     std::thread::spawn(move || {
-        let result = guarded(|| plenka_roll::device::eject(None, &to)).map_err(|e| format!("{e:#}"));
+        let result = guarded(|| plenka_roll::device::eject(device.as_deref(), &to)).map_err(|e| format!("{e:#}"));
         to.send(Msg::Ejected(result));
     });
 }
@@ -1238,9 +1268,9 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
             if let Some(p) = frames.iter().find_map(|(_, p)| scanning::earlier_file(p)) {
                 anyhow::bail!("{} already exists", p.display());
             }
-            let (mut s, model) = open(&a, &to)?;
+            let Session { scanner: mut s, model, .. } = open(&a, &to)?;
             scanning::check_areas(s.as_ref(), &a, &areas)?;
-            scanning::scan_batch(s.as_mut(), &a, &frames, model.as_deref(), &a.convert_args, &to, &mut |step| match step {
+            scanning::scan_batch(s.as_mut(), &a, &frames, model, &a.convert_args, &to, &mut |step| match step {
                 BatchStep::Begins(i) => {
                     let (area, n) = (areas[i], first + i as u32);
                     to.send(Msg::ScanFrame { index: i, count: areas.len() });
@@ -1386,7 +1416,8 @@ mod tests {
         scan_frames(open.clone(), args(), vec![(0.0, 0.0, 10.0, 10.0)], 1, prefix.clone(), to.clone());
         let Msg::ScanDone(Err(e)) = next(&rx) else { panic!("a scan failed") };
         told(&e);
-        scan_preview(open.clone(), args(), prefix.clone(), String::new(), to.clone());
+        scan_preview(open.clone(), usb_scanners(), args(), prefix.clone(), String::new(), to.clone());
+        assert!(matches!(next(&rx), Msg::Scanners(Ok(_))), "the scanners first");
         let Msg::HolderPreview(Err(e)) = next(&rx) else { panic!("a preview failed") };
         told(&e);
         support(d.join("report.txt"), Vec::new(), |_, _| panic!("scanner on fire"), to);

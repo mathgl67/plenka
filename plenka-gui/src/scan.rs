@@ -10,9 +10,10 @@ use crate::i18n::{self, tr};
 use crate::keymap::{self, Act};
 use crate::icons::{self, Icon};
 use crate::rects::{canvas, shown_size, to_scan, to_shown, turned_image, zoom_label, Editor, Placed, Zoom};
-use crate::work::{self, HolderPreview, Msg, Opener, Orient, ToApp};
+use crate::work::{self, HolderPreview, Lister, Msg, Opener, Orient, ToApp};
 use eframe::egui;
 use plenka_filmscan::frames::Fit;
+use plenka_roll::device::Connected;
 use plenka_roll::settings::ScanFramesArgs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,6 +87,8 @@ struct Shown {
     size_mm: (f64, f64),
     /// The film, the place and the format it was detected for.
     key: Key,
+    /// The scanner chosen then (`ScanScreen::on`: the one it was made on).
+    chosen: Option<String>,
     /// Its file.
     path: PathBuf,
 }
@@ -156,11 +159,13 @@ pub struct Choices {
     pub min_frame: f64,
     /// The preview shown turned: quarters, clockwise.
     pub turned: u8,
+    /// The scanner chosen among several, as `--device` takes it.
+    pub device: Option<String>,
 }
 
 impl Default for Choices {
     fn default() -> Choices {
-        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0 }
+        Choices { film: Film::Color, glass: false, frame_size: "auto".into(), resolution: 2400, preview_resolution: 100, samples: 1, ice: true, margin: 1.0, min_frame: 15.0, turned: 0, device: None }
     }
 }
 
@@ -194,8 +199,16 @@ pub struct ScanScreen {
     /// How detection found the frames, by their place: one moved since has
     /// been looked at.
     fits: Vec<(AreaMm, Fit)>,
-    /// The scanner of the last preview.
+    /// The scanner chosen (`Choices::device`); None: the first one.
+    pub device: Option<String>,
+    /// The scanners plugged in, once listed.
+    connected: Option<Vec<Connected>>,
+    /// The pass the panel was last shown at: listed again when it comes back.
+    shown_at: Option<u64>,
+    /// The scanner of the last preview: its model, and what `--device` calls
+    /// it, for the frames to be scanned on the same.
     scanner: Option<String>,
+    on: Option<String>,
     pub paces: Paces,
     /// When the batch under way began its first frame.
     began: Option<Instant>,
@@ -220,6 +233,7 @@ pub struct ScanScreen {
     cancel: Arc<AtomicBool>,
     pub status: Option<Result<String, String>>,
     pub opener: Opener,
+    pub lister: Lister,
 }
 
 /// The texts of the scanner's requests, for the translation.
@@ -249,7 +263,11 @@ impl ScanScreen {
             shown: None,
             black: None,
             fits: Vec::new(),
+            device: c.device,
+            connected: None,
+            shown_at: None,
             scanner: None,
+            on: None,
             paces: Paces::default(),
             began: None,
             made: None,
@@ -265,6 +283,7 @@ impl ScanScreen {
             cancel: Arc::new(AtomicBool::new(false)),
             status: None,
             opener,
+            lister: work::usb_scanners(),
         }
     }
 
@@ -325,6 +344,7 @@ impl ScanScreen {
             margin: self.margin,
             min_frame: self.min_frame,
             turned: self.turned.quarters,
+            device: self.device.clone(),
         }
     }
 
@@ -353,6 +373,7 @@ impl ScanScreen {
             self.min_frame = c.min_frame;
         }
         self.turned.quarters = c.turned % 4;
+        self.device = c.device;
     }
 
     /// How the preview is looked at.
@@ -385,7 +406,10 @@ impl ScanScreen {
             o.push("--frame-size");
             o.push(&self.frame_size);
         }
-        plenka_roll::scanning::scan_frames_args(&o)
+        let mut a = plenka_roll::scanning::scan_frames_args(&o)?;
+        // Not parsed: one kept from another time may be anything.
+        a.device.device = self.device.clone();
+        Ok(a)
     }
 
     fn key(&self) -> Key {
@@ -404,17 +428,19 @@ impl ScanScreen {
                 self.job = None;
                 self.status = Some(r.map(|s| i18n::t(s).to_string()));
             }
+            // Not listed: those of the last time stay, the preview says why.
+            Msg::Scanners(r) => self.connected = r.ok().or(self.connected.take()),
             Msg::HolderPreview(r) => {
                 self.job = None;
                 match r {
                     Ok(p) => {
-                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner, path } = *p;
-                        (self.ejects, self.scanner) = (ejects, scanner);
+                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner, device, path } = *p;
+                        (self.ejects, self.scanner, self.on) = (ejects, scanner, Some(device));
                         self.fits = areas.iter().copied().zip(fits).collect();
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
-                        self.shown = Some(Shown { texture, size_mm, key: self.key(), path });
+                        self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path });
                         self.status = areas.is_empty().then(|| Ok(tr!("no frames found: draw them on the preview").to_string()));
                         (self.areas, self.black, self.selected, self.zoom) = (areas, black, None, Zoom::default());
                     }
@@ -509,7 +535,7 @@ impl ScanScreen {
                 self.job = Some(Job::Preview { since: Instant::now(), percent: None });
                 self.status = None;
                 let to = self.job_report(tx, ctx);
-                work::scan_preview(self.opener.clone(), a, prefix, batch, to);
+                work::scan_preview(self.opener.clone(), self.lister.clone(), a, prefix, batch, to);
             }
             Err(e) => self.status = Some(Err(format!("{e:#}"))),
         }
@@ -519,7 +545,9 @@ impl ScanScreen {
     pub fn scan(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         let Some((prefix, first)) = self.batch() else { return };
         match self.args(&prefix) {
-            Ok(a) => {
+            Ok(mut a) => {
+                // The preview's, or none: the frames are placed on that one.
+                a.device.device = self.on.clone();
                 self.running = Some((prefix.clone(), first));
                 self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0, written: 0 });
                 self.status = None;
@@ -535,9 +563,15 @@ impl ScanScreen {
         !self.busy() && self.folder.is_some() && self.previewed() && self.not_ready().is_none()
     }
 
-    /// Whether the preview was made for another film, place or format.
+    /// Whether the preview was made for another film, place or format, or on
+    /// another scanner.
     fn stale(&self) -> bool {
-        self.shown.as_ref().is_some_and(|s| s.key != self.key())
+        self.other_scanner() || self.shown.as_ref().is_some_and(|s| s.key != self.key())
+    }
+
+    /// Whether another scanner was chosen since the preview.
+    fn other_scanner(&self) -> bool {
+        self.shown.as_ref().is_some_and(|s| s.chosen != self.device) && (self.device.is_none() || self.device != self.on)
     }
 
     /// The scanner and the settings the time of a scan depends on.
@@ -604,6 +638,8 @@ impl ScanScreen {
         self.shown.as_ref()?;
         if self.held {
             Some(tr!("The roll's scans are being protected or repaired"))
+        } else if self.other_scanner() {
+            Some(tr!("another scanner was chosen: preview again"))
         } else if self.stale() {
             Some(tr!("the film, its place or the format changed: preview again"))
         } else if self.areas.is_empty() {
@@ -611,6 +647,55 @@ impl ScanScreen {
         } else {
             None
         }
+    }
+
+    /// Which scanner, when there are several (or the one chosen is not there).
+    fn scanner_row(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>, idle: bool) {
+        let now = ui.ctx().cumulative_pass_nr();
+        if self.shown_at.replace(now).is_none_or(|at| at + 1 < now) {
+            self.list_scanners(tx, ui.ctx());
+        }
+        let Some(all) = self.connected.as_deref().filter(|all| !all.is_empty()) else { return };
+        let gone = self.device.as_ref().is_some_and(|d| !all.iter().any(|c| c.id == *d));
+        if all.len() < 2 && !gone {
+            return;
+        }
+        // Two of a model: their ports tell them apart.
+        let name = |c: &Connected| match all.iter().filter(|o| o.name == c.name).count() {
+            1 => c.name.clone(),
+            _ => c.id.split_once('@').map_or(format!("{} ({})", c.name, c.id), |(_, port)| tr!("{}, port {}", c.name, port)),
+        };
+        let mut again = false;
+        // The button under the list where the panel is too narrow for both.
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(tr!("Scanner"));
+            ui.add_enabled_ui(idle, |ui| {
+                let shown = match (&self.device, all.iter().find(|c| Some(&c.id) == self.device.as_ref())) {
+                    (None, _) => tr!("The first found").to_string(),
+                    (_, Some(c)) => name(c),
+                    (Some(_), None) => tr!("Not connected").to_string(),
+                };
+                egui::ComboBox::from_id_salt("scanner").selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.device, None, format!("{} ({})", tr!("The first found"), name(&all[0])));
+                    for c in all {
+                        ui.selectable_value(&mut self.device, Some(c.id.clone()), name(c)).on_hover_text(&c.id);
+                    }
+                }).response.labelled_by(label.id);
+            });
+            again = ui.add_enabled(idle, egui::Button::new(tr!("Refresh"))).on_hover_text(tr!("Look again for the scanners plugged in")).clicked();
+        });
+        if gone {
+            ui.label(egui::RichText::new(tr!("The scanner chosen is not connected: the preview uses the first found.")).weak());
+        }
+        if again {
+            self.list_scanners(tx, ui.ctx());
+        }
+    }
+
+    fn list_scanners(&self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
+        // Nothing to stop: not the work's `cancel`.
+        let to = ToApp { tx: tx.clone(), ctx: ctx.clone(), cancel: Arc::default() };
+        work::list_scanners(self.lister.clone(), to);
     }
 
     /// The film, its place and its format.
@@ -794,6 +879,7 @@ impl ScanScreen {
         ui.take_available_width();
         ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
         let idle = !self.busy();
+        self.scanner_row(ui, tx, idle);
         let now = self.step();
         step_heading(ui, 1, tr!("Roll"), now);
         let Some(dir) = &self.folder else {
@@ -889,7 +975,7 @@ impl ScanScreen {
             self.job = Some(Job::Eject);
             self.status = None;
             let to = self.job_report(tx, ctx);
-            work::eject(to);
+            work::eject(self.on.clone(), to);
         }
         if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
             self.stop();
@@ -1165,7 +1251,7 @@ mod tests {
         let areas = vec![(1.0, 1.0, 56.0, 56.0), (1.0, 60.0, 56.0, 56.0), (1.0, 120.0, 56.0, 30.0)];
         let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
         let fits = vec![Fit::Found, Fit::Blank, Fit::Found];
-        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()), path: PathBuf::new() }))), &ctx).ok().unwrap();
+        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() }))), &ctx).ok().unwrap();
         assert!(s.takes().unwrap().contains(" in all") && !s.takes().unwrap().contains("Time"));
         // The last one short, the second blank; one moved was looked at.
         assert_eq!(s.doubts(), [(1, DOUBTS[1]), (2, DOUBTS[0])]);
@@ -1245,7 +1331,7 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()), path: PathBuf::new() })));
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() })));
         s.job = Some(waiting());
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
@@ -1302,7 +1388,7 @@ mod tests {
     #[test]
     fn choices_kept_if_valid() {
         let mut s = ScanScreen::new(work::usb_scanner());
-        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3 };
+        let mine = Choices { film: Film::Bw, glass: true, frame_size: "6x7".into(), resolution: 3200, preview_resolution: 200, samples: 2, ice: false, margin: 1.0, min_frame: 20.0, turned: 3, device: Some("04b8:0151@1.4".into()) };
         s.choose(mine.clone());
         assert_eq!(s.choices(), mine);
         s.choose(Choices { frame_size: "9x9".into(), resolution: 1, preview_resolution: 150, samples: 9, margin: 1e9, min_frame: -1.0, ..Choices::default() });
@@ -1311,5 +1397,117 @@ mod tests {
         assert_eq!((kept.margin, kept.min_frame, kept.film), (1.0, 20.0, Film::Color));
         assert_eq!(s.args("roll/roll").unwrap().detect.frame_size.map(|f| f.along_mm), Some(69.5));
         assert_eq!(Film::ALL.map(Film::name), ["Color negative", "B&W negative", "Slide"]);
+    }
+
+    fn two() -> Vec<Connected> {
+        ["04b8:0151@1.4", "04b8:0151@2"].map(|id| Connected { id: id.into(), name: "V850".into() }).to_vec()
+    }
+
+    /// The frames are scanned on the preview's scanner, whatever is found
+    /// first by then; another one chosen puts the preview out of date.
+    #[test]
+    fn the_frames_go_to_the_preview_s_scanner() {
+        let ctx = egui::Context::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = plenka_roll::testutil::tmp_dir("gui-two-scanners");
+        let asked: Arc<std::sync::Mutex<Vec<Option<String>>>> = Arc::default();
+        let seen = asked.clone();
+        let mut s = ScanScreen::new(Arc::new(move |a, _| {
+            seen.lock().unwrap().push(a.device.device.clone());
+            anyhow::bail!("the scanner is not connected")
+        }));
+        s.lister = Arc::new(|| Ok(two()));
+        s.set_folder(Some(&d));
+        let done = |s: &mut ScanScreen| {
+            while s.busy() {
+                s.receive(rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap(), &ctx).ok();
+            }
+        };
+        let previewed = |s: &mut ScanScreen| {
+            let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
+            let p = HolderPreview { image, dpi: 1.0, areas: vec![(1.0, 1.0, 24.0, 36.0)], black: None, ejects: false, fits: vec![Fit::Found], scanner: Some("V850".into()), device: "04b8:0151@2".into(), path: PathBuf::new() };
+            s.receive(Msg::HolderPreview(Ok(Box::new(p))), &egui::Context::default()).ok().unwrap();
+        };
+        // The first found, which was the second one: kept for the frames,
+        // and its absence an error.
+        previewed(&mut s);
+        assert!(s.ready());
+        s.scan(&tx, &ctx);
+        done(&mut s);
+        assert_eq!(asked.lock().unwrap().pop().unwrap().as_deref(), Some("04b8:0151@2"));
+        assert!(matches!(&s.status, Some(Err(e)) if e.contains("not connected")), "{:?}", s.status);
+        // The same one named: still good. The other: out of date.
+        s.device = Some("04b8:0151@2".into());
+        assert!(s.ready());
+        s.device = Some("04b8:0151@1.4".into());
+        assert_eq!((s.ready(), s.stale(), s.not_ready()), (false, true, Some("another scanner was chosen: preview again")));
+        s.preview(&tx, &ctx);
+        done(&mut s);
+        assert_eq!(asked.lock().unwrap().pop().unwrap().as_deref(), Some("04b8:0151@1.4"));
+        // One no longer there, or nonsense: the first found, the choice kept.
+        s.device = Some("--nonsense".into());
+        s.preview(&tx, &ctx);
+        done(&mut s);
+        assert_eq!(asked.lock().unwrap().pop().unwrap(), None);
+        assert_eq!((s.connected.as_deref(), s.device.as_deref()), (Some(&two()[..]), Some("--nonsense")));
+        previewed(&mut s);
+        assert!(s.ready());
+        // None at all: the one chosen is asked for, the error names it.
+        s.lister = Arc::new(|| Ok(Vec::new()));
+        s.preview(&tx, &ctx);
+        done(&mut s);
+        assert_eq!(asked.lock().unwrap().pop().unwrap().as_deref(), Some("--nonsense"));
+        // Not chosen: listed all the same, one may have been switched on.
+        (s.device, s.lister) = (None, Arc::new(|| Ok(two())));
+        s.preview(&tx, &ctx);
+        done(&mut s);
+        assert_eq!(s.connected.as_deref(), Some(&two()[..]));
+        // A list that fails leaves the last one.
+        s.receive(Msg::Scanners(Err("no USB".into())), &ctx).ok().unwrap();
+        assert_eq!(s.connected.as_deref(), Some(&two()[..]));
+    }
+
+    /// The scanner is asked only when there is a choice.
+    #[test]
+    fn the_scanner_s_row() {
+        use egui_kittest::{kittest::{By, Queryable}, Harness};
+        use egui::accesskit::Role;
+        let row = |all: Vec<Connected>, device: Option<&str>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut s = ScanScreen::new(work::usb_scanner());
+            s.device = device.map(str::to_string);
+            s.lister = Arc::new(move || Ok(all.clone()));
+            let mut h = Harness::new_ui_state(move |ui, s: &mut ScanScreen| s.controls(ui, &tx), s);
+            let m = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+            let ctx = h.ctx.clone();
+            h.state_mut().receive(m, &ctx).ok().unwrap();
+            h.run_steps(3);
+            // Listed once, not at each pass.
+            assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+            let shown = h.query_by_label("Refresh").is_some();
+            if shown {
+                h.get_by_label("Refresh").click();
+                h.run_steps(2);
+                assert!(matches!(rx.recv_timeout(std::time::Duration::from_secs(20)), Ok(Msg::Scanners(Ok(_)))));
+            }
+            (shown, h.query_by_label_contains("not connected").is_some())
+        };
+        // One taken in the list, with its port when another is of its model.
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.connected = Some([two(), vec![Connected { id: "04b8:013a@3".into(), name: "V600".into() }]].concat());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut h = Harness::new_ui_state(move |ui, s: &mut ScanScreen| s.controls(ui, &tx), s);
+        for (name, id) in [("V850, port 2", Some("04b8:0151@2")), ("V600", Some("04b8:013a@3")), ("The first found (V850, port 1.4)", None)] {
+            h.get(By::new().role(Role::ComboBox).label("Scanner")).click();
+            h.run_steps(3);
+            h.get_by_label(name).click();
+            h.run_steps(3);
+            assert_eq!(h.state().device.as_deref(), id);
+        }
+        assert_eq!(row(Vec::new(), Some("04b8:0151@2")), (false, false));
+        assert_eq!(row(two()[..1].to_vec(), None), (false, false));
+        assert_eq!(row(two(), None), (true, false));
+        assert_eq!(row(two(), Some("04b8:0151@2")), (true, false));
+        assert_eq!(row(two()[..1].to_vec(), Some("04b8:0151@2")), (true, true));
     }
 }

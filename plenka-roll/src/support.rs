@@ -15,13 +15,13 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 /// The exchanges of the scanners this program opened ([`device::transport`]).
 pub(crate) static EXCHANGES: LazyLock<ExchangeLog> = LazyLock::new(ExchangeLog::default);
 
-/// The report on the scanner plugged in, which is asked what it is;
+/// The report on the scanners plugged in, each asked what it is;
 /// `said`: the interface's lines, `r`: the work's.
 pub fn report(said: &[String], r: &dyn Report) -> String {
     // The exchanges so far, before the questions asked now.
     let before = EXCHANGES.text();
     let listed = device::scanner_lines().map(|l| l.join("\n"));
-    written(said, &before, listed, r, |r| device::info(None, r), home().as_deref())
+    written(said, &before, listed, r, device::info_all, home().as_deref())
 }
 
 pub(crate) fn home() -> Option<String> {
