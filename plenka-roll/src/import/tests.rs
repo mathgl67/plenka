@@ -794,6 +794,37 @@ fn a_raw_slide_has_the_cameras_colors() {
     assert!(p.iter().all(|v| (v - 0.4).abs() < 1e-3), "{p:?}");
 }
 
+/// A Fujifilm's filters, wherever the picture begins on the sensor; and the DNG kept gives
+/// the same scan.
+#[test]
+fn a_raw_of_an_x_trans() {
+    const P: [[usize; 6]; 6] = [[1, 1, 0, 1, 1, 2], [1, 1, 2, 1, 1, 0], [2, 0, 1, 0, 2, 1], [1, 1, 2, 1, 1, 0], [1, 1, 0, 1, 1, 2], [0, 2, 1, 2, 0, 1]];
+    let d = tmp_dir("import-x-trans");
+    let (w, h) = (90u32, 66u32);
+    // The filters' tag tells them from the active area: 4 rows down, 1 column in.
+    let v: Vec<u16> = (0..w * h).map(|k| (k % w, k / w)).map(|(x, y)| 600 + (14920.0 * [0.2, 0.4, 0.3][P[(y as usize + 2) % 6][(x as usize + 5) % 6]]) as u16).collect();
+    let tag: Vec<u8> = (0..36).map(|k| P[k / 6][k % 6] as u8).collect();
+    let mut file = dng(w, h, &v, |t| {
+        t.retain(|t| !matches!(t.0, 33421 | 33422));
+        t.extend([(33421, 3, 2, 6 | 6 << 16), (33422, 1, 36, 8), (50829, 4, 4, 44)]);
+    });
+    // Over the thumbnail, which nothing reads.
+    file[8..44].copy_from_slice(&tag);
+    file[44..60].copy_from_slice(&[4u32, 1, h, w].map(u32::to_le_bytes).concat());
+    let head = Head::of(&file).unwrap();
+    let made = raw::decode(&file, &head, None).unwrap().image;
+    assert_eq!((made.width, made.height), (w - 1, h - 4));
+    for p in made.data.as_chunks::<6>().0 {
+        let p: [f32; 3] = std::array::from_fn(|c| f32::from(u16::from_le_bytes([p[2 * c], p[2 * c + 1]])) / 65535.0);
+        assert!(p.iter().zip([0.2, 0.4, 0.3]).all(|(a, b)| (a - b).abs() < 1e-3), "{p:?}");
+    }
+    let kept = d.join("kept.dng");
+    raw::keep(&file, "x.dng", &kept).unwrap();
+    let kept = std::fs::read(kept).unwrap();
+    let again = raw::decode(&kept, &Head::of(&kept).unwrap(), None).unwrap().image;
+    assert!(again.data == made.data);
+}
+
 /// The dark holder is cut off, a dense part of the picture is not.
 #[test]
 fn the_holder_around_the_film_is_cut_off() {

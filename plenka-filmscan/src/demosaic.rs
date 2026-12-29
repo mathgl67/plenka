@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A camera's mosaic, one color a pixel, made a picture (Bayer's filters).
+//! A camera's mosaic, one color a pixel, made a picture: Bayer's filters here,
+//! Fujifilm's X-Trans in `xtrans.rs`.
 //!
 //! Green first, along the rows and the columns by the gradient-corrected means of
 //! Hamilton and Adams, both weighted by how little each direction changes around the
@@ -10,6 +11,13 @@
 //! products of `f32`: the same bits everywhere.
 
 use rayon::prelude::*;
+
+mod xtrans;
+pub use xtrans::{is_xtrans, xtrans, LEAST as LEAST_XTRANS};
+
+/// The colors of a mosaic over 6 x 6 pixels, `[row][column]`: an X-Trans' whole, a Bayer's three
+/// times each way.
+pub type Filters = [[u8; 6]; 6];
 
 /// The colors of a mosaic's four pixels, `[row][column]`: 0 red, 1 green, 2 blue.
 pub type Pattern = [[u8; 2]; 2];

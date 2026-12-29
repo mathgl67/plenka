@@ -13,7 +13,7 @@ use crate::tiff::Exposure;
 use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::color::{camera_to_srgb, Matrix};
-use plenka_filmscan::demosaic::{bayer, is_bayer, Pattern, LEAST};
+use plenka_filmscan::demosaic::{bayer, is_bayer, is_xtrans, xtrans, Filters, Pattern, LEAST, LEAST_XTRANS};
 use rawler::decoders::{Decoder, RawDecodeParams};
 use rawler::imgop::xyz::Illuminant;
 use rawler::rawimage::{RawImage, RawImageData, RawPhotometricInterpretation};
@@ -102,6 +102,23 @@ fn opened<T>(d: &[u8], f: impl FnOnce(&RawSource, &dyn Decoder) -> Result<T>) ->
     .unwrap_or_else(|_| bail!("a raw file that cannot be read: damaged, or of a kind not known"))
 }
 
+fn is_dng(d: &[u8]) -> bool {
+    Tags::of(d).is_some_and(|t| t.first(50706).is_some())
+}
+
+/// The sensor's values and its filters.
+fn sensor(source: &RawSource, decoder: &dyn Decoder, dng: bool) -> Result<RawImage> {
+    let mut r = decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e))?;
+    // rawler 0.8 moves a DNG's filters by its active area the wrong way: nothing for the 2
+    // pixels of Bayer's, another place for the 6 of an X-Trans (`a_raw_of_an_x_trans`).
+    let at = r.active_area.map(|a| a.p);
+    if let (true, RawPhotometricInterpretation::Cfa(c), Some(at)) = (dng, &mut r.photometric, at) {
+        let back = |v: usize, n: usize| if n == 0 { 0 } else { (n - 2 * v % n) % n };
+        c.cfa = c.cfa.shift(back(at.x, c.cfa.width), back(at.y, c.cfa.height));
+    }
+    Ok(r)
+}
+
 fn refused(e: &rawler::RawlerError) -> anyhow::Error {
     // It repeats what the file says.
     let why: String = e.to_string().chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
@@ -130,9 +147,47 @@ fn part(r: &RawImage) -> Result<Part> {
 /// How the pixels are laid.
 enum Kind {
     Gray,
-    Mosaic(Pattern),
+    Mosaic(Mosaic),
     /// The three colors at each pixel (a linear DNG).
     Whole,
+}
+
+/// A sensor's filters.
+struct Mosaic {
+    colors: Filters,
+    /// The side of the blocks that have every color: 2, Bayer's; 3, Fujifilm's X-Trans.
+    side: usize,
+}
+
+impl Mosaic {
+    fn bayer(&self) -> Pattern {
+        std::array::from_fn(|j| std::array::from_fn(|i| self.colors[j][i]))
+    }
+
+    fn color(&self, x: usize, y: usize) -> usize {
+        usize::from(self.colors[y % 6][x % 6])
+    }
+
+    /// Each block of the rows `rows` (as many as its side, `w` wide), from row `y`: `f`
+    /// given its pixels, value and color.
+    fn blocks(&self, rows: &[f32], w: usize, y: usize, mut f: impl FnMut(&[(f32, usize)])) {
+        let n = self.side;
+        let mut block = [(0f32, 0usize); 9];
+        for x in (0..w / n).map(|k| k * n) {
+            for (k, b) in block[..n * n].iter_mut().enumerate() {
+                let (i, j) = (x + k % n, k / n);
+                *b = (rows[j * w + i], self.color(i, y + j));
+            }
+            f(&block[..n * n]);
+        }
+    }
+}
+
+/// The most of each color in a block.
+fn most(block: &[(f32, usize)]) -> [f32; 3] {
+    let mut most = [0f32; 3];
+    block.iter().for_each(|&(v, c)| most[c] = most[c].max(v));
+    most
 }
 
 fn kind(r: &RawImage, x: usize, y: usize) -> Result<Kind> {
@@ -141,9 +196,17 @@ fn kind(r: &RawImage, x: usize, y: usize) -> Result<Kind> {
         RawPhotometricInterpretation::LinearRaw if r.cpp == 1 => Ok(Kind::Gray),
         RawPhotometricInterpretation::LinearRaw if r.cpp == 3 => Ok(Kind::Whole),
         RawPhotometricInterpretation::Cfa(c) if r.cpp == 1 => {
-            let p: Pattern = std::array::from_fn(|j| std::array::from_fn(|i| c.cfa.color_at(y + j, x + i) as u8));
-            ensure!((c.cfa.width, c.cfa.height) == (2, 2) && is_bayer(&p) && r.fuji_rotation_width.is_none(), "a sensor whose filters are not Bayer's (Fujifilm's X-Trans…), not read yet: save it as a TIFF first");
-            Ok(Kind::Mosaic(p))
+            let colors: Filters = std::array::from_fn(|j| std::array::from_fn(|i| c.cfa.color_at(y + j, x + i) as u8));
+            let mosaic = match (c.cfa.width, c.cfa.height) {
+                (2, 2) => Mosaic { colors, side: 2 },
+                _ => Mosaic { colors, side: 3 },
+            };
+            let known = match mosaic.side {
+                2 => is_bayer(&mosaic.bayer()),
+                _ => (c.cfa.width, c.cfa.height) == (6, 6) && is_xtrans(&colors) && r.width.min(r.height) >= 2 * LEAST_XTRANS,
+            };
+            ensure!(known && r.fuji_rotation_width.is_none(), "a sensor whose filters are neither Bayer's nor X-Trans, not read: save it as a TIFF first");
+            Ok(Kind::Mosaic(mosaic))
         }
         _ => bail!("a raw file of {} values a pixel, not read", r.cpp),
     }
@@ -236,12 +299,13 @@ fn window(r: &RawImage, whole: Part) -> Result<Part> {
 
 /// What the raw file `d` says.
 pub fn head(d: &[u8]) -> Result<Head> {
+    let dng = is_dng(d);
     opened(d, |source, decoder| {
         let params = RawDecodeParams::default();
         // Its size first, for the memory.
         let r = decoder.raw_image(source, &params, true).map_err(|e| refused(&e))?;
         check_size(r.width as u64 * r.height as u64, d.len())?;
-        let r = decoder.raw_image(source, &params, false).map_err(|e| refused(&e))?;
+        let r = sensor(source, decoder, dng)?;
         let whole = part(&r)?;
         let kind = kind(&r, whole.0, whole.1)?;
         let gray = matches!(kind, Kind::Gray);
@@ -275,7 +339,7 @@ fn matrix(r: &RawImage) -> Option<Matrix> {
 /// The pixels of the raw file `d`: 16 bits, linear, the channels the sensor's, from its
 /// black to its white, brought to the roll's exposure where it is a `negative`.
 pub fn decode(d: &[u8], head: &Head, negative: Option<Negative>) -> Result<Decoded> {
-    let r = opened(d, |source, decoder| decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e)))?;
+    let r = opened(d, |source, decoder| sensor(source, decoder, is_dng(d)))?;
     let part = head.raw.as_ref().context("not a raw file")?.part;
     let (x, y, w, h) = part;
     let kind = kind(&r, x, y)?;
@@ -294,17 +358,18 @@ pub fn decode(d: &[u8], head: &Head, negative: Option<Negative>) -> Result<Decod
             let means = means(&v, w, &p);
             let even = means.map(|m| if m > 0.0 && means[1] > 0.0 { ((means[1] / m) as f32).clamp(1.0 / 16.0, 16.0) } else { 1.0 });
             v.par_chunks_mut(w).enumerate().for_each(|(j, row)| {
-                let gains = p[j % 2].map(|c| even[usize::from(c)]);
-                row.iter_mut().enumerate().for_each(|(i, v)| *v *= gains[i % 2]);
+                let gains = p.colors[j % 6].map(|c| even[usize::from(c)]);
+                row.iter_mut().enumerate().for_each(|(i, v)| *v *= gains[i % 6]);
             });
-            let made = bayer(&v, w, h, p, |rgb| {
+            let make = |rgb: [f32; 3]| {
                 let seen: [f32; 3] = std::array::from_fn(|c| rgb[c] / even[c]);
                 let [r, g, b] = match negative {
                     Some(n) => full.held(seen, n).map(word),
                     None => seen.map(word),
                 };
                 [r[0], r[1], g[0], g[1], b[0], b[1]]
-            });
+            };
+            let made = if p.side == 2 { bayer(&v, w, h, p.bayer(), make) } else { xtrans(&v, w, h, &p.colors, make) };
             (ColorFormat::Rgb48, made.into_flattened(), full.film)
         }
     };
@@ -312,19 +377,19 @@ pub fn decode(d: &[u8], head: &Head, negative: Option<Negative>) -> Result<Decod
 }
 
 /// The mean of each color of a mosaic.
-fn means(v: &[f32], w: usize, p: &Pattern) -> [f64; 3] {
+fn means(v: &[f32], w: usize, p: &Mosaic) -> [f64; 3] {
     // Added row by row, in order: the same whatever the threads.
-    let rows: Vec<[f64; 2]> = v.par_chunks(w).map(|row| row.iter().enumerate().fold([0.0; 2], |mut s, (i, &v)| {
-        s[i % 2] += f64::from(v);
-        s
-    })).collect();
+    let rows: Vec<[f64; 3]> = v.par_chunks(w).enumerate().map(|(j, row)| {
+        let colors = p.colors[j % 6].map(usize::from);
+        row.iter().enumerate().fold([0.0; 3], |mut s, (i, &v)| {
+            s[colors[i % 6]] += f64::from(v);
+            s
+        })
+    }).collect();
     let mut sum = [0.0; 3];
-    for (j, row) in rows.iter().enumerate() {
-        for i in 0..2 {
-            sum[usize::from(p[j % 2][i])] += row[i];
-        }
-    }
-    [sum[0], sum[1] / 2.0, sum[2]]
+    rows.iter().for_each(|row| (0..3).for_each(|c| sum[c] += row[c]));
+    // Greens to a red: 2, or 20 to 8.
+    [sum[0], sum[1] / if p.side == 2 { 2.0 } else { 2.5 }, sum[2]]
 }
 
 /// The level from which a value is the sensor's most.
@@ -375,7 +440,7 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     /// The share of the film over its clearest level: dust, hot pixels, the edges of the bare light.
     const OVER: f64 = 0.005;
     let raw = head(d)?.raw.context("not a raw file")?;
-    let r = opened(d, |source, decoder| decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e)))?;
+    let r = opened(d, |source, decoder| sensor(source, decoder, is_dng(d)))?;
     let Kind::Mosaic(p) = kind(&r, raw.part.0, raw.part.1)? else { bail!("not a sensor's values") };
     let v = scaled(&r, raw.part)?;
     drop(r);
@@ -383,24 +448,20 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     let full = full(&v, w, &p);
     let bin = |v: f32| ((v.max(1e-6).log2() + STOPS as f32) * PARTS as f32).clamp(0.0, (BINS - 1) as f32) as usize;
     // One row of blocks in four is enough.
-    let counts: Vec<[[u32; BINS]; 3]> = v.par_chunks_exact(8 * w).map(|rows| {
+    let counts: Vec<[[u32; BINS]; 3]> = v.par_chunks_exact(4 * p.side * w).enumerate().map(|(k, rows)| {
         let mut n = [[0; BINS]; 3];
-        let (a, b) = rows[..2 * w].split_at(w);
-        for (a, b) in a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0) {
-            let mut most = [0f32; 3];
-            for (v, c) in [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])] {
-                most[usize::from(c)] = most[usize::from(c)].max(v);
-            }
+        p.blocks(&rows[..p.side * w], w, 4 * p.side * k, |block| {
+            let most = most(block);
             let bare = most[full.least] >= full.light && most.iter().any(|&v| v >= FULL);
             if !bare {
                 (0..3).for_each(|c| n[c][bin(most[c])] += 1);
             }
-        }
+        });
         n
     }).collect();
     let n: [Vec<u32>; 3] = std::array::from_fn(|c| (0..BINS).map(|k| counts.iter().map(|n| n[c][k]).sum()).collect());
     let film: u32 = n[0].iter().sum();
-    let blocks = counts.len() * (w / 2);
+    let blocks = counts.len() * (w / p.side);
     // Nothing but light past the sensor's most: the film is there too.
     let white = f64::from(film) < 0.05 * blocks as f64;
     let top = n.iter().filter_map(|n| {
@@ -415,20 +476,15 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     Ok(Levels { exposure: raw.exposure, spread: n.map(|n| n.iter().map(|&n| n as f32 / most).collect()), clear, burnt: white || clear >= 0.0 || full.film >= super::BURNT })
 }
 
-fn full(v: &[f32], w: usize, p: &Pattern) -> Full {
+fn full(v: &[f32], w: usize, p: &Mosaic) -> Full {
     let blocks = |f: &(dyn Fn([f32; 3]) -> usize + Sync)| -> usize {
-        v.par_chunks_exact(2 * w).map(|two| {
-            let (a, b) = two.split_at(w);
-            a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).map(|(a, b)| {
-                let mut most = [0f32; 3];
-                for (v, c) in [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])] {
-                    most[usize::from(c)] = most[usize::from(c)].max(v);
-                }
-                f(most)
-            }).sum::<usize>()
+        v.par_chunks_exact(p.side * w).enumerate().map(|(k, rows)| {
+            let mut n = 0;
+            p.blocks(rows, w, p.side * k, |block| n += f(most(block)));
+            n
         }).sum()
     };
-    let n = (v.len() / 4).max(1);
+    let n = (v.len() / (p.side * p.side)).max(1);
     let m = means(v, w, p);
     let least = (0..3).min_by(|&a, &b| m[a].total_cmp(&m[b])).unwrap_or(0);
     // Its highest level, dust and hot pixels aside: a thousandth of the picture is over it.
@@ -454,15 +510,15 @@ fn full(v: &[f32], w: usize, p: &Pattern) -> Full {
     let light = (CLEAREST * top as f32) as usize;
     let film: usize = counts[..light].iter().sum();
     // By the clear film the sensor holds: near what it does not.
-    let sums: Vec<[f64; 3]> = v.par_chunks_exact(2 * w).map(|two| {
-        let (a, b) = two.split_at(w);
-        a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).fold([0.0; 3], |mut s, (a, b)| {
-            let four = [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])];
-            if four.iter().all(|&(v, _)| v < 0.9) && four.iter().any(|&(v, _)| v > 0.4) {
-                four.iter().for_each(|&(v, c)| s[usize::from(c)] += f64::from(v) / if c == 1 { 2.0 } else { 1.0 });
+    let sums: Vec<[f64; 3]> = v.par_chunks_exact(p.side * w).enumerate().map(|(k, rows)| {
+        let mut s = [0.0; 3];
+        p.blocks(rows, w, p.side * k, |block| {
+            if block.iter().all(|&(v, _)| v < 0.9) && block.iter().any(|&(v, _)| v > 0.4) {
+                let of: [usize; 3] = std::array::from_fn(|c| block.iter().filter(|b| b.1 == c).count());
+                block.iter().for_each(|&(v, c)| s[c] += f64::from(v) / of[c] as f64);
             }
-            s
-        })
+        });
+        s
     }).collect();
     let sum = sums.iter().fold([0.0; 3], |s, v| std::array::from_fn(|c| s[c] + v[c]));
     let ratios = sum.map(|v| if sum[least] > 0.0 { (v / sum[least]) as f32 } else { 0.0 });
@@ -473,6 +529,14 @@ fn full(v: &[f32], w: usize, p: &Pattern) -> Full {
 /// loss.
 pub fn keep(d: &[u8], name: &str, path: &Path) -> Result<()> {
     use rawler::dng::{convert::{convert_raw_source, ConvertParams}, CropMode, DngCompression, DngPhotometricConversion};
+    // Read by rawler, an X-Trans' filters would be written at another place ([`sensor`]).
+    let as_it_is = is_dng(d) && opened(d, |source, decoder| {
+        let r = decoder.raw_image(source, &RawDecodeParams::default(), true).map_err(|e| refused(&e))?;
+        Ok(matches!(&r.photometric, RawPhotometricInterpretation::Cfa(c) if c.cfa.width > 2))
+    })?;
+    if as_it_is {
+        return crate::atomic::write_in_roll(path, d).with_context(|| format!("write {}", path.display()));
+    }
     let params = ConvertParams {
         embedded: false,
         compression: DngCompression::Lossless,

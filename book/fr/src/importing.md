@@ -75,9 +75,8 @@ Pour voir les vues à mesure que vous les prenez, faites
 
 Les négatifs couleur sont expérimentaux : ils n'ont pas encore été essayés sur de vrais.
 Les diapositives prennent la balance des blancs et les couleurs de l'appareil. Il n'y a
-pas d'infrarouge : enlevez la poussière avec [`--dust`](dust.md). Les capteurs qui ne
-sont pas de Bayer (X-Trans de Fujifilm) ne sont pas encore lus : importez des TIFF
-faits à partir d'eux.
+pas d'infrarouge : enlevez la poussière avec [`--dust`](dust.md). Les capteurs X-Trans
+de Fujifilm sont lus comme les autres (essayé sur un X-T3).
 
 ### Quel côté du film
 
