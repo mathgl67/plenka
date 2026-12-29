@@ -26,6 +26,11 @@
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the
   preview's. `--device` also takes the USB port shown by `plenka list`
   (`04b8:0151@1.4`), for two of the same model: `VID:PID` alone is refused then.
+- **Ctrl+C stops a scan cleanly** on the command line, between two blocks, the scanner's
+  carriages sent home; so does SIGTERM. A second one quits at once. The exit code
+  is then 130 (143), not 0. A V600 was left stuck. Thanks to afternoonwork (issue #1).
+- `plenka` no longer crashes in the middle of its work when the program reading its
+  messages (`2>&1 | tee`) ends first.
 
 ## 0.5.0 (2026-12-28)
 

@@ -43,6 +43,7 @@ pub mod history;
 pub mod icc;
 pub mod imageops;
 pub mod import;
+pub mod interrupt;
 pub mod library;
 mod ljpeg;
 pub mod output;

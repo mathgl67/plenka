@@ -144,34 +144,34 @@ impl<B: Bus + ?Sized> Bus for Box<B> {
 /// Every exchange printed to stderr, the image told by its length.
 impl<B: Bus> Bus for Trace<B> {
     fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
-        eprintln!("> {value:04x} {index:04x}: {}", hex(data));
+        trace!("> {value:04x} {index:04x}: {}", hex(data));
         self.0.control_out(value, index, data)
     }
 
     fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
         let r = self.0.control_in(value, index, len);
         match &r {
-            Ok(d) => eprintln!("< {value:04x} {index:04x}: {}", hex(d)),
-            Err(e) => eprintln!("< {value:04x} {index:04x}: error: {e}"),
+            Ok(d) => trace!("< {value:04x} {index:04x}: {}", hex(d)),
+            Err(e) => trace!("< {value:04x} {index:04x}: error: {e}"),
         }
         r
     }
 
     fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
-        eprintln!("> bulk: {}", hex(data));
+        trace!("> bulk: {}", hex(data));
         self.0.bulk_out(data)
     }
 
     fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
         let r = self.0.bulk_in(len, into);
-        eprintln!("< bulk: {len} bytes{}", r.as_ref().err().map_or(String::new(), |e| format!(", error: {e}")));
+        trace!("< bulk: {len} bytes{}", r.as_ref().err().map_or(String::new(), |e| format!(", error: {e}")));
         r
     }
 
     fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
         let r = self.0.interrupt(timeout);
         if let Ok(Some(b)) = &r {
-            eprintln!("< interrupt: {b:02x}");
+            trace!("< interrupt: {b:02x}");
         }
         r
     }

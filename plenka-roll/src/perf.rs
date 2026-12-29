@@ -321,7 +321,7 @@ fn record(ctx: Option<Ctx>, stage: &'static str, took: Duration, pixels: u64, st
         engine: engine.to_string(),
     };
     if *TRACE {
-        eprintln!("perf: {}", r.describe());
+        crate::progress::tell(&format!("perf: {}\n", r.describe()));
     }
     let mut s = state();
     let State { writer, gpu, .. } = &mut *s;

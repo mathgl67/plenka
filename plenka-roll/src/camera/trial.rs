@@ -4,7 +4,7 @@
 //! `plenka dev camera`: what a camera says, and each thing a session does, tried apart.
 
 use super::{connect, free_name, keep, nearest, COMES, NOT_DRIVEN};
-use crate::progress::Report;
+use crate::progress::{Cancelled, Report};
 use anyhow::{bail, Context, Result};
 use plenka_drivers::ptp::{self, Bus, Dial, Tethered};
 use std::path::{Path, PathBuf};
@@ -100,6 +100,9 @@ fn run(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
         if receive(camera, &t.output, COMES, Some(QUIET), r)? == 0 {
             bail!("the camera released, but no picture came");
         }
+        if r.cancelled() {
+            return Err(Cancelled.into());
+        }
     }
     if !t.wait.is_zero() {
         r.line(format!("release the shutter: the pictures are waited for {} s", t.wait.as_secs()));
@@ -134,10 +137,10 @@ fn focus(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
 }
 
 /// Write the pictures that come within `limit`, or until none does for `quiet` after one.
-/// How many came.
+/// How many came. Stopped, it still waits for the one just taken.
 fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option<Duration>, r: &dyn Report) -> Result<usize> {
     let (began, mut last, mut count) = (Instant::now(), None::<Instant>, 0);
-    while !r.cancelled() && began.elapsed() < limit && !last.zip(quiet).is_some_and(|(l, q)| l.elapsed() > q) {
+    while !(r.cancelled() && (quiet.is_none() || count > 0)) && began.elapsed() < limit && !last.zip(quiet).is_some_and(|(l, q)| l.elapsed() > q) {
         for number in camera.arrived()? {
             let t = Instant::now();
             let p = camera.fetch(number)?;
@@ -178,6 +181,21 @@ mod tests {
         assert!(d.join("seen.before.jpg").exists() && d.join("seen.jpg").exists());
         // The raw file and its JPEG: all that a release gives is waited for.
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn stopped_it_keeps_the_picture_just_taken() {
+        struct Stopped;
+        impl Report for Stopped {
+            fn event(&self, _: crate::progress::Event<'_>) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+        let d = tmp_dir("trial-stopped");
+        let e = on(FujiCamera::with(|c| c.file = b"raw".to_vec()), &Trial { shoot: 3, output: d.join("out"), ..Trial::default() }, &Stopped).unwrap_err();
+        assert!(e.is::<Cancelled>(), "{e:#}");
+        assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 1);
     }
 
     #[test]

@@ -282,8 +282,12 @@ a library (the GUI is to use it too).
   14 days; the CLI's `PLENKA_PERF`), summed up by `plenka dev perf`.
   Measured figures and findings: `docs/performance.md`. A new slow step
   gets a stage.
+- **`interrupt.rs`:** Ctrl+C and SIGTERM stop the CLI's work through
+  `Stderr::cancelled` (exit code 130, 143), the second one ends it; only for the
+  commands of `stops` (`plenka-cli/src/main.rs`): add there one that asks `cancelled()`.
 - **`progress.rs`:** work reports through `&dyn Report` (`Event`s,
-  `cancelled()`), never `eprintln!`; the CLI passes `Stderr`, which prints
+  `cancelled()`), never `eprintln!`, which panics once stderr's reader is gone
+  (`tell` does not); the CLI passes `Stderr`, which prints
   what `plenka` always printed. Transfers are `Event::Transfer { got,
   total }` (bytes; `Stderr` rewrites one line). A cancelled job, scans
   included, ends with `Err(Cancelled)`; the CLI prints "Cancelled.".

@@ -106,8 +106,15 @@ pub fn printable(text: &str) -> String {
     text.chars().map(|c| if c.is_control() && !matches!(c, '\n' | '\t') { '\u{fffd}' } else { c }).collect()
 }
 
+/// Write `text` on stderr. Whoever read it may be gone (`2>&1 | tee`, ended by the same
+/// Ctrl+C): `eprintln!` would then panic, a scan left in the middle of a transfer.
+pub fn tell(text: &str) {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(text.as_bytes());
+}
+
 /// The command line's report: every event printed on stderr, a transfer
-/// as one line rewritten in place.
+/// as one line rewritten in place; stopped by Ctrl+C where [`crate::interrupt`] listens.
 pub struct Stderr;
 
 /// A transfer's line is on the terminal, unfinished.
@@ -117,13 +124,27 @@ impl Report for Stderr {
     fn event(&self, e: Event<'_>) {
         if let Event::Transfer { .. } = e {
             TRANSFER_SHOWN.store(true, Ordering::Relaxed);
-            eprint!("\r  {}", printable(&e.to_string()));
+            tell(&format!("\r  {}", printable(&e.to_string())));
             return;
         }
         if TRANSFER_SHOWN.swap(false, Ordering::Relaxed) {
-            eprintln!();
+            tell("\n");
         }
-        eprintln!("{}", printable(&e.to_string()));
+        tell(&format!("{}\n", printable(&e.to_string())));
+    }
+
+    fn cancelled(&self) -> bool {
+        crate::interrupt::came().is_some()
+    }
+
+    fn halt(&self) -> Option<&dyn Halt> {
+        Some(self)
+    }
+}
+
+impl Halt for Stderr {
+    fn halted(&self) -> bool {
+        self.cancelled()
     }
 }
 
