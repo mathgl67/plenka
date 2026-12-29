@@ -37,3 +37,15 @@ PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
 - **Autofocus:** `0xD208` = `0x0200` and `0x100E`; in the live view it fails and the picture
   freezes; after it, the camera stays busy, then stopped answering any writing until turned
   off. Not to be used: the focus can be searched by the lens' place.
+
+## What libgphoto2 says
+
+Read in its source (LGPL-2.1-or-later, `camlibs/ptp2`), not tried here yet:
+
+- **Live view:** its picture is described (`0x1008`), read, then deleted, each time; it is
+  stopped before a release.
+- **`0xD208`:** `0x0200` half press, `0x0004` lets it go, `0x0300` releases, `0x0304` releases
+  and lets go, `0x0500` and `0x000C` begin and end a bulb exposure.
+- **`0xD209`:** 1 focusing, 2 focused, 3 not; let go (`0x0004`) after a failure.
+- **Long exposures:** from 10 s, twice the time is waited for: the camera takes a dark picture
+  too (`0xD322`, its setting).
