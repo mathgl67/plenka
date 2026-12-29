@@ -179,10 +179,64 @@ fn proposed_stopped_and_dropped() {
     h.get_by_label_contains("the disk is full");
     // Some could not be: they stay, and why.
     let failed = vec![(d.join("neg.tif"), "the file changed meanwhile".to_string())];
-    h.state_mut().import_told(&ctx, Msg::Imported { round, result: Ok(plenka_roll::import::Imported { failed, stopped: true, ..Default::default() }) });
+    h.state_mut().import_told(&ctx, Msg::Imported { round, result: Ok(Box::new(plenka_roll::import::Imported { failed, stopped: true, ..Default::default() })) });
     h.run_steps(3);
     h.get_by_label("Not imported: 1 picture");
     h.get_by_label("the file changed meanwhile");
     click(&mut h, "Cancel");
     assert!(h.state().importing.is_none());
+}
+
+/// A camera in the scanner's place: its folder watched, each picture that arrives joins
+/// the roll with the settings it needs; one that is no picture is told, and stops nothing.
+#[test]
+fn a_camera_s_pictures_join_the_roll_as_they_arrive() {
+    let d = plenka_roll::testutil::tmp_dir("gui-watch");
+    let (card, roll) = (d.join("card"), d.join("2026-040"));
+    std::fs::create_dir(&card).unwrap();
+    write(&card.join("0.tif"), 9, false);
+    let mut h = harness(roll.clone(), false);
+    h.state_mut().screen = Screen::Scan;
+    h.run_steps(3);
+    click(&mut h, "Camera");
+    // Asked in their order: the format, then the folder.
+    let off = |h: &Harness<'_, App>| h.get_by_label("Watch the folder").accesskit_node().is_disabled();
+    assert!(off(&h));
+    h.get_by_label_contains("Choose the film's format");
+    let scan = &mut h.state_mut().scan;
+    (scan.frame_size, scan.film) = ("135".into(), crate::scan::Film::Slide);
+    h.run_steps(3);
+    h.get_by_label_contains("Choose the folder the camera's");
+    std::fs::create_dir(&roll).unwrap();
+    h.state_mut().scan.camera.folder = Some(roll.clone());
+    h.run_steps(3);
+    h.get_by_label_contains("This is the roll's own folder");
+    h.state_mut().scan.camera.folder = Some(card.clone());
+    h.run_steps(3);
+    h.get_by_label("Also the picture there already");
+    assert!(!off(&h));
+    click(&mut h, "Watch the folder");
+    assert!(h.state().scan.watching() && h.state().files_busy());
+    // The one there already is left; the next opens the sheet.
+    write(&card.join("1.tif"), 1, false);
+    wait(&mut h, "the first picture", |a| a.frames.len() == 1);
+    h.run_steps(3);
+    let a = h.state();
+    assert!(a.screen == Screen::Roll && a.scan.badge().as_deref() == Some("1") && a.errors.is_empty());
+    assert!(a.resolved.as_ref().unwrap().roll.film == RollFilm::Slide);
+    // What is set meanwhile is kept, and the next frame shown as it is.
+    h.state_mut().settings.roll.insert("exposure".into(), toml::Value::Float(0.5));
+    std::fs::write(card.join("2.tif"), "no picture").unwrap();
+    write(&card.join("3.tif"), 3, false);
+    wait(&mut h, "the next one", |a| a.frames.len() == 2);
+    let a = h.state();
+    assert_eq!(a.settings.roll["exposure"].as_float(), Some(0.5));
+    assert_eq!(a.settings.frames[&2]["exposure"].as_integer(), Some(0));
+    wait(&mut h, "the bad one", |a| matches!(&a.scan.status, Some(Err(e)) if e.starts_with("2.tif")));
+    // Nothing holds the window between two pictures; another roll ends it.
+    assert!(!h.state().scan.taking());
+    let (ctx, other) = (h.ctx.clone(), d.join("other"));
+    h.state_mut().open_folder(&ctx, &other);
+    wait(&mut h, "the end", |a| !a.scan.watching());
+    assert_eq!(h.state().scan.status.clone().unwrap().unwrap(), "2 pictures added to the roll");
 }

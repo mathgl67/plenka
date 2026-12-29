@@ -9,9 +9,13 @@
   plenka's own scans, with the infrared of a four-channel TIFF. Pictures dropped on the
   window are imported too.
 - **Import a camera's raw files** (NEF, CR3, ARW, DNG…): film photographed with a digital
-  camera. The holder around it is cut off, film that saturates the sensor is told, and
+  camera. The holder around it is cut off, the resolution is measured on the pictures'
+  edges, exposures that differ are made alike, film that saturates the sensor is told, and
   `--keep-raw` keeps the raw files in the roll as DNG. Color negatives are experimental;
   X-Trans sensors are not read yet.
+- **Film photographed frame by frame**: the Scan screen takes a camera in the scanner's
+  place, watching the folder its program saves in; each picture joins the roll as it comes
+  (`plenka import --watch`). Not tried with a camera connected yet: reports are welcome.
 - **The guide says which side of the film to scan**: the emulsion towards the
   sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the

@@ -136,6 +136,16 @@ pub fn write_scan(w: impl Write, img: &Image, meta: &ScanMeta, c: Compression) -
     if let Some(d) = &meta.date {
         tags.push((306, Val::Ascii(d.clone())));
     }
+    if let Some(e) = &meta.exposure {
+        tags.push((33434, Val::Rational(vec![e.time])));
+        if e.aperture.0 > 0 {
+            tags.push((33437, Val::Rational(vec![e.aperture])));
+        }
+        if e.iso > 0 {
+            // SHORT, as EXIF has it, where it holds.
+            tags.push((34855, u16::try_from(e.iso).map_or_else(|_| Val::Long(vec![e.iso]), |v| Val::Short(vec![v]))));
+        }
+    }
     if let Some((x, y)) = meta.position_mm {
         // In inches (ResolutionUnit), to the micrometre.
         let inch = |mm: f64| ((mm.max(0.0) * 1000.0).round() as u32, 25400);

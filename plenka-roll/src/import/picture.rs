@@ -261,7 +261,7 @@ const MOST_EXPANDED: usize = 4096;
 /// The pixels of a file, not turned yet; and its infrared.
 pub fn decode(d: &[u8], head: &Head) -> Result<(Image, Option<Image>)> {
     if head.raw.is_some() {
-        return Ok((raw::decode(d, head)?.image, None));
+        return Ok((raw::decode(d, head, None)?.image, None));
     }
     if !head.jpeg {
         return Ok(tiff::parse_picture(d)?);

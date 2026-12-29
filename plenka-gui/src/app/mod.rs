@@ -1098,6 +1098,9 @@ impl eframe::App for App {
                 self.step_header(ui);
                 egui::ScrollArea::vertical().show(ui, |ui| self.scan.controls(ui, &self.work.tx));
             });
+            if std::mem::take(&mut self.scan.camera.begin) {
+                self.start_watch(&ctx);
+            }
             egui::CentralPanel::default().show(ui, |ui| {
                 if self.dir.is_none() { self.no_roll(ui) } else { self.scan.preview_ui(ui) }
                 self.show_toast(ui);
@@ -1167,7 +1170,7 @@ impl eframe::App for App {
 
 /// An error's line in the interface's language, where it is one of those
 /// often met: what it is about, then why. The report keeps the line as it is.
-fn in_words(line: &str) -> String {
+pub(crate) fn in_words(line: &str) -> String {
     if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
         return format!("{}: {}", tr!("frame {}", n), in_words(why));
     }

@@ -10,6 +10,9 @@ planche montre les vues au fil de la numérisation.
 Le panneau suit le travail en cinq étapes, celle à faire maintenant marquée :
 le rouleau, le film, l'aperçu, les vues à vérifier, la numérisation.
 
+En haut, **Scanner** ou **Appareil** : avec un appareil photo, le panneau est
+[un autre](#avec-un-appareil-photo).
+
 Avec plusieurs scanners branchés, **Scanner**, en haut, en choisit un, gardé pour les
 fois suivantes ; deux du même modèle sont montrés avec leur port USB. **Actualiser** les
 cherche de nouveau. Les vues sont toujours numérisées sur le scanner de l'aperçu : après
@@ -119,6 +122,33 @@ le lot suivant va dans le rouleau ouvert.
 
 L'écran se souvient de ses réglages et de la taille de la fenêtre pour la
 prochaine fois.
+
+## Avec un appareil photo
+
+**Appareil** sert au film photographié avec un appareil numérique : chaque image rejoint le
+rouleau quand vous la prenez, inversée et montrée sur la planche. Une vue floue ou mal
+placée se voit donc pendant que le film est encore là. plenka ne pilote pas l'appareil :
+son logiciel (celui du fabricant, ou `gphoto2`) enregistre les images dans un dossier, que
+plenka surveille.
+
+> [!NOTE]
+> Essayé avec des raws copiés dans le dossier, pas encore avec un appareil branché. Si vous
+> vous en servez avec le vôtre, [dites-nous](https://github.com/mathgl67/plenka/issues)
+> comment cela s'est passé, avec l'appareil et le logiciel.
+
+1. **Rouleau** : comme plus haut.
+2. **Film** : le film et son **format**, d'où la résolution est calculée.
+3. **Images** : le dossier où le logiciel de l'appareil enregistre, pas celui du rouleau.
+   Les images déjà là sont laissées, sauf si vous cochez **Aussi les … images déjà là**.
+   **Les garder dans le rouleau, en DNG** garde les raws à côté des scans.
+4. **Surveiller le dossier**. La planche s'ouvre à la première image. **Numériser**, dans la
+   colonne de gauche, dit combien sont arrivées, et son panneau a **Arrêter la
+   surveillance**.
+
+Une vue dont le film sature l'appareil est signalée aussitôt : exposez moins et refaites-la.
+Un JPEG enregistré à côté d'un raw est laissé de côté. Ouvrir un autre rouleau met fin à la
+surveillance. Comment exposer, et quel côté du film photographier : voir
+[Film photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique).
 
 > [!TIP]
 > Les porte-films d'Epson ramassent la poussière. Avec le nettoyage

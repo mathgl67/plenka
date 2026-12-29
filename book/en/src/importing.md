@@ -46,19 +46,27 @@ Import the raw files (NEF, CR2, CR3, ARW, RW2, ORF, PEF, DNG…), not the camera
 a JPEG has too few values left to be inverted. In a folder, the JPEG written beside a raw
 file is left out.
 
-- **The holder** around the film is cut off, and the resolution is worked out from what
-  is left and the film's format. Where the film does not fill the picture and no holder
-  shows, give `--resolution` for an exact one.
+- **The holder** around the film is cut off.
+- **One resolution for the roll**, the camera staying in place: measured on the edges of
+  the pictures where clear film shows around them, else worked out from what the holder
+  lets through and the film's format. `--resolution` gives your own. A picture taken from
+  another distance keeps its own.
 - **Expose for the film's base**, the clearest part of a negative, as high as it goes
   without saturating; the bare light around it and in the perforations may saturate.
-  plenka warns of film that does: what is lost there cannot be brought back.
-- **Same settings for the whole roll**: manual exposure, one aperture and one focus.
-  The frames are analysed together, and a change of exposure is not made up for yet.
+  plenka warns of film that does. In black and white, what the green lost is found again
+  by the red or the blue, as long as one of them holds; in color, it is lost.
+- **Exposures may differ** in a roll of negatives: they are brought to the shortest, by
+  the time, the aperture and the ISO in the files. Import the roll at once: frames added
+  later are brought to the exposure of those already there, and one exposed less may lose its
+  clearest parts, which plenka tells (a folder watched leaves two stops for that). Keep one aperture and one focus.
 - **Emulsion towards the lens**, so that the picture is not taken through the film's
   base: see [Which side of the film](#which-side-of-the-film).
 - **Keep them in the roll, as DNG** (`--keep-raw`) puts the raw file beside its scan, as
   `NN-raw.dng`: the sensor's values unchanged, to make the scan again from. It follows
   the frame when it is renumbered, protected or deleted.
+
+To see the frames as you take them, have plenka
+[watch the camera's folder](scan-screen.md#with-a-camera).
 
 Color negatives are experimental: they were not tried on real ones yet. Slides take the
 camera's white balance and colors. There is no infrared: remove the dust with
@@ -118,6 +126,8 @@ names (2 before 10).
   straightened.
 - `--no-ir`: leaves out the infrared.
 - `--keep-raw`: keeps a camera's raw files in the roll too, as `NN-raw.dng`.
+- `--watch`: imports the pictures of a folder, then each one that arrives there, until
+  <kbd>Ctrl</kbd>+<kbd>C</kbd>.
 - `--again`: imports again the pictures the roll has already.
 - `--dry-run`: says what would be imported, and writes nothing.
 

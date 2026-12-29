@@ -233,6 +233,12 @@ impl App {
     /// The next batch: on the Scan screen, Ctrl+P previews the holder for the
     /// roll open, Ctrl+Enter scans the frames found, R turns the preview.
     fn scan_keys(&mut self, ctx: &egui::Context) {
+        if self.scan.camera.chosen {
+            if self.pressed(ctx, Act::Scan) && self.scan.cannot_watch().is_none() {
+                self.start_watch(ctx);
+            }
+            return;
+        }
         if self.pressed(ctx, Act::Preview) && !self.scan.busy() {
             self.scan.preview(&self.work.tx, ctx);
         } else if self.pressed(ctx, Act::Scan) && self.scan.ready() {

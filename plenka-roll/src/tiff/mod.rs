@@ -15,7 +15,7 @@ mod write;
 
 pub use crate::settings::Compression;
 pub use dng::{write_dng, Dng, Preview};
-pub use read::{parse, parse_picture, picture_head, pixel_bytes, read, read_meta, read_place, samples, Fourth, PictureHead};
+pub use read::{dpi, parse, parse_picture, picture_head, pixel_bytes, read, read_meta, read_place, samples, Fourth, PictureHead};
 pub use write::{write, write_scan, write_with_extras};
 pub(crate) use write::{tags_alone, Val};
 
@@ -37,6 +37,41 @@ pub struct ScanMeta {
     /// An imported picture: the file it was, and its checksum (DocumentName
     /// tag; `import.rs`).
     pub original: Option<String>,
+    /// A negative photographed with a camera: the exposure its values are brought to, the
+    /// roll's (ExposureTime, FNumber and ISOSpeedRatings tags).
+    pub exposure: Option<Exposure>,
+}
+
+/// A camera's exposure, as its files say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Exposure {
+    /// Seconds, a fraction.
+    pub time: (u32, u32),
+    /// The f-number, a fraction; 0: not known.
+    pub aperture: (u32, u32),
+    /// 0: not known.
+    pub iso: u32,
+}
+
+impl Exposure {
+    /// Whether its time is one a picture is taken in.
+    pub fn is_real(&self) -> bool {
+        self.time.0 > 0 && self.time.1 > 0 && (1e-5..=3600.0).contains(&(f64::from(self.time.0) / f64::from(self.time.1)))
+    }
+}
+
+/// `1/60 s, f/8, ISO 100`.
+impl std::fmt::Display for Exposure {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let of = |(n, d): (u32, u32)| f64::from(n) / f64::from(d.max(1));
+        let short = |v: f64| format!("{v:.1}").trim_end_matches(".0").to_string();
+        let t = of(self.time);
+        if t >= 0.3 { write!(f, "{} s", short(t))? } else { write!(f, "1/{} s", short(1.0 / t))? }
+        if self.aperture.0 > 0 {
+            write!(f, ", f/{}", short(of(self.aperture)))?;
+        }
+        if self.iso > 0 { write!(f, ", ISO {}", self.iso) } else { Ok(()) }
+    }
 }
 
 /// The maker of `scanner`, a model's name, which begins with it (a camera's too); Epson

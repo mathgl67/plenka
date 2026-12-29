@@ -139,6 +139,9 @@ impl Importing {
             keep_raw: self.keep_raw,
             again: false,
             dry_run: false,
+            watch: false,
+            one_by_one: false,
+            settled: false,
         }
     }
 
@@ -163,7 +166,11 @@ fn verdict(source: &Source, output: &Path, a: &ImportArgs) -> Result<String, Str
         return Err(tr!("Nothing says how its values are read: choose below").into());
     }
     let f = source.asked(output, a).map_err(|e| in_words(&format!("{e:#}")))?;
-    let mut text = tr!("{} x {} px, {} dpi, {}", f.size.0, f.size.1, f.dpi, reading_text(&f.reading));
+    let mut text = match a.resolution {
+        // Measured on the pictures, all together, once imported.
+        None if source.camera() => tr!("{} x {} px, {}", f.size.0, f.size.1, reading_text(&f.reading)),
+        _ => tr!("{} x {} px, {} dpi, {}", f.size.0, f.size.1, f.dpi, reading_text(&f.reading)),
+    };
     if f.infrared {
         text = format!("{text}, {}", tr!("infrared"));
     }

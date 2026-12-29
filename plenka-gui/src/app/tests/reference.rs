@@ -17,7 +17,7 @@ fn scan(h: &mut Harness<'_, App>, d: &Path, k: u32) {
     let path = d.join(format!("r-{k:02}.tiff"));
     std::fs::rename(d.join(format!("{k}.bin")), &path).unwrap();
     let ctx = h.ctx.clone();
-    h.state_mut().scanned(&ctx, Scanned { path, first: false, dir: d.to_path_buf(), black: None, frame_size: None, slide: false, batch: None });
+    h.state_mut().scanned(&ctx, Scanned { path, first: false, dir: d.to_path_buf(), black: None, frame_size: None, slide: false, batch: None, imported: None, warning: None });
     settle(h);
 }
 
@@ -299,7 +299,7 @@ fn a_frame_set_before_it_is_measured() {
     std::fs::rename(d.join("3.bin"), &path).unwrap();
     let ctx = h.ctx.clone();
     let a = h.state_mut();
-    a.scanned(&ctx, Scanned { path: path.clone(), first: false, dir: d.to_path_buf(), black: None, frame_size: None, slide: false, batch: None });
+    a.scanned(&ctx, Scanned { path: path.clone(), first: false, dir: d.to_path_buf(), black: None, frame_size: None, slide: false, batch: None, imported: None, warning: None });
     a.set(Some(3), "contrast", Some(toml::Value::Float(0.2)));
     a.setting_changed("contrast", Some(2));
     assert!(a.work.to_keep.contains(&path));

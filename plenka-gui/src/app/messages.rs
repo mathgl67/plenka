@@ -5,10 +5,13 @@
 //! and rendering started, their messages received.
 
 use super::{App, Frame, Screen};
+use crate::i18n::tr;
 use crate::scan::Scanned;
 use crate::work::{self, Item, Msg, ToApp, Which};
 use eframe::egui;
 use plenka_roll::convert::{AnalysisCache, Dirt, Known, Measured, Proxy, RollAnalysis, RollFrame};
+use plenka_roll::import::ImportArgs;
+use plenka_roll::settings::RollFilm;
 use plenka_roll::settings_file::{SettingsFile, FILE_NAME};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -360,7 +363,7 @@ impl App {
                 m @ (Msg::Picture { .. } | Msg::ImportAt { .. } | Msg::Imported { .. }) => self.import_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
-                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
+                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) | Msg::WatchBegins(_) | Msg::Watched { .. } | Msg::WatchDone(_) => {}
             }
         }
         let new = !scanned.is_empty();
@@ -519,6 +522,10 @@ impl App {
     /// them) and opens the roll, unless it is open; each frame then joins
     /// it, if it is still the roll open, measured as it comes.
     pub(super) fn scanned(&mut self, ctx: &egui::Context, mut s: Scanned) {
+        if let Some(a) = s.imported.take() {
+            self.photographed(ctx, &s, &a);
+            return;
+        }
         let (batch, dir) = (s.batch.take(), s.dir.clone());
         self.join(ctx, s);
         if let Some(batch) = batch
@@ -526,6 +533,52 @@ impl App {
         {
             self.foresee(ctx, batch);
         }
+    }
+
+    /// A camera's picture joined the roll in `s.dir`, imported as `a` says: the settings it
+    /// needs are written here, those of the roll open being the interface's.
+    fn photographed(&mut self, ctx: &egui::Context, s: &Scanned, a: &ImportArgs) {
+        let number = plenka_roll::files::frame_number(&s.path, 0);
+        if self.dir.as_deref() != Some(s.dir.as_path()) {
+            // Another roll was opened meanwhile.
+            let path = s.dir.join(FILE_NAME);
+            let result = (|| {
+                let mut f = if path.exists() { SettingsFile::load(&path)? } else { SettingsFile::default() };
+                plenka_roll::import::settle(&mut f, number, s.first && plenka_roll::files::roll_scans(&s.dir).len() == 1, a);
+                f.save(&path)
+            })();
+            if let Err(e) = result {
+                self.fail(format!("{e:#}"));
+            }
+            return;
+        }
+        let before = self.settings.to_toml();
+        plenka_roll::import::settle(&mut self.settings, number, self.frames.is_empty(), a);
+        if self.settings.to_toml() != before {
+            self.save();
+            self.resolve();
+        }
+        if s.first {
+            self.screen = Screen::Roll;
+        }
+        self.add_frame(ctx, &s.path);
+        if let Some(w) = &s.warning {
+            self.say(w.clone());
+        }
+    }
+
+    /// Watch the camera's folder for the roll open.
+    pub(super) fn start_watch(&mut self, ctx: &egui::Context) {
+        if self.save_fails() {
+            return;
+        }
+        let slides = self.resolved.as_ref().is_ok_and(|r| r.roll.film == RollFilm::Slide);
+        let slide = self.scan.film == crate::scan::Film::Slide;
+        if (!self.frames.is_empty() || self.settings.roll.contains_key(plenka_roll::settings_file::FILM)) && slides != slide {
+            self.scan.status = Some(Err(if slides { tr!("This roll is one of positives: import negatives into a new one") } else { tr!("This roll is one of negatives: import positives into a new one") }.into()));
+            return;
+        }
+        self.scan.watch(&self.work.tx, ctx);
     }
 
     fn join(&mut self, ctx: &egui::Context, s: Scanned) {

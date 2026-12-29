@@ -3,7 +3,7 @@
 
 //! Reading: the tags, then the strips or tiles.
 
-use super::{ScanMeta, LONG, LONG8, SHORT};
+use super::{Exposure, ScanMeta, LONG, LONG8, SHORT};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use rayon::prelude::*;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -100,8 +100,13 @@ impl Entry {
     }
 
     fn rational(&self, s: &mut impl Source) -> io::Result<f64> {
+        let (n, d) = self.fraction(s)?;
+        Ok(f64::from(n) / f64::from(d.max(1)))
+    }
+
+    fn fraction(&self, s: &mut impl Source) -> io::Result<(u32, u32)> {
         let b = self.bytes(s, 8, 1)?;
-        Ok(number(&b[..4]) as f64 / number(&b[4..]).max(1) as f64)
+        Ok((number(&b[..4]) as u32, number(&b[4..]) as u32))
     }
 
     fn text(&self, s: &mut impl Source) -> io::Result<String> {
@@ -132,6 +137,7 @@ fn entries(s: &mut impl Source) -> io::Result<Vec<Entry>> {
 pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
     let f = &mut std::fs::File::open(path)?;
     let (mut meta, mut unit, mut pos) = (ScanMeta::default(), 2, (None, None));
+    let mut exposure = Exposure { time: (0, 0), aperture: (0, 0), iso: 0 };
     for e in entries(f)? {
         match (e.tag, e.kind) {
             (272, 2) => meta.scanner = Some(e.text(f)?).filter(|s| !s.is_empty()),
@@ -140,9 +146,13 @@ pub fn read_meta(path: &std::path::Path) -> io::Result<ScanMeta> {
             (296, SHORT) => unit = e.first(f)?,
             (286, 5) => pos.0 = Some(e.rational(f)?),
             (287, 5) => pos.1 = Some(e.rational(f)?),
+            (33434, 5) => exposure.time = e.fraction(f)?,
+            (33437, 5) => exposure.aperture = e.fraction(f)?,
+            (34855, SHORT | LONG) => exposure.iso = e.first(f)?,
             _ => {}
         }
     }
+    meta.exposure = Some(exposure).filter(Exposure::is_real);
     let mm = if unit == 3 { 10.0 } else { 25.4 };
     if let (Some(x), Some(y)) = pos {
         meta.position_mm = Some((x * mm, y * mm));
@@ -409,6 +419,20 @@ pub fn picture_head(d: &[u8]) -> io::Result<PictureHead> {
 fn icc(d: &[u8]) -> io::Result<Option<Vec<u8>>> {
     let s = &mut &d[..];
     entries(s)?.iter().find(|e| e.tag == 34675).map(|e| e.bytes(s, 1, e.count)).transpose()
+}
+
+/// The resolution of the TIFF at `path`, dpi, from its tags alone; 0: it does not say.
+pub fn dpi(path: &std::path::Path) -> io::Result<u32> {
+    let f = &mut std::fs::File::open(path)?;
+    let (mut per, mut unit) = (0.0, 2);
+    for e in entries(f)? {
+        match (e.tag, e.kind) {
+            (282, 5) => per = e.rational(f)?,
+            (296, SHORT) => unit = e.first(f)?,
+            _ => {}
+        }
+    }
+    Ok((if unit == 3 { per * 2.54 } else { per }).round() as u32)
 }
 
 /// The samples a pixel of the TIFF at `path`, from its tags alone.

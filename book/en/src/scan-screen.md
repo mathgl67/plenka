@@ -10,6 +10,9 @@ the frames on the sheet as they come in.
 The panel follows the work in five steps, the one to do now marked: the roll,
 the film, the preview, the frames to check, the scan.
 
+At the top, **Scanner** or **Camera**: with a camera, the panel is
+[another one](#with-a-camera).
+
 With several scanners connected, **Scanner** at the top chooses one, kept for the
 next times; two of the same model are shown with their USB port. **Refresh** looks for
 them again. The frames are always scanned on the preview's scanner: after choosing
@@ -108,6 +111,31 @@ A batch under way goes on into its roll if another one is opened
 meanwhile; the next batch goes to the roll open.
 
 The screen remembers its settings and the window's size for next time.
+
+## With a camera
+
+**Camera** is for film photographed with a digital camera: each picture joins the roll as
+you take it, inverted and shown on the sheet, so that a frame out of focus or badly placed
+is seen while the film is still there. plenka does not drive the camera: its program (the
+maker's, or `gphoto2`) saves the pictures in a folder, which plenka watches.
+
+> [!NOTE]
+> Tried with raw files copied into the folder, not with a camera connected yet. If you use it
+> with yours, [tell us](https://github.com/mathgl67/plenka/issues) how it went, with the
+> camera and the program.
+
+1. **Roll**: as above.
+2. **Film**: the film and its **format**, from which the resolution is worked out.
+3. **Pictures**: the folder the camera's program saves in, not the roll's own. The pictures
+   there already are left alone, unless you tick **Also the … pictures there already**.
+   **Keep them in the roll, as DNG** keeps the raw files beside the scans.
+4. **Watch the folder**. The sheet opens with the first picture. **Scan**, in the left
+   column, shows how many came, and its panel has **Stop watching**.
+
+A frame whose film saturates the camera is told at once: expose less and take it again.
+A JPEG saved beside a raw file is left out. Opening another roll ends the watching. How to
+expose, and which side of the film to photograph: see
+[Film photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera).
 
 > [!TIP]
 > Epson's holders collect dust. With infrared cleaning, a frame with too
