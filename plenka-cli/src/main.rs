@@ -205,6 +205,23 @@ enum DevCommand {
     /// What a Nikon camera connected by USB says, and its driver's first pictures. They
     /// go through its memory: no card is needed, the one there is not touched
     Camera {
+        /// The f-number, the nearest the lens has; what is changed is put back at the end
+        #[arg(long, value_parser = plenka_roll::settings::positive_f64)]
+        aperture: Option<f64>,
+        /// The exposure time in seconds, 0.5 or 1/60
+        #[arg(long, value_name = "SECONDS", value_parser = plenka_roll::camera::parse_time)]
+        shutter: Option<f64>,
+        #[arg(long, value_parser = plenka_roll::settings::positive_f64)]
+        iso: Option<f64>,
+        /// Let the camera focus
+        #[arg(long)]
+        autofocus: bool,
+        /// Move the focus by so many steps of the lens' motor, away if positive
+        #[arg(long, value_name = "STEPS", allow_negative_numbers = true)]
+        focus: Option<i32>,
+        /// Write what the lens sees to this JPEG file
+        #[arg(long, value_name = "FILE")]
+        seen: Option<PathBuf>,
         /// Take this many pictures from here, without focusing
         #[arg(long, value_name = "N", default_value_t = 0)]
         shoot: u32,
@@ -425,7 +442,7 @@ fn run() -> Result<()> {
                 print!("{}", printable(&device::v600_command(device.get(), firmware.as_deref(), &trial, r)?));
                 Ok(())
             }
-            DevCommand::Camera { shoot, wait, output } => camera::trial(&camera::Trial { shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
+            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, shoot, wait, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
             DevCommand::Perf { paths } => dev::perf(paths, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),

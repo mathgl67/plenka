@@ -77,7 +77,8 @@ repository's `CLAUDE.md`.
 - **`ptp`:** cameras by USB, Nikon's for now (`docs/nikon.md`; first pictures from a D750 on
   2026-12-29). `mod.rs`: `Ptp`, the transactions (lengths checked); `usb.rs`: `Bus`,
   `UsbBus` (never taken from another program); `data.rs`: the camera's answers read;
-  `nikon.rs`: `Nikon` (`to_memory`, `shoot`, `arrived`, `fetch`, `close`, which puts the
-  setting changed back). No operation that erases is written there, and none is to be.
+  `nikon.rs`: `Nikon` (`to_memory`, `shoot`, `arrived`, `fetch`; `take_control`, `choices`,
+  `set`: the exposure; `live_view`, `seen`, `move_focus`, `autofocus`; `close` puts back what
+  `change` changed). No operation that erases is written there, and none is to be.
   Tests: `simulator.rs`, a D750. `plenka-roll`'s `camera.rs` writes the pictures to a
   folder (`plenka dev camera`).

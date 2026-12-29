@@ -99,3 +99,34 @@ impl ObjectInfo {
         Ok(ObjectInfo { size, name: r.text()?, taken: r.text()? })
     }
 }
+
+/// A setting's value and those it can have.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Choices {
+    pub now: u32,
+    /// Whether it can be written, as the camera says.
+    pub free: bool,
+    /// In the camera's order.
+    pub all: Vec<u32>,
+}
+
+impl Choices {
+    pub(super) fn parse(data: &[u8]) -> Result<Choices> {
+        let mut r = Reader(data);
+        r.u16()?;
+        let kind = r.u16()?;
+        let value = |r: &mut Reader| match kind {
+            2 => r.u8().map(u32::from),
+            4 => r.u16().map(u32::from),
+            6 => r.u32(),
+            _ => Err(Error::Protocol(format!("a setting of kind {kind}"))),
+        };
+        let free = r.u8()? == 1;
+        // The factory's value, then its own.
+        value(&mut r)?;
+        let now = value(&mut r)?;
+        // A list, or anything else.
+        let all = if r.u8()? == 2 { (0..r.u16()?).map(|_| value(&mut r)).collect::<Result<_>>()? } else { Vec::new() };
+        Ok(Choices { now, free, all })
+    }
+}

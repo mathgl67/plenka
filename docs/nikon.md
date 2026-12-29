@@ -6,6 +6,9 @@
 plenka dev camera                     # what it says; nothing is changed
 plenka dev camera --shoot 2 -o folder # two pictures taken from the computer
 plenka dev camera --wait 60 -o folder # those taken with its button for a minute
+plenka dev camera --aperture 8 --shutter 1/2 --iso 100 --shoot 1 -o folder
+plenka dev camera --focus -200 --seen view.jpg   # focus nearer; the live view before and after
+plenka dev camera --autofocus
 ```
 
 With `plenka import folder -o roll/ --watch`, or the Scan screen's **Camera**, each picture
@@ -21,6 +24,16 @@ What the D750 does:
   back all the same.
 - **Release:** `0x9207` with `0xFFFFFFFF` (no focusing) and 1 (memory), then `0x90C8` until
   it is no longer busy: 0.5 to 1.2 s at 1/50 s.
+- **Exposure:** aperture `0x5007`, time `0xD100` (a fraction, 16 bits each), ISO `0x500F`,
+  their choices in the settings' descriptions (`0x1014`). The time is refused unless the
+  mode is M: `0x90C2` with 1 gives the settings to the computer, then `0x500E` = 1 is M
+  whatever the mode dial says; all is put back at the end. Seen in the picture's EXIF.
+- **Live view:** `0x9201`, `0x9202`; `0x9203` gives a JPEG of 640 x 424 after a header.
+- **Focus:** `0x9204` (1 nearer, 2 further; steps), in live view only; `0xA00C` at the end
+  of the travel. Works with the AF Micro-Nikkor 60 mm f/2.8 D, moved by the body's motor:
+  300 steps hardly show, 1000 do clearly. The way back does not land quite where it began
+  (play), so a search must end from the same side. `0x90C1` is the autofocus. The focus is
+  not put back at the end.
 - **Pictures:** `0x90C7` gives the events since the last time; `0xC101` has the picture's
   number (`0x0F00000N` a NEF, `0x2F00000N` a JPEG). In NEF+JPEG the two come in any
   order, with the same name and time. Their storage is 0, never a card's.

@@ -5,7 +5,7 @@
 //! released from here or by its button, and are read from there. Nothing is ever erased:
 //! the operation that does it is not here.
 
-use super::data::Reader;
+use super::data::{Choices, Reader};
 use super::*;
 
 const GET_DEVICE_INFO: u16 = 0x1001;
@@ -13,6 +13,7 @@ const OPEN_SESSION: u16 = 0x1002;
 const CLOSE_SESSION: u16 = 0x1003;
 const GET_OBJECT_INFO: u16 = 0x1008;
 const GET_OBJECT: u16 = 0x1009;
+const GET_DESCRIPTION: u16 = 0x1014;
 const GET_VALUE: u16 = 0x1015;
 const SET_VALUE: u16 = 0x1016;
 /// Nikon's own: its settings beyond the standard's, the events since the last time, whether it is ready, the release.
@@ -20,6 +21,15 @@ const GET_OWN_SETTINGS: u16 = 0x90CA;
 const GET_EVENTS: u16 = 0x90C7;
 const DEVICE_READY: u16 = 0x90C8;
 const CAPTURE: u16 = 0x9207;
+/// Whether the computer, not the dials, has the settings.
+const CONTROL: u16 = 0x90C2;
+const AUTOFOCUS: u16 = 0x90C1;
+const START_LIVE_VIEW: u16 = 0x9201;
+const END_LIVE_VIEW: u16 = 0x9202;
+const GET_LIVE_VIEW: u16 = 0x9203;
+const MOVE_FOCUS: u16 = 0x9204;
+
+const EXPOSURE_MODE: u16 = 0x500E;
 
 /// Where the pictures go: 0 the card, 1 the camera's memory.
 const RECORDING_MEDIA: u16 = 0xD10B;
@@ -35,6 +45,9 @@ const NO_FOCUS: u32 = 0xFFFF_FFFF;
 /// The longest exposure waited for, and its writing.
 const LONGEST: Duration = Duration::from_secs(90);
 
+/// The longest a setting or the lens takes.
+const SOON: Duration = Duration::from_secs(10);
+
 /// A picture out of the camera.
 pub struct Picture {
     pub info: ObjectInfo,
@@ -48,11 +61,59 @@ pub struct Setting {
     pub value: String,
 }
 
+/// What makes the exposure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dial {
+    Aperture,
+    Shutter,
+    Iso,
+}
+
+impl Dial {
+    fn property(self) -> u16 {
+        match self {
+            Dial::Aperture => 0x5007,
+            Dial::Shutter => 0xD100,
+            Dial::Iso => 0x500F,
+        }
+    }
+
+    fn what(self) -> &'static str {
+        match self {
+            Dial::Aperture => "setting the aperture",
+            Dial::Shutter => "setting the shutter speed",
+            Dial::Iso => "setting the ISO",
+        }
+    }
+
+    /// The f-number, the seconds or the ISO that `value` stands for; none: bulb.
+    pub fn number(self, value: u32) -> Option<f64> {
+        match self {
+            Dial::Aperture => Some(f64::from(value) / 100.0),
+            Dial::Iso => Some(value.into()),
+            Dial::Shutter => match (value >> 16, value & 0xFFFF) {
+                (0xFFFF, _) | (_, 0) => None,
+                (n, d) => Some(f64::from(n) / f64::from(d)),
+            },
+        }
+    }
+
+    pub fn told(self, value: u32) -> String {
+        match self {
+            Dial::Aperture => format!("f/{}", f64::from(value) / 100.0),
+            Dial::Shutter => shutter(value >> 16, value & 0xFFFF),
+            Dial::Iso => value.to_string(),
+        }
+    }
+}
+
 pub struct Nikon<B: Bus> {
     ptp: Ptp<B>,
     info: DeviceInfo,
-    /// Where the pictures went before [`Nikon::to_memory`], put back at the end.
-    before: Option<u8>,
+    /// The settings changed and what they were, put back at the end.
+    before: Vec<(u16, Vec<u8>)>,
+    controlled: bool,
+    live: bool,
     open: bool,
 }
 
@@ -73,7 +134,7 @@ impl<B: Bus> Nikon<B> {
             let own = ptp.ask("listing its settings", GET_OWN_SETTINGS, &[], None)?;
             info.properties.extend(Reader(&own).codes()?);
         }
-        Ok(Nikon { ptp, info, before: None, open: true })
+        Ok(Nikon { ptp, info, before: Vec::new(), controlled: false, live: false, open: true })
     }
 
     pub fn info(&self) -> &DeviceInfo {
@@ -89,17 +150,38 @@ impl<B: Bus> Nikon<B> {
         self.ptp.ask("reading a setting", GET_VALUE, &[property.into()], None)
     }
 
+    /// Write a setting, and keep what it was to put it back at the end.
+    fn change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        let was = self.value(property)?;
+        // It is written back at the end: never a damaged one.
+        if was.len() != to.len() {
+            return Err(Error::Protocol(format!("{what}: a value of {} bytes", was.len())));
+        }
+        if was == to {
+            return Ok(());
+        }
+        self.ptp.ask(what, SET_VALUE, &[property.into()], Some(to))?;
+        if !self.before.iter().any(|(p, _)| *p == property) {
+            self.before.push((property, was));
+        }
+        Ok(())
+    }
+
     /// The settings that matter to photograph a film; those it does not have are left out.
     pub fn settings(&mut self) -> Result<Vec<Setting>> {
         type Told = fn(&mut Reader) -> Result<String>;
-        let known: [(u16, &'static str, Told); 6] = [
+        let known: [(u16, &'static str, Told); 7] = [
             (0x5001, "battery", |r| Ok(format!("{}%", r.u8()?))),
-            (0xD100, "shutter", |r| {
-                let v = r.u32()?;
-                Ok(shutter(v >> 16, v & 0xFFFF))
-            }),
-            (0x5007, "aperture", |r| Ok(format!("f/{}", f64::from(r.u16()?) / 100.0))),
-            (0x500F, "ISO", |r| Ok(r.u16()?.to_string())),
+            (EXPOSURE_MODE, "mode", |r| Ok(match r.u16()? {
+                1 => "M".into(),
+                2 => "P".into(),
+                3 => "A".into(),
+                4 => "S".into(),
+                v => format!("{v:#06x}"),
+            })),
+            (Dial::Shutter.property(), "shutter", |r| Ok(Dial::Shutter.told(r.u32()?))),
+            (Dial::Aperture.property(), "aperture", |r| Ok(Dial::Aperture.told(r.u16()?.into()))),
+            (Dial::Iso.property(), "ISO", |r| Ok(Dial::Iso.told(r.u16()?.into()))),
             (0x500A, "focus", |r| Ok(match r.u16()? {
                 1 => "manual".into(),
                 0x8010 => "AF-S".into(),
@@ -125,16 +207,82 @@ impl<B: Bus> Nikon<B> {
 
     /// From now on the pictures go to the camera's memory, those of its button too.
     pub fn to_memory(&mut self) -> Result<()> {
-        if self.before.is_none() {
-            let now = Reader(&self.value(RECORDING_MEDIA)?).u8()?;
-            self.set_media(MEMORY)?;
-            self.before = Some(now);
+        self.change("sending the pictures to its memory", RECORDING_MEDIA, &[MEMORY])
+    }
+
+    /// Take the exposure over from the camera's dials: mode M whatever its mode dial says,
+    /// until the end of the session.
+    pub fn take_control(&mut self) -> Result<()> {
+        const WHAT: &str = "giving its settings to the computer";
+        if !self.controlled {
+            self.ptp.ask(WHAT, CONTROL, &[1], None)?;
+            self.controlled = true;
+        }
+        self.change(WHAT, EXPOSURE_MODE, &1u16.to_le_bytes())
+    }
+
+    /// What `dial` is on, and what it can be on with this lens and in this mode.
+    pub fn choices(&mut self, dial: Dial) -> Result<Choices> {
+        Choices::parse(&self.ptp.ask("describing a setting", GET_DESCRIPTION, &[dial.property().into()], None)?)
+    }
+
+    /// Put `dial` on one of its [`Choices`]; the exposure must have been taken over.
+    pub fn set(&mut self, dial: Dial, to: u32) -> Result<()> {
+        let bytes = to.to_le_bytes();
+        self.change(dial.what(), dial.property(), &bytes[..if dial == Dial::Shutter { 4 } else { 2 }])?;
+        self.ptp.while_busy(dial.what(), DEVICE_READY, SOON)?;
+        let now = self.choices(dial)?.now;
+        if now != to {
+            return Err(Error::Protocol(format!("{}: on {} still", dial.what(), dial.told(now))));
         }
         Ok(())
     }
 
-    fn set_media(&mut self, to: u8) -> Result<()> {
-        self.ptp.ask("sending the pictures to its memory", SET_VALUE, &[RECORDING_MEDIA.into()], Some(&[to])).map(drop)
+    /// Show what the lens sees, the mirror up: needed to move the focus.
+    pub fn live_view(&mut self, on: bool) -> Result<()> {
+        const WHAT: &str = "live view";
+        if on != self.live {
+            self.ptp.ask(WHAT, if on { START_LIVE_VIEW } else { END_LIVE_VIEW }, &[], None)?;
+            self.live = on;
+            self.ptp.while_busy(WHAT, DEVICE_READY, SOON)?;
+        }
+        Ok(())
+    }
+
+    /// What the lens sees now, a small JPEG; live view must be on.
+    pub fn seen(&mut self) -> Result<Vec<u8>> {
+        let mut data = self.ptp.ask("live view", GET_LIVE_VIEW, &[], None)?;
+        // Nikon's header, whose size depends on the model, comes before it.
+        let at = data.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]).ok_or_else(|| Error::Protocol("no picture in the live view".into()))?;
+        data.drain(..at);
+        Ok(data)
+    }
+
+    /// Move the focus by `steps` of the lens' motor, away from the camera if positive; live
+    /// view must be on. `false`: the lens is at the end of its travel.
+    pub fn move_focus(&mut self, steps: i32) -> Result<bool> {
+        const WHAT: &str = "moving the focus";
+        const AT_THE_END: u16 = 0xA00C;
+        if steps == 0 {
+            return Ok(true);
+        }
+        let way = if steps < 0 { 1 } else { 2 };
+        let code = match self.ptp.run(MOVE_FOCUS, &[way, steps.unsigned_abs().min(32767)], None)?.0 {
+            OK => self.ptp.while_busy(WHAT, DEVICE_READY, SOON).err(),
+            code => Some(Error::Refused { what: WHAT, code }),
+        };
+        match code {
+            None => Ok(true),
+            Some(Error::Refused { code: AT_THE_END, .. }) => Ok(false),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Let the camera focus by itself.
+    pub fn autofocus(&mut self) -> Result<()> {
+        const WHAT: &str = "focusing";
+        self.ptp.ask(WHAT, AUTOFOCUS, &[], None)?;
+        self.ptp.while_busy(WHAT, DEVICE_READY, SOON)
     }
 
     /// Release the shutter, without focusing; the pictures then come by [`Nikon::arrived`].
@@ -183,7 +331,14 @@ impl<B: Bus> Nikon<B> {
         if !std::mem::take(&mut self.open) {
             return Ok(());
         }
-        let back = self.before.take().map_or(Ok(()), |m| self.set_media(m));
+        let mut back = self.live_view(false);
+        // The last changed first: the mode after what it allowed to set.
+        for (property, was) in std::mem::take(&mut self.before).into_iter().rev() {
+            back = back.and(self.ptp.ask("putting its settings back", SET_VALUE, &[property.into()], Some(&was)).map(drop));
+        }
+        if std::mem::take(&mut self.controlled) {
+            back = back.and(self.ptp.ask("giving its settings back", CONTROL, &[0], None).map(drop));
+        }
         self.ptp.ask("ending the session", CLOSE_SESSION, &[], None)?;
         back
     }
@@ -217,7 +372,7 @@ mod tests {
         assert_eq!((c.info().maker.as_str(), c.info().model.as_str()), ("Nikon Corporation", "D750"));
         assert!(c.can_shoot());
         let all: Vec<String> = c.settings().unwrap().iter().map(|s| format!("{} {}", s.name, s.value)).collect();
-        assert_eq!(all, ["battery 80%", "shutter 1/40 s", "aperture f/8", "ISO 100", "focus AF-S", "pictures go to the card"]);
+        assert_eq!(all, ["battery 80%", "mode A", "shutter 1/40 s", "aperture f/3.2", "ISO 100", "focus AF-S", "pictures go to the card"]);
         // Nothing was changed to know it.
         assert!(!c.ptp.bus.changed);
     }
@@ -260,6 +415,42 @@ mod tests {
             });
         }
         assert!(DeviceInfo::parse(&[0xFF; 40]).is_err() && ObjectInfo::parse(&[0; 20]).is_err());
+    }
+
+    #[test]
+    fn the_exposure_is_set_from_here_then_put_back() {
+        let mut c = Nikon::open(Camera::default()).unwrap();
+        // In mode A, the camera chooses the time.
+        assert!(matches!(c.set(Dial::Shutter, 1 << 16 | 60), Err(Error::Refused { code: 0xA005, .. })));
+        c.take_control().unwrap();
+        c.set(Dial::Shutter, 10 << 16 | 25).unwrap();
+        c.set(Dial::Aperture, 800).unwrap();
+        c.set(Dial::Aperture, 560).unwrap();
+        c.set(Dial::Iso, 200).unwrap();
+        let all: Vec<String> = c.settings().unwrap().into_iter().map(|s| s.value).collect();
+        assert_eq!(all[1..5], ["M", "0.4 s", "f/5.6", "200"]);
+        let choices = c.choices(Dial::Shutter).unwrap();
+        assert_eq!((choices.now, choices.free, choices.all.len()), (10 << 16 | 25, true, 5));
+        assert_eq!(choices.all.iter().map(|&v| Dial::Shutter.number(v)).next_back(), Some(None), "bulb");
+        c.end().unwrap();
+        c.ptp.bus.session = true;
+        let all: Vec<String> = c.settings().unwrap().into_iter().map(|s| s.value).collect();
+        assert_eq!(all[1..5], ["A", "1/40 s", "f/3.2", "100"]);
+        assert!(!c.ptp.bus.controlled);
+    }
+
+    #[test]
+    fn the_focus_moves_in_live_view() {
+        let mut c = Nikon::open(Camera::default()).unwrap();
+        assert!(matches!(c.move_focus(10), Err(Error::Refused { code: 0xA00B, .. })));
+        c.live_view(true).unwrap();
+        assert!(c.seen().unwrap().starts_with(&[0xFF, 0xD8, 0xFF]));
+        assert!(c.move_focus(600).unwrap() && c.move_focus(-100).unwrap() && c.move_focus(0).unwrap());
+        assert_eq!(c.ptp.bus.focus, 500);
+        assert!(!c.move_focus(2000).unwrap(), "the end of its travel");
+        c.autofocus().unwrap();
+        c.end().unwrap();
+        assert!(!c.ptp.bus.live);
     }
 
     #[test]

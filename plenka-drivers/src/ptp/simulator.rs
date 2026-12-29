@@ -13,6 +13,12 @@ pub const NEF: usize = 3 * CHUNK - HEADER;
 pub struct Camera {
     pub session: bool,
     pub media: u8,
+    /// The settings written, by their numbers; those of the start are in `value`.
+    pub settings: BTreeMap<u32, Vec<u8>>,
+    pub controlled: bool,
+    pub live: bool,
+    /// Where the lens is, 0 to 1000.
+    pub focus: i32,
     /// Whether a setting was ever written.
     pub changed: bool,
     /// An operation refused, with which code.
@@ -45,6 +51,22 @@ impl Camera {
         let mut c = Camera::default();
         set(&mut c);
         c
+    }
+
+    fn value(&self, property: u32) -> Vec<u8> {
+        if let Some(v) = self.settings.get(&property) {
+            return v.clone();
+        }
+        match property {
+            0x5001 => vec![80],
+            0x5007 => 320u16.to_le_bytes().to_vec(),
+            0x500A => 0x8010u16.to_le_bytes().to_vec(),
+            0x500E => 3u16.to_le_bytes().to_vec(),
+            0x500F => 100u16.to_le_bytes().to_vec(),
+            0xD100 => (1u32 << 16 | 40).to_le_bytes().to_vec(),
+            0xD10B => vec![self.media],
+            _ => panic!("property {property:#x}"),
+        }
     }
 
     /// Its button: nothing without a card, unless the pictures go to its memory.
@@ -90,7 +112,7 @@ impl Camera {
                 d.extend([0, 0]);
                 d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207]));
                 d.extend(codes(&[0x4002]));
-                d.extend(codes(&[0x5001, 0x5007, 0x500A, 0x500F]));
+                d.extend(codes(&[0x5001, 0x5007, 0x500A, 0x500E, 0x500F]));
                 d.extend([codes(&[]), codes(&[0x3801])].concat());
                 d.extend([text("Nikon Corporation"), text("D750"), text("V1.15"), text("1")].concat());
                 data = Some(d);
@@ -119,17 +141,48 @@ impl Camera {
                 data = self.pictures.remove(&first).map(|p| p.1);
                 OK
             }
-            0x1015 => {
-                data = Some(match first {
-                    0x5001 => vec![80],
-                    0x5007 => 800u16.to_le_bytes().to_vec(),
-                    0x500A => 0x8010u16.to_le_bytes().to_vec(),
-                    0x500F => 100u16.to_le_bytes().to_vec(),
-                    0xD100 => (1u32 << 16 | 40).to_le_bytes().to_vec(),
-                    0xD10B => vec![self.media],
-                    _ => panic!("property {first:#x}"),
-                });
+            0x1014 => {
+                let now = self.value(first);
+                let (kind, all): (u16, &[u32]) = match first {
+                    0x5007 => (4, &[320, 400, 560, 800]),
+                    0x500F => (4, &[100, 200, 1600]),
+                    0xD100 => (6, &[1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 1 << 16 | 1, 0xFFFF_FFFF]),
+                    _ => panic!("description of {first:#x}"),
+                };
+                let mut d = [&(first as u16).to_le_bytes()[..], &kind.to_le_bytes(), &[1], &now, &now, &[2]].concat();
+                d.extend((all.len() as u16).to_le_bytes());
+                all.iter().for_each(|v| d.extend(&v.to_le_bytes()[..now.len()]));
+                data = Some(d);
                 OK
+            }
+            0x1015 => {
+                data = Some(self.value(first));
+                OK
+            }
+            0x90C2 => {
+                self.controlled = first == 1;
+                OK
+            }
+            0x90C1 => OK,
+            0x9201 => {
+                self.live = true;
+                self.busy = 2;
+                OK
+            }
+            0x9202 => {
+                self.live = false;
+                OK
+            }
+            0x9203 | 0x9204 if !self.live => 0xA00B,
+            0x9203 => {
+                data = Some([&[0; 384][..], &[0xFF, 0xD8, 0xFF, 0xE0]].concat());
+                OK
+            }
+            0x9204 => {
+                let to = self.focus + if p[0] == 1 { -(p[1] as i32) } else { p[1] as i32 };
+                self.focus = to.clamp(0, 1000);
+                self.busy = 2;
+                if self.focus == to { OK } else { 0xA00C }
             }
             0x90CA => {
                 data = Some(codes(&[0xD100, 0xD10B]));
@@ -176,9 +229,23 @@ impl Bus for Camera {
                 self.answer(code, id, &p);
             }
             (DATA, Some((of, property))) => {
-                assert_eq!((of, property), (id, 0xD10B), "the only setting written");
-                (self.media, self.changed) = (c[12], true);
-                self.put(RESPONSE, OK, id, &[]);
+                assert_eq!(of, id);
+                assert_eq!(c.len() - HEADER, self.value(property).len());
+                self.changed = true;
+                let m = self.value(0x500E) == [1, 0];
+                let allowed = match property {
+                    0xD10B => {
+                        self.media = c[12];
+                        true
+                    }
+                    0x500E => self.controlled,
+                    0xD100 => m,
+                    _ => true,
+                };
+                if allowed && property != 0xD10B {
+                    self.settings.insert(property, c[HEADER..].to_vec());
+                }
+                self.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);
             }
             other => panic!("{other:?}"),
         }

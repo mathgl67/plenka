@@ -16,8 +16,8 @@ mod nikon;
 mod simulator;
 mod usb;
 
-pub use data::{DeviceInfo, ObjectInfo};
-pub use nikon::{Nikon, Picture, Setting};
+pub use data::{Choices, DeviceInfo, ObjectInfo};
+pub use nikon::{Dial, Nikon, Picture, Setting};
 pub use usb::{Bus, UsbBus};
 
 /// Nikon's USB vendor ID.
@@ -50,6 +50,9 @@ fn reason(code: u16) -> String {
         0x2013 => "it has no card",
         BUSY => "it is busy",
         0xA002 => "it could not focus",
+        0xA005 => "wrong setting for this mode",
+        0xA00B => "live view is off",
+        0xA00E => "too small a move for this lens",
         0xA004 => "not in its present state (a menu open, live view, no lens?)",
         _ => return format!("code {code:#06x}"),
     };
