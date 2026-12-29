@@ -92,6 +92,11 @@ impl Importing {
     }
 
     #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    #[cfg(test)]
     pub(super) fn film(&self) -> FilmArg {
         self.film
     }

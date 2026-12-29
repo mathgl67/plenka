@@ -388,6 +388,39 @@ fn once_each_and_the_bad_ones_told() {
     assert!(import(&args(&[d.join("nowhere.jpg")], &roll), &Stderr).unwrap().failed.len() == 1);
 }
 
+/// Stopped, it keeps whole what is written, and says so.
+#[test]
+fn stopped_on_the_way() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    /// Asks to stop once that many pictures were begun.
+    struct After(usize, AtomicUsize);
+    impl Report for After {
+        fn event(&self, e: Event<'_>) {
+            if let Event::Import { index, count } = e {
+                assert!(index < count);
+                self.1.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.1.load(Ordering::Relaxed) >= self.0
+        }
+    }
+    let d = tmp_dir("import-stopped");
+    let paths: Vec<PathBuf> = (0..3).map(|k| d.join(format!("{k}.tif"))).collect();
+    for (k, p) in paths.iter().enumerate() {
+        let mut img = picture(180, 120);
+        img.data[0] = k as u8;
+        std::fs::write(p, tiff_of(&img, None)).unwrap();
+    }
+    let a = args(&paths, &d.join("roll"));
+    let done = import(&a, &After(0, AtomicUsize::new(0))).unwrap();
+    assert!(done.stopped && done.scans.is_empty() && !d.join("roll").exists());
+    let done = import(&a, &After(1, AtomicUsize::new(0))).unwrap();
+    assert!(done.stopped && numbers(&done) == [1] && roll_scans(&d.join("roll")).len() == 1);
+    // Taken up again: the others alone.
+    assert_eq!(numbers(&import(&a, &Stderr).unwrap()), [2, 3]);
+}
+
 #[test]
 fn names_in_their_order() {
     let mut v = ["b1", "a10", "A2", "a02x", "a", "12", "3"];

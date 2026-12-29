@@ -12,7 +12,7 @@
 //! staying what the scanner saw.
 
 use crate::files::{folder_prefix, inside, ir_path, is_scan, read_as_scan, roll_file, roll_scans, LAST_NUMBER};
-use crate::progress::{Cancelled, Event, Report};
+use crate::progress::{Event, Report};
 use crate::settings::{Compression, FilmArg};
 use crate::settings_file::{SettingsFile, FILE_NAME, FILM, FRAME_SIZE};
 use crate::tiff::{self, ScanMeta};
@@ -172,7 +172,8 @@ pub fn import(a: &ImportArgs, r: &dyn Report) -> Result<Imported> {
     let mut found = Vec::new();
     for path in files {
         if r.cancelled() {
-            return Err(Cancelled.into());
+            done.stopped = true;
+            return Ok(done);
         }
         match Source::open(&path).and_then(|s| s.asked(dir, a)) {
             Ok(f) if !a.again && !roll.originals.insert(f.source.crc) => {

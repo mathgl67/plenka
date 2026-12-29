@@ -115,6 +115,42 @@ fn a_folder_dropped_is_opened() {
     settle(&mut h);
 }
 
+/// Pictures that are no roll's, dropped, are to be imported; more dropped on that
+/// window join them.
+#[test]
+fn pictures_dropped_are_imported() {
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Err("not read".into())
+        }
+    }
+    let d = plenka_roll::testutil::tmp_dir("gui-drop-pictures");
+    for name in ["a.jpg", "b.JPG", "c.tif"] {
+        std::fs::write(d.join(name), name).unwrap();
+    }
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    h.run_steps(2);
+    for (name, rows) in [("a.jpg", 1), ("a.jpg", 1), ("b.JPG", 2)] {
+        h.input_mut().dropped_files.push(Arc::new(Dropped(d.join(name))));
+        h.run_steps(2);
+        assert_eq!(h.state().importing.as_ref().unwrap().len(), rows);
+    }
+    // The folder of all, on the window closed; the new roll's name had the keyboard.
+    for _ in 0..2 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+    assert!(h.state().importing.is_none());
+    h.input_mut().dropped_files.push(Arc::new(Dropped(d.to_path_buf())));
+    h.run_steps(2);
+    assert!(h.state().importing.as_ref().unwrap().len() == 3 && h.state().dir.is_none());
+}
+
 #[test]
 fn a_roll_scanned_from_the_interface() {
     use plenka_roll::files::roll_prefix;
