@@ -308,15 +308,21 @@ pub fn scan_frames(a: ScanFramesArgs, given: &Layer, library: &Library, r: &dyn 
     Ok(())
 }
 
-/// A session with a scanner, and its model's name.
-pub type Session = (Box<dyn Scanner>, Option<&'static str>);
+/// A session with a scanner.
+pub struct Session {
+    pub scanner: Box<dyn Scanner>,
+    /// Its model's name.
+    pub model: Option<&'static str>,
+    /// What `--device` calls it, to open the same one again.
+    pub id: String,
+}
 
 /// Open the scanner for `a`, film in the holder or on the glass, as
 /// `scan-frames` does; its notes go to `r`.
 pub fn open_for(a: &ScanFramesArgs, r: &dyn Report) -> Result<Session> {
     let scanner = select(a.device.get(), r)?;
     check_frames_request(scanner.model, a)?;
-    Ok((session(&scanner, r)?, scanner.model.map(|m| m.name)))
+    Ok(Session { scanner: session(&scanner, r)?, model: scanner.model.map(|m| m.name), id: crate::device::id(&scanner) })
 }
 
 /// `scan-frames`' settings from its options, as the command line reads

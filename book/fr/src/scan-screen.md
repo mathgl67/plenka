@@ -10,6 +10,12 @@ planche montre les vues au fil de la numérisation.
 Le panneau suit le travail en cinq étapes, celle à faire maintenant marquée :
 le rouleau, le film, l'aperçu, les vues à vérifier, la numérisation.
 
+Avec plusieurs scanners branchés, **Scanner**, en haut, en choisit un, gardé pour les
+fois suivantes ; deux du même modèle sont montrés avec leur port USB. **Actualiser** les
+cherche de nouveau. Les vues sont toujours numérisées sur le scanner de l'aperçu : après
+en avoir choisi un autre, refaites l'aperçu. Si celui choisi n'est pas branché, l'aperçu
+utilise le premier trouvé, et le panneau le dit.
+
 ## 1. Rouleau
 
 Tant qu'aucun rouleau n'est ouvert, les autres étapes attendent. Au milieu de la

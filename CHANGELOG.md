@@ -8,6 +8,9 @@
   are brought into a roll. Positives are shown as they are; negatives are inverted as
   plenka's own scans, with the infrared of a four-channel TIFF. Pictures dropped on the
   window are imported too.
+- **Several scanners connected**: the Scan screen chooses one, and scans the frames on the
+  preview's. `--device` also takes the USB port shown by `plenka list`
+  (`04b8:0151@1.4`), for two of the same model: `VID:PID` alone is refused then.
 
 ## 0.5.0 (2026-12-28)
 

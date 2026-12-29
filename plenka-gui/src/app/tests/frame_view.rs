@@ -163,7 +163,7 @@ fn the_wheel_zooms() {
     let script = std::sync::Mutex::new(Some(scan_image_script(&req, &crate::testroll::holder_image(0, 0, p.width, p.height).data, 1 << 16)));
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = script.lock().unwrap().take().expect("one preview");
-        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), None))
+        Ok(plenka_roll::scanning::Session { scanner: Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), model: None, id: "04b8:0151@1".into() })
     });
     h.run_steps(2);
     h.get(By::new().role(Role::Button).label("Preview")).click();

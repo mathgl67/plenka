@@ -10,6 +10,12 @@ the frames on the sheet as they come in.
 The panel follows the work in five steps, the one to do now marked: the roll,
 the film, the preview, the frames to check, the scan.
 
+With several scanners connected, **Scanner** at the top chooses one, kept for the
+next times; two of the same model are shown with their USB port. **Refresh** looks for
+them again. The frames are always scanned on the preview's scanner: after choosing
+another, make the preview again. If the one chosen is not connected, the preview uses
+the first found, and the panel says so.
+
 ## 1. Roll
 
 Until a roll is open, the other steps wait. In the middle of the window:

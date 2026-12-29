@@ -284,7 +284,7 @@ fn scripted_holder(h: &mut Harness<'_, App>, prefix: &str, nudge: f64) -> Vec<pl
     let scripts = Mutex::new(vec![frames, scan_image_script(&req, &crate::testroll::holder_preview(2, p.width, p.height).data, 1 << 16)]);
     h.state_mut().scan.opener = Arc::new(move |_, _| {
         let script = scripts.lock().unwrap().pop().expect("opened twice only");
-        Ok((Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), Some("Perfection V850".into())))
+        Ok(plenka_roll::scanning::Session { scanner: Box::new(plenka_drivers::esci::Esci::new(MockTransport::new(script))), model: Some("Perfection V850"), id: "04b8:0151@1".into() })
     });
     areas
 }

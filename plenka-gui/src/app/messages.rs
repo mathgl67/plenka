@@ -360,7 +360,7 @@ impl App {
                 m @ (Msg::Picture { .. } | Msg::ImportAt { .. } | Msg::Imported { .. }) => self.import_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
-                Msg::Ask(_) | Msg::Ejected(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
+                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) => {}
             }
         }
         let new = !scanned.is_empty();

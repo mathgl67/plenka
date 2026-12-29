@@ -58,7 +58,7 @@ a folder whose scans have a prefix goes on with it.
 | `--dry-run` | | preview and detection only |
 | `--first N` | next | number of this batch's first frame |
 | `--convert` | | also make the positives, as one roll with the earlier batches |
-| `-d`, `--device VID:PID` | | which scanner, when several are connected |
+| `-d`, `--device VID:PID` | | which scanner, when several are connected: see [The scanner](other-commands.md#the-scanner) |
 
 With `--convert`, every option of [convert](converting.md#options) can be
 given too.
