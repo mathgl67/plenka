@@ -13,8 +13,22 @@ PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
 - **Release:** `0xD208` = `0x0200` then the standard's `0x100E` focuses (`0xD209` goes from 1 to
   2, in 0.4 s); `0x0304` then `0x100E` releases. The picture is then in the list of the
   objects (`0x1007`), 1.8 s later: a RAF of 56 MB, not compressed, read in 1.3 s.
-- **Memory:** the picture read stays there, across sessions too (`0xD20E`, the places left: 32 at
-  first). While one is there, the priority cannot be given back to the camera: it is busy.
-  Whether it takes the standard's deletion (`0x100B`) to free it was not tried.
-- **Others seen:** aperture `0x5007`, time `0x500D`, ISO `0x500F`; the live view's zoom `0xD01B`,
-  its following the exposure `0xD359`.
+- **Memory:** the picture read stays there, across sessions too (`0xD20E`, the places left).
+  While one is there, the priority cannot be given back to the camera: it is busy. The
+  standard's deletion (`0x100B`) frees it. The user allowed it (2026-12-29) for the pictures
+  that plenka took and saved, in the camera's own memory (a store of kind 3, fixed RAM) only.
+- **Settings:** mode `0x500E` (1 is M), aperture `0x5007`, time `0x500D` (microseconds), ISO
+  `0x500F`, with their choices in M. 0.05 s each, but only with the priority to the computer and
+  the live view stopped: in it, the camera refuses, and asked again and again it stops
+  answering. Stopping and starting it takes 0.1 s.
+- **Live view:** `0x101C` starts it, `0x1018` with that transaction's number ends it; the object
+  `0x80000001` is a JPEG of 640 x 480, black above and under the picture, empty when there is
+  no new one; 40 a second, nothing to delete. It follows the exposure set. `0xD01B` = 2, 3
+  magnify it, in manual focus only.
+- **Focus:** `0x500A` = 1 is manual, whatever the camera's switch says. `0xD171` is then the
+  lens' place, written in the live view too (0.05 s) and come back to exactly. Its description
+  gives its limits (-13 to 1364 for the lens tried) only some time after; before, all
+  is 0, and the 0 read is not the lens' place.
+- **Autofocus:** `0xD208` = `0x0200` and `0x100E`; in the live view it fails and the picture
+  freezes; after it, the camera stays busy, then stopped answering any writing until turned
+  off. Not to be used: the focus can be searched by the lens' place.
