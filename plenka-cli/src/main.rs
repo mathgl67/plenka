@@ -503,8 +503,8 @@ mod tests {
         cmd.build();
         let mut known: BTreeSet<String> = ["help", "version"].map(String::from).into();
         longs(&cmd, &mut known);
-        // Other programs': cargo's, udevadm's, install.sh's.
-        known.extend(["release", "reload", "remove"].map(String::from));
+        // Other programs': cargo's, udevadm's, install.sh's, gphoto2's.
+        known.extend(["release", "reload", "remove", "capture-tethered", "filename", "set-config"].map(String::from));
         let mut wrong = Vec::new();
         for lang in ["en", "fr"] {
             let src = book.join(lang).join("src");

@@ -203,7 +203,9 @@ a library (the GUI is to use it too).
   (`Exposure::gain`, by the real values: 1/60 is 1/64), written in the scans
   (`ScanMeta::exposure`) for the imports to come.
   `watch.rs`: a folder watched (`--watch`, the GUI's camera), listed again and again; a file
-  is taken once it no longer changes (`Arrivals`, given the time by its tests), each by an
+  is taken once it no longer changes (`Arrivals`, given the time by its tests);
+  a JPEG is left out for its raw file, known by its name or written with it (`ONE_SHOT`:
+  gphoto2 numbers them apart); each by an
   `import` of its own, `one_by_one`: the roll's first leaves two stops of room (`with_room`).
   `settled`: the caller writes the settings (`settle`), the GUI having the roll open.
   A camera's name, date and exposure are the scan's alone, never a positive's

@@ -16,6 +16,10 @@ use std::time::{Duration, Instant, SystemTime};
 /// Between two looks at the folder.
 const EVERY: Duration = Duration::from_millis(300);
 
+/// A JPEG and a raw file written so near one another are of one picture, whatever their
+/// names: gphoto2 numbers them apart (`capt0000.jpg`, `capt0001.nef`).
+const ONE_SHOT: Duration = Duration::from_secs(4);
+
 /// How long things are waited for.
 #[derive(Clone, Copy)]
 struct Patience {
@@ -45,6 +49,8 @@ struct Arrivals {
     dir: PathBuf,
     patience: Patience,
     files: BTreeMap<PathBuf, File>,
+    /// The JPEGs left out for their raw files, not told yet.
+    twins: Vec<PathBuf>,
 }
 
 /// The pictures of `dir`, and what they are now.
@@ -66,7 +72,7 @@ impl Arrivals {
     /// Those in `dir` already are left out, or not (`there`).
     fn new(dir: &Path, there: bool, patience: Patience, now: Instant) -> std::io::Result<Arrivals> {
         let files = list(dir)?.into_iter().map(|(p, look)| (p, File { look, since: now, done: !there })).collect();
-        Ok(Arrivals { dir: dir.into(), patience, files })
+        Ok(Arrivals { dir: dir.into(), patience, files, twins: Vec::new() })
     }
 
     /// Look at the folder; the pictures that can be imported, in the order of their names.
@@ -80,12 +86,15 @@ impl Arrivals {
             }
         }
         let raws: BTreeSet<PathBuf> = self.files.keys().filter(|p| raw::named(p)).map(|p| p.with_extension("")).collect();
+        let times: Vec<SystemTime> = self.files.iter().filter(|(p, _)| raw::named(p)).filter_map(|(_, f)| f.look.1).collect();
+        let with_a_raw = |at: SystemTime| times.iter().any(|t| t.duration_since(at).or_else(|_| at.duration_since(*t)).is_ok_and(|d| d < ONE_SHOT));
         let Patience { still, twin, .. } = self.patience;
         let mut ready = Vec::new();
         for (p, f) in self.files.iter_mut().filter(|(_, f)| !f.done && f.look.0 > 0) {
             let jpeg = twin_of_raw(p);
-            if jpeg && raws.contains(&p.with_extension("")) {
+            if jpeg && (raws.contains(&p.with_extension("")) || f.look.1.is_some_and(with_a_raw)) {
                 f.done = true;
+                self.twins.push(p.clone());
             } else if now.duration_since(f.since) >= if jpeg { twin } else { still } {
                 ready.push(p.clone());
             }
@@ -140,6 +149,9 @@ fn watch_with(a: &ImportArgs, there: bool, patience: Patience, r: &dyn Report, t
             Err(_) if seen.elapsed() < patience.broken => Vec::new(),
             Err(e) => return Err(e).with_context(gone),
         };
+        for p in arrivals.twins.drain(..) {
+            r.line(format!("{}: left out, its raw file is there", p.display()));
+        }
         for p in ready {
             if r.cancelled() {
                 break;
@@ -212,15 +224,28 @@ mod tests {
         let d = tmp_dir("watch-twins");
         let t = Instant::now();
         let mut a = Arrivals::new(&d, false, SLOW, t).unwrap();
-        for n in ["1.JPG", "2.JPG"] {
-            std::fs::write(d.join(n), "x").unwrap();
-        }
+        // Written `s` seconds after the first.
+        let day = SystemTime::now() - Duration::from_secs(1000);
+        let write = |n: &str, s: u64| {
+            let f = std::fs::File::create(d.join(n)).unwrap();
+            std::io::Write::write_all(&mut &f, b"x").unwrap();
+            f.set_modified(day + Duration::from_secs(s)).unwrap();
+        };
+        write("1.JPG", 0);
+        write("2.JPG", 100);
         assert!(a.look(t).unwrap().is_empty() && a.look(t + 4 * S).unwrap().is_empty());
-        std::fs::write(d.join("1.NEF"), "x").unwrap();
+        write("1.NEF", 30);
         assert_eq!(a.look(t + 5 * S).unwrap(), [d.join("2.JPG")]);
         a.done(&d.join("2.JPG"));
         assert_eq!(a.look(t + 9 * S).unwrap(), [d.join("1.NEF")]);
         assert_eq!(pictures_in(&d), 2);
+        // Named apart, written together.
+        write("capt0000.jpg", 200);
+        write("capt0001.nef", 202);
+        a.done(&d.join("1.NEF"));
+        assert!(a.look(t + 10 * S).unwrap().is_empty());
+        assert_eq!(a.look(t + 20 * S).unwrap(), [d.join("capt0001.nef")]);
+        assert_eq!(a.twins, [d.join("1.JPG"), d.join("capt0000.jpg")]);
     }
 
     /// Stopped once the picture `last` is done.

@@ -132,8 +132,8 @@ son logiciel (celui du fabricant, ou `gphoto2`) enregistre les images dans un do
 plenka surveille.
 
 > [!NOTE]
-> Essayé avec des raws copiés dans le dossier, pas encore avec un appareil branché. Si vous
-> vous en servez avec le vôtre, [dites-nous](https://github.com/mathgl67/plenka/issues)
+> Essayé avec un Nikon D750 et `gphoto2`, pas encore avec un film. Si vous vous en servez
+> avec un autre appareil, [dites-nous](https://github.com/mathgl67/plenka/issues)
 > comment cela s'est passé, avec l'appareil et le logiciel.
 
 1. **Rouleau** : comme plus haut.
@@ -144,6 +144,15 @@ plenka surveille.
 4. **Surveiller le dossier**. La planche s'ouvre à la première image. **Numériser**, dans la
    colonne de gauche, dit combien sont arrivées, et son panneau a **Arrêter la
    surveillance**.
+
+Avec `gphoto2`, dans le dossier surveillé :
+
+```sh
+gphoto2 --set-config recordingmedia=1 --capture-tethered --filename '%Y%m%d-%H%M%S-%f.%C'
+```
+
+`recordingmedia=1` sert à un Nikon sans carte mémoire, qui sinon ne déclenche pas : les
+images passent par sa mémoire interne. Les noms donnés gardent chaque image à part.
 
 Une vue dont le film sature l'appareil est signalée aussitôt : exposez moins et refaites-la.
 Un JPEG enregistré à côté d'un raw est laissé de côté. Ouvrir un autre rouleau met fin à la
