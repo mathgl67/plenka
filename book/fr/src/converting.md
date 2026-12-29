@@ -58,7 +58,8 @@ Les options ci-dessous sont aussi des réglages de l'interface et des clés de
 | `--preserve-hue <0..1>` | 0 | couleur : combien l'épaule garde la teinte des couleurs vives (adoucies canal par canal, un coucher de soleil orange tire au jaune et un ciel bleu au cyan) |
 | `--film-gamma` | 0.6 | contraste du film, environ 0,55–0,7 pour un développement normal : plus bas donne plus de contraste |
 | `--black-clip`, `--white-clip` | 0.1 | pourcentage de pixels écrêtés au noir, au blanc, là où les points noir et blanc sont automatiques |
-| `--adapt 0..1` | 0 | à quel point chaque vue s'écarte de l'analyse du rouleau vers ses propres points noir et blanc et sa propre exposition (au plus 0,15 de densité, une petite part de sa dominante et 1 diaph). Effet faible, pour un rouleau aux expositions très inégales |
+| `--frame-exposure 0..1` | 0 | à quel point l'exposition automatique de chaque vue va de celle du rouleau (0 : une vue sombre reste sombre) à la sienne (1 : toutes les vues aussi claires). Une exposition donnée pour le rouleau décale toutes ses vues d'autant. Pas avec un point blanc réglé à la main, ni `--per-frame` |
+| `--adapt 0..1` | 0 | à quel point chaque vue s'écarte de l'analyse du rouleau vers ses propres points noir et blanc (au plus 0,15 de densité, et une petite part de sa dominante). Effet faible |
 | `--per-frame` | | une analyse par vue au lieu d'une par rouleau |
 | `--black r,g,b` | mesuré | le niveau du noir du scanner ; `scan-frames` le mesure sur le porte-film |
 | `--base <t>` ou `--base r,g,b` | estimée | transmission de la base du film : une valeur en N&B, une par canal en couleur ; par défaut la médiane des vues |

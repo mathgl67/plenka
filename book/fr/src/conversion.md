@@ -20,8 +20,8 @@ Le rouleau entier est analysé ensemble : base du film, balance des
 couleurs, contraste et exposition, comme des tirages faits au même réglage
 d'agrandisseur. Les vues d'une même scène se ressemblent alors, et une vue
 sombre reste sombre. `--per-frame` analyse au contraire chaque vue seule
-(vues de films différents, bandes d'essai), et `--adapt` laisse chaque vue
-s'écarter un peu du rouleau.
+(vues de films différents, bandes d'essai), et `--frame-exposure` laisse
+l'exposition seule aller de celle du rouleau vers celle de chaque vue.
 
 C'est la principale différence avec un programme qui règle chaque image à
 part, où deux vues d'une même scène peuvent sortir avec deux ciels.
@@ -56,6 +56,7 @@ juste, pas une image finie : neutre, plutôt doux, avec tous ses tons.
 Analysée seule, une vue de nuit sortirait grise. Au milieu du rouleau, elle
 reste ce qu'elle était : une image sombre. Quand ce n'est pas ce que vous
 voulez, ouvrez la vue et bougez son **Exposition**. Pour un rouleau aux
-expositions très inégales, **Adapter les vues** laisse chaque vue s'écarter
-un peu ; pour des films qui ne sont pas un seul rouleau, **Chaque vue
+expositions très inégales, **Égaliser les vues** (`--frame-exposure`)
+amène chaque vue une partie du chemin vers une exposition à elle, la base du
+film et les couleurs restant celles du rouleau ; pour des films qui ne sont pas un seul rouleau, **Chaque vue
 seule** les analyse une à une.

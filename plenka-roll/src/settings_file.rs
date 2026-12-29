@@ -92,7 +92,7 @@ pub const TONE: &[&str] = &[
 /// What slides default to, where negatives have other defaults: a slide
 /// has its own contrast and highlight roll-off already, and its colors are
 /// the film's once the scanner's are corrected.
-const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85"), ("slide-color", "1")];
+const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85"), ("slide-color", "1"), ("frame-exposure", "0")];
 
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[

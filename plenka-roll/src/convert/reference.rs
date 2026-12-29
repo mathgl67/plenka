@@ -8,7 +8,7 @@
 //! the roll again.
 
 use super::bw_params;
-use crate::settings::{ConvertArgs, RollFilm};
+use crate::settings::{ConvertArgs, RollFilm, FRAME_EXPOSURE};
 use plenka_filmscan::negative::{Analysis, Tone};
 
 /// An analysis kept for one frame. As text, in one line:
@@ -32,10 +32,15 @@ pub fn key_of(a: &ConvertArgs) -> u32 {
     let p = bw_params(a);
     let base = a.base.as_ref().map(|b| &b.0);
     let film = if a.film == RollFilm::Slide { "slide" } else { "negative" };
-    let text = format!(
+    let mut text = format!(
         "{film} {:?} {:?} {:?} {:?} {:?} {:?} {base:?} {:?} {:?} {:?} {:?}",
         p.film_gamma, p.black_clip, p.white_clip, p.neutral_mids, p.restore, p.slide_color, p.black_point, p.white_point, a.black, a.adapt
     );
+    // Only where it is not the default: the frames held before it was a
+    // setting, or on another default, keep what they were set on.
+    if a.frame_exposure != if a.film == RollFilm::Slide { 0.0 } else { FRAME_EXPOSURE } {
+        text += &format!(" {:?}", a.frame_exposure);
+    }
     crc32fast::hash(text.as_bytes())
 }
 
@@ -318,6 +323,7 @@ mod tests {
             ConvertArgs { film_gamma: 0.7, ..a.clone() },
             ConvertArgs { white_clip: 0.2, ..a.clone() },
             ConvertArgs { adapt: 0.5, ..a.clone() },
+            ConvertArgs { frame_exposure: 0.3, ..a.clone() },
             ConvertArgs { black: Some([0.001; 3]), ..a.clone() },
             ConvertArgs { film: RollFilm::Slide, ..a.clone() },
             ConvertArgs { white_point: crate::settings::PointArg(Some(vec![1.0])), ..a.clone() },

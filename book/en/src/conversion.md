@@ -19,7 +19,8 @@ The whole roll is analysed together: film base, color balance, contrast
 and exposure, like prints made at one enlarger setting. Frames of one
 scene then look alike, and a dark frame stays dark. `--per-frame` analyses
 each frame on its own instead (frames of different films, test strips),
-and `--adapt` lets each frame depart a little from the roll.
+and `--frame-exposure` lets the exposure alone go from the roll's towards
+each frame's.
 
 This is the main difference with a program that sets each picture on its
 own, where two frames of one scene may come out with two skies.
@@ -52,6 +53,7 @@ positive, not a finished one: neutral, rather soft, with every tone kept.
 
 A night shot analysed alone would come out gray. Among the roll, it stays
 what it was: a dark picture. When that is not what you want, open the frame
-and move its **Exposure**. For a roll of very uneven exposures, **Adapt
-frames** lets each frame depart a little; for film that is not one roll,
+and move its **Exposure**. For a roll of very uneven exposures, **Even
+out** (`--frame-exposure`) brings each frame part of the way to an exposure of
+its own, the film base and the colors staying the roll's; for film that is not one roll,
 **Each frame alone** analyses each by itself.

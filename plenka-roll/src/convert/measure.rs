@@ -122,17 +122,17 @@ fn measure_loaded(straight: Loaded, a: &ConvertArgs, r: &dyn Report) -> Result<M
 }
 
 /// The roll's rendering, from its frames' measurements: one analysis
-/// (or one per frame around it, `--adapt`; or each frame's alone,
+/// (or one per frame around it, `--frame-exposure`, `--adapt`; or each frame's alone,
 /// `--per-frame`), one picture size, the rotations.
 #[derive(Debug, Clone)]
 pub struct RollAnalysis {
     pub analysis: plenka_filmscan::negative::Analysis,
-    /// `--adapt`: each frame's own, around the roll's; `--per-frame`:
+    /// `--frame-exposure`, `--adapt`: each frame's own, around the roll's; `--per-frame`:
     /// each frame's alone.
     pub adapted: Option<Vec<plenka_filmscan::negative::Analysis>>,
     /// The frames whose own settings make automatic again an exposure or a
     /// point the roll sets: the roll analysed without it, around the frame
-    /// with `--adapt`.
+    /// with `--frame-exposure` and `--adapt`.
     pub automatic: std::collections::BTreeMap<usize, plenka_filmscan::negative::Analysis>,
     /// The size (mm) of the frames' pictures, where known.
     pub size: (Option<f64>, Option<f64>),
@@ -234,7 +234,12 @@ pub struct AnalysisCache {
     foreseen: Vec<std::sync::Arc<Measured>>,
     /// The latest first, at most [`ANALYSES_KEPT`].
     analyses: std::sync::Mutex<Vec<(AnalysisKey, plenka_filmscan::negative::Analysis)>>,
+    /// Each frame's own exposure (`--frame-exposure`) on such an analysis,
+    /// adapted by as much (`--adapt`); kept as they are.
+    metered: std::sync::Mutex<Vec<Metered>>,
 }
+
+type Metered = ((AnalysisKey, f32), std::sync::Arc<Vec<f32>>);
 
 /// What the roll's analysis depends on besides its samples (its exposure,
 /// when given, only replaces the automatic one).
@@ -251,6 +256,13 @@ struct AnalysisKey {
     black_point: Option<Vec<f32>>,
     white_point: Option<Vec<f32>>,
     counted: Vec<bool>,
+}
+
+impl AnalysisKey {
+    fn of(counted: &[bool], a: &ConvertArgs) -> AnalysisKey {
+        let base = a.base.as_ref().map(|b| b.0.clone());
+        AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, slide_color: a.slide_color, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone(), counted: counted.to_vec() }
+    }
 }
 
 /// Which `frames` count in the roll's analysis: all but those left out of it
@@ -294,8 +306,7 @@ impl AnalysisCache {
     /// call) with the settings `a`.
     fn analysis(&self, measured: &[&Measured], counted: &[bool], a: &ConvertArgs) -> plenka_filmscan::negative::Analysis {
         let col = self.samples(measured, counted);
-        let base = a.base.as_ref().map(|b| b.0.clone());
-        let key = AnalysisKey { film_gamma: a.film_gamma, black_clip: a.black_clip, white_clip: a.white_clip, neutral_mids: a.neutral_mids, restore: a.restore, slide_color: a.slide_color, base, film: a.film, black_point: a.black_point.0.clone(), white_point: a.white_point.0.clone(), counted: counted.to_vec() };
+        let key = AnalysisKey::of(counted, a);
         let mut kept = self.analyses.lock().unwrap_or_else(|e| e.into_inner());
         let mut an = match kept.iter().position(|(k, _)| *k == key) {
             Some(at) => {
@@ -317,6 +328,51 @@ impl AnalysisCache {
         }
         an
     }
+
+    /// Each of the `measured` frames' own automatic exposure, rendered as
+    /// `each` says: the analysis with the settings `a`, adapted.
+    fn metered(&self, measured: &[&Measured], counted: &[bool], a: &ConvertArgs, each: &[plenka_filmscan::negative::Analysis]) -> std::sync::Arc<Vec<f32>> {
+        let key = (AnalysisKey::of(counted, a), a.adapt);
+        let mut kept = self.metered.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = kept.iter().position(|(k, _)| *k == key) {
+            kept[..=at].rotate_right(1);
+        } else {
+            let params = bw_params(a);
+            let stops = measured.iter().zip(each).map(|(m, an)| m.samples.exposure_on(an, &params)).collect();
+            kept.insert(0, (key, std::sync::Arc::new(stops)));
+            kept.truncate(ANALYSES_KEPT);
+        }
+        kept[0].1.clone()
+    }
+
+    /// Each frame's analysis around `an`, the roll's with the settings `a`:
+    /// its points (`--adapt`), its exposure (`--frame-exposure`); none when
+    /// all have the roll's.
+    fn around(&self, measured: &[&Measured], counted: &[bool], a: &ConvertArgs, an: &plenka_filmscan::negative::Analysis) -> Option<Vec<plenka_filmscan::negative::Analysis>> {
+        // A white point set by hand is white: no exposure moves it.
+        let expose = a.frame_exposure > 0.0 && (an.positive || a.white_point.0.is_none());
+        // Restored slides get their own curves each, even without --adapt.
+        let adapt = a.adapt > 0.0 || (an.positive && an.curves.is_some());
+        if !(expose || adapt) {
+            return None;
+        }
+        let mut each = if adapt {
+            // One left out of the analysis has the roll's.
+            let mut own = self.samples(measured, counted).adapt(an, &bw_params(a), a.adapt).into_iter();
+            counted.iter().map(|&c| if c { own.next().expect("one for each frame counted") } else { an.clone() }).collect()
+        } else {
+            vec![an.clone(); measured.len()]
+        };
+        if expose {
+            // From the automatic one: an exposure given for the roll moves
+            // every frame by as much.
+            let auto = ConvertArgs { exposure: crate::settings::ExposureArg(None), ..a.clone() };
+            let roll = self.analysis(measured, counted, &auto).exposure;
+            let own = self.metered(measured, counted, a, &each);
+            each.iter_mut().zip(&*own).for_each(|(e, own)| e.exposure += a.frame_exposure * (own - roll));
+        }
+        Some(each)
+    }
 }
 
 /// Analyse a roll from its frames' measurements (`measured[i]` is
@@ -328,14 +384,12 @@ pub fn analyse_roll<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], meas
 /// [`analyse_roll`], the slow part kept in `cache` for the next call on
 /// the same measurements.
 pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measured: &[M], a: &ConvertArgs, cache: &AnalysisCache, r: &dyn Report) -> Result<RollAnalysis> {
-    let params = bw_params(a);
     let measured: Vec<&Measured> = measured.iter().map(|m| m.borrow()).collect();
     if measured.is_empty() {
         bail!("nothing to convert");
     }
     let counted = counted(frames);
     let analysis = perf::timed("analysis", 0, || cache.analysis(&measured, &counted, a));
-    let col = cache.samples(&measured, &counted);
     let keys: Vec<u32> = frames.iter().map(|f| frame_key(a, f)).collect();
     r.line("Roll:".to_string());
     report_analysis(&analysis, a, r);
@@ -368,18 +422,12 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
         r.line(format!("  picture {w:.1} x {h:.1} mm"));
     }
     let rotations = rotations(a, &sides, frames, 0, r);
-    // Restored slides get their own curves each, even without --adapt.
-    let adapt = |an: &plenka_filmscan::negative::Analysis, params: &plenka_filmscan::negative::BwParams| (a.adapt > 0.0 || (an.positive && an.curves.is_some())).then(|| {
-        // One left out of the analysis has the roll's.
-        let mut each = col.adapt(an, params, a.adapt).into_iter();
-        counted.iter().map(|&c| if c { each.next().expect("one for each frame counted") } else { an.clone() }).collect::<Vec<_>>()
-    });
-    let adapted = adapt(&analysis, &params);
+    let adapted = cache.around(&measured, &counted, a, &analysis);
     let mut automatic = std::collections::BTreeMap::new();
     for (i, f) in frames.iter().enumerate() {
         let Some(ra) = f.args.as_ref().and_then(|fa| automatic_again(a, fa)) else { continue };
         let an = cache.analysis(&measured, &counted, &ra);
-        let own = adapt(&an, &bw_params(&ra)).map(|mut each| each.swap_remove(i));
+        let own = cache.around(&measured, &counted, &ra, &an).map(|mut each| each.swap_remove(i));
         automatic.insert(i, own.unwrap_or(an));
     }
     let mut roll = RollAnalysis { analysis, adapted, automatic, size, rotations, held: Default::default(), keys };

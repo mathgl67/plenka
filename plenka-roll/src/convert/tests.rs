@@ -626,7 +626,7 @@ fn a_slide_has_its_scanner_colors_corrected() {
     let v600 = done(&other, &of(slide, &["--slide-color", "1"]));
     assert!(v600.0 == off.0 && v600.2);
     // The automatic exposure is that of the corrected colors, for the roll,
-    // each frame (`--adapt`), one alone and restored ones; it follows the
+    // each frame (`--frame-exposure`), one alone and restored ones; it follows the
     // strength in a cache.
     let red = image16(w, h, 3, |_, _, c| [0.8, 0.35, 0.2][c]);
     let frame = |name: &str, scanner: &str| {
@@ -646,7 +646,7 @@ fn a_slide_has_its_scanner_colors_corrected() {
     // As measured, and corrected: 1.33 x 0.8 - 0.40 x 0.35 + 0.07 x 0.2…
     let (plain, corrected) = (0.2126 * 0.8 + 0.7152 * 0.35 + 0.0722 * 0.2, 0.2126 * 0.938 + 0.7152 * 0.389 + 0.0722 * 0.155);
     let by = -(corrected / plain as f32).log2();
-    for flags in [&[][..], &["--adapt", "1"], &["--per-frame"]] {
+    for flags in [&[][..], &["--frame-exposure", "1"], &["--per-frame"]] {
         let (was, now) = (stops(&[flags, &["--slide-color", "0"]].concat()), stops(&[flags, &["--slide-color", "1"]].concat()));
         assert!((now.0 - was.0 - by).abs() < 0.01 && (now.1 - was.1 - by).abs() < 0.01, "{flags:?}: {was:?}, {now:?}, {by}");
     }
@@ -726,7 +726,7 @@ fn a_kept_analysis_is_a_fresh_one() {
     let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
     let cache = AnalysisCache::default();
     let shown = |r: &RollAnalysis| format!("{:?} {:?} {:?}", r.analysis, r.adapted, r.rotations);
-    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--neutral-mids", "0"], &["--restore", "1"], &["--white-point", "1.0", "--black-point", "0.2,0.25,0.3"], &["--white-point", "1.1", "--adapt", "1"], &[]] {
+    for flags in [&[][..], &["--exposure", "1.5"], &["--white-clip", "0.5"], &["--exposure", "-1", "--white-clip", "0.5", "--adapt", "0.5"], &["--frame-exposure", "0.5"], &["--frame-exposure", "1", "--adapt", "0.5", "--exposure", "1"], &["--neutral-mids", "0"], &["--restore", "1"], &["--white-point", "1.0", "--black-point", "0.2,0.25,0.3"], &["--white-point", "1.1", "--adapt", "1"], &[]] {
         let a = args(flags);
         let kept = analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap();
         let fresh = analyse_roll(&frames, &measured, &a, &Stderr).unwrap();
@@ -745,6 +745,34 @@ fn growing(d: &Path, channels: usize, n: usize, out: &str, own: Option<ConvertAr
             RollFrame { input, ir: None, outputs: Output::of_args(&d.join(format!("{:02}-{out}.tiff", i + 1)), &ConvertArgs::default()), mask: None, args: own.clone().filter(|_| i == 0) }
         })
         .collect()
+}
+
+/// `--frame-exposure`: each frame's exposure between the roll's and its own;
+/// one given for the roll moves them all, a white point stops it.
+#[test]
+fn each_frame_has_part_of_its_own_exposure() {
+    let d = tmp_dir("frame-exposure");
+    for channels in [1, 3] {
+        let mut frames = growing(&d, channels, 3, "pos", None);
+        let measured: Vec<Measured> = frames.iter().map(|f| measure_frame(f, &args(&[]), &Stderr).unwrap()).collect();
+        let stops = |frames: &[RollFrame], flags: &[&str]| -> Vec<f32> {
+            let r = analyse_roll(frames, &measured, &args(flags), &Stderr).unwrap();
+            (0..3).map(|i| r.of_frame(i).exposure).collect()
+        };
+        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+        let (roll, half, own) = (stops(&frames, &["--frame-exposure", "0"]), stops(&frames, &["--frame-exposure", "0.5"]), stops(&frames, &["--frame-exposure", "1"]));
+        assert!(roll[0] == roll[2] && own[0] < own[1] && own[1] < own[2], "{own:?}");
+        assert!(near(&half, &[0, 1, 2].map(|i| (roll[i] + own[i]) / 2.0)), "{half:?}");
+        // A stop more for the roll: a stop more for each.
+        let more = (roll[0] + 1.0).to_string();
+        assert!(near(&stops(&frames, &["--frame-exposure", "0.5", "--exposure", &more]), &[0, 1, 2].map(|i| half[i] + 1.0)));
+        let white = if channels == 1 { "1" } else { "1,1,1" };
+        assert_eq!(stops(&frames, &["--frame-exposure", "1", "--white-point", white]), [0.0; 3]);
+        // Left out of the roll's analysis, a frame is still metered on it.
+        frames[2].args = Some(ConvertArgs { uncounted: true, ..args(&["--frame-exposure", "1"]) });
+        let left = stops(&frames, &["--frame-exposure", "1"]);
+        assert!(left[2] > left[1], "{left:?}");
+    }
 }
 
 /// A frame that keeps the analysis it was set on is written the same,
