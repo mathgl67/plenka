@@ -19,6 +19,8 @@
   other cameras are welcome.
 - **A Nikon driven by USB** (tried on a D750): live view, as a positive and magnified, focus,
   aperture, shutter speed, ISO and release from the Scan screen, without a memory card.
+  A test picture tells whether the film is well exposed and proposes the shutter speed; the
+  focus is searched on the film's grain, and said sharp or not.
 - **The guide says which side of the film to scan**: the emulsion towards the
   sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the

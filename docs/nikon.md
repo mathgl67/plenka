@@ -40,6 +40,9 @@ What the D750 does:
   300 steps hardly show, 1000 do clearly. The way back does not land quite where it began
   (play), so a search must end from the same side. `0x90C1` is the autofocus. The focus is
   not put back at the end.
+- **Sharpness by the focus:** magnified 1:1, at f/4.5, one peak, 20% over the level around it (the
+  noise: 2%), within some 100 steps; the play is about 200. A move takes 0.1 to 0.7 s.
+  `camera/focus.rs` goes past the peak, back, and comes to it again from the same side: 15 s.
 - **Pictures:** `0x90C7` gives the events since the last time; `0xC101` has the picture's
   number (`0x0F00000N` a NEF, `0x2F00000N` a JPEG). In NEF+JPEG the two come in any
   order, with the same name and time. Their storage is 0, never a card's.

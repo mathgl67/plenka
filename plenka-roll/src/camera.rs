@@ -14,6 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+mod exposure;
+mod focus;
+
+pub use exposure::{Levels, Verdict, AIM, PARTS, STOPS, WELL};
+pub use focus::Found;
+
 /// What `plenka dev camera` does; nothing: it only tells what the camera says.
 #[derive(Debug, Clone, Default)]
 pub struct Trial {
@@ -115,11 +121,14 @@ pub enum Do {
     Set(Dial, u32),
     /// Steps of the lens' motor, away from the camera if positive.
     Focus(i32),
-    Autofocus,
+    /// The sharpest focus searched, on what the middle of the picture shows.
+    Search,
     Magnify(Option<u32>),
     /// The live view as the film's positive.
     Positive(bool),
     Shoot,
+    /// A picture taken for its [`Levels`] alone, then dropped.
+    Test,
 }
 
 /// The camera as it is now.
@@ -151,6 +160,11 @@ pub enum Told {
     Shooting(bool),
     /// A picture is in this file.
     Taken(PathBuf),
+    /// How the last picture, or a test, is exposed.
+    Levels(Levels),
+    /// The focus is being searched.
+    Searching,
+    Searched(Found),
     /// The lens is at the end of its travel.
     AtTheEnd,
     /// Something was refused; the camera goes on.
@@ -208,7 +222,14 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
     let mut live = refused(camera.live_view(true), tell)?.is_some();
     let _awake = crate::awake::keep();
     let mut print = Print { positive, tones: None };
-    let (mut told, mut looked, mut since) = (Instant::now(), Instant::now(), None::<Instant>);
+    let (mut told, mut looked, mut since) = (Instant::now(), Instant::now(), None::<(Instant, bool)>);
+    // Pictures are measured apart: the live view goes on.
+    let (measured, levels) = std::sync::mpsc::channel();
+    let measure = |data: Vec<u8>, test: bool| {
+        let measured = measured.clone();
+        std::thread::spawn(move || measured.send((test, crate::import::levels(&data))));
+    };
+    let mut wide = None;
     // Stopped, it waits for the picture just taken.
     while !r.cancelled() || since.is_some() {
         let round = Instant::now();
@@ -230,35 +251,61 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
                         tell(Told::AtTheEnd);
                     }
                 }
-                Do::Autofocus => drop(refused(camera.autofocus(), tell)?),
-                Do::Magnify(wide) => drop(refused(camera.magnify(wide), tell)?),
+                Do::Search => {
+                    tell(Told::Searching);
+                    let found = refused(find_focus(camera, wide, &mut print, r, tell), tell)?;
+                    tell(Told::Searched(found.unwrap_or(Found::Lost)));
+                }
+                Do::Magnify(to) => {
+                    wide = to;
+                    refused(camera.magnify(wide), tell)?;
+                }
                 Do::Positive(on) => print.positive = on,
-                Do::Shoot if since.is_none() => {
+                Do::Shoot | Do::Test if since.is_none() => {
                     tell(Told::Shooting(true));
-                    since = refused(camera.shoot(), tell)?.map(|()| Instant::now());
+                    let test = what == Do::Test;
+                    if test {
+                        // Those of its button before it are not the test.
+                        for number in camera.arrived()? {
+                            tell(Told::Taken(save(camera, number, to)?.0));
+                        }
+                    }
+                    since = refused(camera.shoot(), tell)?.map(|()| (Instant::now(), test));
                     if since.is_none() {
                         tell(Told::Shooting(false));
                     }
                 }
-                Do::Shoot => {}
+                Do::Shoot | Do::Test => {}
             }
         }
         if looked.elapsed() > PICTURES {
             for number in camera.arrived()? {
-                let p = camera.fetch(number)?;
-                let path = free_name(to, &p.info);
-                write_with(&path, Durable::Disk, |w| Ok(w.write_all(&p.data)?))?;
-                tell(Told::Taken(path));
-                if since.take().is_some() {
+                let expected = since.take();
+                if expected.is_some_and(|(_, test)| test) {
+                    measure(camera.fetch(number)?.data, true);
+                } else {
+                    let (path, data) = save(camera, number, to)?;
+                    tell(Told::Taken(path));
+                    measure(data, false);
+                }
+                if expected.is_some() {
                     tell(Told::Shooting(false));
                 }
             }
-            if since.is_some_and(|s| s.elapsed() > COMES) {
+            if since.is_some_and(|(s, _)| s.elapsed() > COMES) {
                 since = None;
                 tell(Told::Shooting(false));
                 tell(Told::Trouble("the camera released, but no picture came".into()));
             }
             looked = Instant::now();
+        }
+        while let Ok((test, l)) = levels.try_recv() {
+            match l {
+                Ok(l) => tell(Told::Levels(l)),
+                Err(e) if test => tell(Told::Trouble(format!("the picture cannot be measured: {e:#}"))),
+                // Its import tells what is wrong with it.
+                Err(_) => {}
+            }
         }
         if changed || told.elapsed() > STATE {
             tell(Told::State(state(camera)?));
@@ -267,7 +314,7 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
         if live {
             match camera.seen() {
                 Ok(v) => {
-                    if let Some(s) = print.of(&v) {
+                    if let Some(s) = v.and_then(|v| print.of(&v)) {
                         tell(Told::Seen(s));
                     }
                 }
@@ -284,6 +331,63 @@ fn session<B: Bus>(camera: &mut Nikon<B>, to: &Path, asked: &Receiver<Do>, posit
         std::thread::sleep(VIEW.saturating_sub(round.elapsed()));
     }
     Ok(())
+}
+
+/// The picture `number` written to `to`: its file and what is in it.
+fn save<B: Bus>(camera: &mut Nikon<B>, number: u32, to: &Path) -> Result<(PathBuf, Vec<u8>)> {
+    let p = camera.fetch(number)?;
+    let path = free_name(to, &p.info);
+    write_with(&path, Durable::Disk, |w| Ok(w.write_all(&p.data)?))?;
+    Ok((path, p.data))
+}
+
+/// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
+/// is magnified again.
+fn find_focus<B: Bus>(camera: &mut Nikon<B>, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+    /// The live view follows the lens after this; then so many are looked at.
+    const SETTLES: Duration = Duration::from_millis(150);
+    const NEXT: Duration = Duration::from_millis(35);
+    const VIEWS: usize = 4;
+    const PIXELS: u32 = 640;
+    camera.magnify(Some(PIXELS))?;
+    let mut failed = None;
+    let mut go = |camera: &mut Nikon<B>, steps: i32| -> std::result::Result<Option<f32>, Error> {
+        if r.cancelled() {
+            return Ok(None);
+        }
+        camera.move_focus(steps)?;
+        std::thread::sleep(SETTLES);
+        let mut all = Vec::new();
+        for _ in 0..3 * VIEWS {
+            std::thread::sleep(NEXT);
+            if let Some(s) = camera.seen()?.and_then(|v| print.of(&v)) {
+                all.push(s.sharpness);
+                tell(Told::Seen(s));
+            }
+            if all.len() == VIEWS {
+                break;
+            }
+        }
+        if all.is_empty() {
+            return Err(Error::Protocol("no picture in the live view".into()));
+        }
+        Ok(Some(all.iter().sum::<f32>() / all.len() as f32))
+    };
+    let mut search = |camera: &mut Nikon<B>| focus::search(&mut |steps| go(camera, steps).map_err(|e| {
+        failed = Some(e);
+        anyhow::anyhow!("the search failed")
+    }));
+    let mut found = search(camera);
+    if matches!(found, Ok(Found::Nothing)) && camera.autofocus().is_ok() {
+        // Far from it: the camera's own brings it near.
+        found = search(camera);
+    }
+    let back = camera.magnify(wide);
+    match (found, failed) {
+        (Ok(found), _) => back.map(|()| found),
+        (Err(_), Some(e)) => Err(e),
+        (Err(e), None) => Err(Error::Protocol(e.to_string())),
+    }
 }
 
 /// What the camera says once its live view is off.
@@ -389,7 +493,7 @@ fn focus<B: Bus>(camera: &mut Nikon<B>, t: &Trial, r: &dyn Report) -> Result<()>
             std::thread::sleep(PAUSE);
         }
         let path = path.with_extension(format!("{end}jpg"));
-        std::fs::write(&path, camera.seen()?.jpeg).with_context(|| format!("write {}", path.display()))?;
+        std::fs::write(&path, camera.seen()?.context("no picture in the live view")?.jpeg).with_context(|| format!("write {}", path.display()))?;
         r.line(format!("  {}: what the lens sees", path.display()));
         Ok(())
     };
@@ -501,7 +605,7 @@ mod tests {
             Told::AtTheEnd => end = true,
             Told::Shooting(on) => shooting.push(on),
             Told::Trouble(e) => panic!("{e}"),
-            Told::Seen(_) => {}
+            _ => {}
         }).unwrap();
         assert_eq!(left_there(&d), taken);
         assert_eq!((taken.len(), std::fs::read(&taken[0]).unwrap()), (1, b"raw".to_vec()));
@@ -510,16 +614,17 @@ mod tests {
         assert_eq!(shooting, [true, false]);
     }
 
-    /// The session on the camera plugged in, a picture taken; `PLENKA_CAMERA_OUT`: where
-    /// what it gives goes.
+    /// The session on the camera plugged in: its focus searched, its exposure tested;
+    /// `PLENKA_CAMERA_OUT`: where what it gives goes.
     #[test]
     #[ignore]
     fn the_camera_plugged_in() {
         let Some(out) = std::env::var_os("PLENKA_CAMERA_OUT").map(PathBuf::from) else { return };
         let (ask, asked) = std::sync::mpsc::channel();
         let r = Quiet(false.into());
-        let (began, mut views, mut step) = (Instant::now(), 0, 0);
-        let plan = [(2.0, Do::Magnify(Some(640))), (3.5, Do::Focus(150)), (5.0, Do::Focus(-150)), (6.0, Do::Magnify(None)), (7.0, Do::Autofocus), (9.0, Do::Set(Dial::Iso, 400)), (10.0, Do::Shoot)];
+        let (began, mut views, mut step, mut left, mut now_on) = (Instant::now(), 0, 0, 5, State::default());
+        // The speed it proposes set after each test, until one is well exposed.
+        let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (3.0, Do::Test)];
         drive(connect().unwrap(), &out, &asked, false, &r, &mut |t| {
             let now = began.elapsed().as_secs_f64();
             if let Some((_, what)) = plan.get(step).filter(|p| now > p.0) {
@@ -530,20 +635,59 @@ mod tests {
             match t {
                 Told::Seen(s) => {
                     views += 1;
-                    if views % 15 == 0 {
+                    if views % 150 == 0 {
                         println!("{now:.1} s: view {views}, {} x {}, {} of {}, sharpness {:.4}", s.width, s.height, s.shown, s.whole, s.sharpness);
                     }
                 }
-                Told::State(s) => println!("{now:.1} s: {} {} {:?}", s.model, s.battery, s.dials.iter().map(|(d, c)| d.told(c.now)).collect::<Vec<_>>()),
+                Told::State(s) => now_on = s,
                 Told::Shooting(on) => println!("{now:.1} s: shooting {on}"),
                 Told::Taken(p) => println!("{now:.1} s: {}", p.display()),
+                Told::Levels(l) => {
+                    let stops = |s: &Vec<f32>| s.chunks(PARTS).map(|p| (p.iter().sum::<f32>() * 100.0).round()).collect::<Vec<_>>();
+                    println!("{now:.1} s: clear {}, burnt {}, {:?}, {:?} {:?}", l.clear, l.burnt, l.verdict(0.0), l.exposure, l.spread.each_ref().map(stops));
+                    left -= 1;
+                    match l.better(&now_on) {
+                        Some(v) if left > 0 => {
+                            println!("  now {}", Dial::Shutter.told(v));
+                            ask.send(Do::Set(Dial::Shutter, v)).unwrap();
+                            ask.send(Do::Test).unwrap();
+                        }
+                        _ => left = 0,
+                    }
+                }
+                Told::Searching => println!("{now:.1} s: searching"),
+                Told::Searched(f) => println!("{now:.1} s: {f:?}"),
                 Told::AtTheEnd => println!("{now:.1} s: end of travel"),
                 Told::Trouble(e) => println!("{now:.1} s: {e}"),
             }
-            if now > 14.0 {
+            if left == 0 || now > 60.0 {
                 r.0.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }).unwrap();
+    }
+
+    /// A test is measured, not kept; one of the button before it is.
+    #[test]
+    fn a_test_does_not_join_the_roll() {
+        use plenka_drivers::ptp::simulator::Camera;
+        let d = crate::testutil::tmp_dir("camera-test");
+        let (ask, asked) = std::sync::mpsc::channel();
+        ask.send(Do::Test).unwrap();
+        let (r, mut taken, mut trouble) = (Quiet(false.into()), 0, Vec::new());
+        drive(Camera::with(|c| {
+            c.media = 1;
+            c.files = vec![("NEF", b"not one".to_vec())];
+            c.press();
+        }), &d, &asked, true, &r, &mut |t| match t {
+            Told::Taken(_) => taken += 1,
+            Told::Trouble(e) => {
+                trouble.push(e);
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        }).unwrap();
+        assert_eq!((taken, std::fs::read_dir(&*d).unwrap().count()), (1, 1));
+        assert!(trouble.len() == 1 && trouble[0].contains("cannot be measured"), "{trouble:?}");
     }
 
     #[test]
@@ -567,17 +711,17 @@ mod tests {
         use plenka_drivers::ptp::simulator::Camera;
         let d = crate::testutil::tmp_dir("camera-refusal");
         let (ask, asked) = std::sync::mpsc::channel();
-        ask.send(Do::Autofocus).unwrap();
+        ask.send(Do::Search).unwrap();
         ask.send(Do::Set(Dial::Iso, 200)).unwrap();
         drop(ask);
         let (mut trouble, mut states) = (Vec::new(), 0);
-        drive(Camera::with(|c| c.refuse = Some((0x90C1, 0xA002))), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        drive(Camera::with(|c| c.refuse = Some((0x9204, 0xA004))), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
             Told::Trouble(e) => trouble.push(e),
             Told::State(_) => states += 1,
             _ => {}
         }).unwrap();
         assert_eq!(trouble.len(), 1);
-        assert!(trouble[0].contains("could not focus"), "{trouble:?}");
+        assert!(trouble[0].contains("moving the focus"), "{trouble:?}");
         assert!(states >= 1);
     }
 

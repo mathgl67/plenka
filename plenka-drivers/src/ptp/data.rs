@@ -144,15 +144,16 @@ pub struct View {
 
 impl View {
     /// Nikon's header, whose size depends on the model, then the JPEG. Its numbers are the
-    /// other way round from all the rest of PTP.
-    pub(super) fn parse(mut data: Vec<u8>) -> Result<View> {
-        let at = data.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]).ok_or_else(|| Error::Protocol("no picture in the live view".into()))?;
+    /// other way round from all the rest of PTP. None: a header alone, as while the shutter
+    /// is open.
+    pub(super) fn parse(mut data: Vec<u8>) -> Result<Option<View>> {
+        let Some(at) = data.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) else { return Ok(None) };
         let pair = |i: usize| match data[..at].get(i..i + 4) {
             Some(&[a, b, c, d]) => Ok((u32::from(u16::from_be_bytes([a, b])), u32::from(u16::from_be_bytes([c, d])))),
             _ => Err(Error::Protocol("a live view's header cut short".into())),
         };
         let (whole, shown, center) = (pair(12)?, pair(16)?, pair(20)?);
         data.drain(..at);
-        Ok(View { jpeg: data, whole, shown, center })
+        Ok(Some(View { jpeg: data, whole, shown, center }))
     }
 }

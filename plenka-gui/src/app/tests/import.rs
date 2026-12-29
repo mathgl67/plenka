@@ -290,7 +290,7 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
         panic!("no {text}");
     };
     until(&mut h, "D750, battery 80%");
-    until(&mut h, "sharpness: 100%");
+    until(&mut h, "sharpness");
     click(&mut h, ">>>");
     click(&mut h, ">>>");
     until(&mut h, "end of its travel");
@@ -303,11 +303,72 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
     // The camera's file is a scan now.
     wait(&mut h, "its file gone", |a| plenka_roll::camera::left_there(a.dir.as_ref().unwrap()).is_empty());
     click(&mut h, "1:1");
-    until(&mut h, "sharpness: 100%");
+    until(&mut h, "sharpness");
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());
     assert_eq!(h.state().scan.status.clone().unwrap().unwrap(), "1 picture added to the roll");
     settle(&mut h);
+}
+
+/// Levels of a picture taken at 1/40 s, f/3.2, ISO 100, the simulator's settings.
+pub(super) fn levels(clear: f32, burnt: bool) -> plenka_roll::camera::Levels {
+    let hill = |top: f32| (0..64).map(|k| (1.0 - ((k as f32 / 8.0 - 8.0 - top + 1.5) / 1.5).powi(2)).max(0.0)).collect();
+    let exposure = Some(plenka_roll::tiff::Exposure { time: (1, 40), aperture: (32, 10), iso: 100 });
+    plenka_roll::camera::Levels { exposure, spread: [hill(clear), hill(clear - 0.6), hill(clear - 1.3)], clear, burnt }
+}
+
+/// The exposure and the focus, in words: what the last picture and the search told.
+#[test]
+fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
+    use plenka_roll::camera::{Found, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-verdicts");
+    write(&d.join("p.tif"), 1, false);
+    let mut h = harness(d.join("roll"), false);
+    h.state_mut().screen = Screen::Scan;
+    let scan = &mut h.state_mut().scan;
+    scan.camera.connect = film_camera(&d.join("p.tif"));
+    (scan.camera.chosen, scan.frame_size) = (true, "135".into());
+    h.run_steps(3);
+    click(&mut h, "Connect the camera");
+    let until = |h: &mut Harness<'_, App>, text: &str| {
+        for _ in 0..400 {
+            if h.query_by_label_contains(text).is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            h.step();
+        }
+        panic!("no {text}");
+    };
+    until(&mut h, "Not measured yet");
+    until(&mut h, "Not checked");
+    // What it says, for each of what the camera tells.
+    for (told, says) in [
+        (Told::Levels(levels(-0.6, false)), "Well exposed"),
+        (Told::Levels(levels(-2.6, false)), "Underexposed by 2.0 EV"),
+        (Told::Levels(levels(-0.1, false)), "Overexposed by 0.5 EV"),
+        (Told::Levels(levels(0.0, true)), "the film's clearest parts are lost"),
+        (Told::Searching, "focusing"),
+        (Told::Searched(Found::Nothing), "Nothing to focus on"),
+        (Told::Searched(Found::Lost), "Not sharp"),
+        (Told::Searched(Found::Sharp), "Sharp"),
+    ] {
+        h.state_mut().scan.camera_told(told);
+        until(&mut h, says);
+    }
+    // The lens moved: not known any more. A slower speed proposed is set.
+    click(&mut h, ">");
+    until(&mut h, "Not checked");
+    h.state_mut().scan.camera_told(Told::Levels(levels(-4.6, false)));
+    until(&mut h, "Underexposed by 4.0 EV");
+    h.get_by_label_contains("Set the shutter to").click();
+    until(&mut h, "Well exposed");
+    // A test that cannot be measured is told, and joins nothing.
+    click(&mut h, "Test the exposure");
+    until(&mut h, "cannot be measured");
+    assert!(h.state().frames.is_empty());
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
 }
 
 /// No camera, or one another program has: told, and nothing is left under way.

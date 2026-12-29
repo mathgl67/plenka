@@ -215,6 +215,10 @@ a library (the GUI is to use it too).
   the interface's session: `Do` asked, `Told` answered, a refusal never ending it; the
   pictures go to `waiting_room` (`.plenka/camera`) until they are scans, those of a session
   cut short being imported by the next (`left_there`). `Print`: the live view as a positive.
+  `camera/exposure.rs`: `Levels`, a picture's raw values (`raw::levels`, on a thread of its
+  own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
+  picture without keeping it. `camera/focus.rs`: `search`, the lens moved to both sides of the
+  sharpest place, ending always by the same way (its motor has play).
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

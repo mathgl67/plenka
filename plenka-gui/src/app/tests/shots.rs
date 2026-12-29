@@ -740,6 +740,9 @@ fn pictures_of_the_camera() {
         std::thread::sleep(std::time::Duration::from_millis(10));
         h.step();
     }
+    use plenka_roll::camera::{Found, Told};
+    h.state_mut().scan.camera_told(Told::Levels(super::import::levels(-2.1, false)));
+    h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
     shoot(&mut h, &out, "camera-driven");
     h.state_mut().scan.stop();
     wait(&mut h, "the end", |a| !a.scan.watching());

@@ -140,10 +140,19 @@ images passent par la mémoire de l'appareil, et une carte présente n'est ni é
 - **Ouverture**, **Vitesse**, **ISO** : ceux qu'ont l'objectif et l'appareil.
 - **Visée directe** : le film, inversé si **En positif** est coché, pour le cadrer. **3x**,
   **6x** et **1:1** grossissent son milieu, un clic dessus aussi. Sa luminosité ne suit pas la
-  vitesse : jugez l'exposition sur une image prise.
-- **Mise au point** : les flèches déplacent l'objectif plus près ou plus loin, à grands ou
-  petits pas ; **Auto** laisse l'appareil faire le point. En **1:1**, déplacez-la jusqu'à ce que
-  la **netteté** soit au plus haut ; cliquez dessus pour recommencer une fois le film avancé.
+  vitesse : elle ne montre pas l'exposition.
+- **Exposition** : **Tester l'exposition** prend une image, mesure ses valeurs raw et la jette.
+  plenka dit alors si le film est bien exposé, ou de combien il ne l'est pas, et propose la
+  vitesse. Les parties les plus claires du film, à droite du graphique, doivent finir dans la
+  bande colorée ; le graphique bouge avec les réglages. Si elles étaient perdues, testez à
+  nouveau après le changement. Chaque image du rouleau est mesurée aussi. Faites-le là où l'on
+  voit le bord clair du film, avant la première vue, puis gardez les mêmes réglages pour tout
+  le rouleau.
+- **Mise au point** : le bouton **Mise au point** fait passer l'objectif des deux côtés de
+  l'endroit le plus net, sur le grain au milieu de l'image, et l'y laisse : **Net** s'affiche
+  alors, au bout d'une vingtaine de secondes. Ne touchez pas au banc pendant ce temps. Les
+  flèches déplacent l'objectif à la main, plus près ou plus loin ; la barre de **netteté** est
+  au plus haut là où c'est le plus net, un clic dessus recommence.
 - **Déclencher** (<kbd>Ctrl</kbd>+<kbd>Entrée</kbd>), ou le bouton de l'appareil : la vue
   rejoint le rouleau pendant que la visée continue. Elle est prise sans refaire le point.
 - **Déconnecter** rend ses réglages à l'appareil.

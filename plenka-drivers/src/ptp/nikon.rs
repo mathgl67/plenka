@@ -266,8 +266,8 @@ impl<B: Bus> Nikon<B> {
         Ok(())
     }
 
-    /// What the lens sees now; live view must be on.
-    pub fn seen(&mut self) -> Result<View> {
+    /// What the lens sees now, if the camera shows it at this moment; live view must be on.
+    pub fn seen(&mut self) -> Result<Option<View>> {
         View::parse(self.ptp.ask("live view", GET_LIVE_VIEW, &[], None)?)
     }
 
@@ -484,11 +484,11 @@ mod tests {
         let mut c = Nikon::open(Camera::default()).unwrap();
         assert!(matches!(c.move_focus(10), Err(Error::Refused { code: 0xA00B, .. })));
         c.live_view(true).unwrap();
-        let v = c.seen().unwrap();
+        let v = c.seen().unwrap().unwrap();
         assert!(v.jpeg.starts_with(&[0xFF, 0xD8, 0xFF]));
         assert_eq!((v.whole, v.shown), ((6016, 4016), (6016, 4016)));
         c.magnify(Some(600)).unwrap();
-        let v = c.seen().unwrap();
+        let v = c.seen().unwrap().unwrap();
         assert_eq!((v.shown, v.center), ((640, 480), (3008, 2008)));
         c.magnify(None).unwrap();
         assert!(c.move_focus(600).unwrap() && c.move_focus(-100).unwrap() && c.move_focus(0).unwrap());
@@ -497,6 +497,12 @@ mod tests {
         c.autofocus().unwrap();
         c.end().unwrap();
         assert!(!c.ptp.bus.live);
+    }
+
+    #[test]
+    fn a_live_view_without_its_picture() {
+        assert_eq!(View::parse(vec![0; 384]).unwrap(), None);
+        assert!(View::parse(vec![0, 0, 0xFF, 0xD8, 0xFF]).is_err(), "no header");
     }
 
     #[test]

@@ -129,10 +129,17 @@ camera's memory, and a card in it is neither written nor erased.
 - **Aperture**, **Shutter**, **ISO**: as the lens and the camera have them.
 - **Live view**: the film, inverted if **As a positive** is ticked, to frame it. **3x**, **6x**
   and **1:1** magnify its middle, a click on it too. Its brightness does not follow the shutter
-  speed: judge the exposure on a picture taken.
-- **Focus**: the arrows move the lens nearer or further, by large or small steps; **Auto** lets
-  the camera focus. On **1:1**, move it until **sharpness** is highest; click on it to begin
-  again once the film has moved.
+  speed: it does not show the exposure.
+- **Exposure**: **Test the exposure** takes a picture, measures its raw values and drops it.
+  plenka then says whether the film is well exposed, or by how much it is not, and proposes
+  the shutter speed. The film's clearest parts, on the right of the graph, are to end in the
+  lit band; the graph moves with the settings. If they were lost, test again after the
+  change. Each picture of the roll is measured too. Do it on a part where the film's clear
+  edge is seen, before the first frame, then keep the same settings for the whole roll.
+- **Focus**: the button **Focus** moves the lens to both sides of the sharpest place, on the
+  grain in the middle of the picture, and leaves it there: **Sharp** is then said, about 20
+  seconds later. Do not touch the stand meanwhile. The arrows move the lens by hand, nearer or
+  further; the **sharpness** bar is highest where it is sharpest, a click on it begins again.
 - **Take the picture** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or the camera's own button: the
   frame joins the roll while the live view goes on. It is taken without focusing again.
 - **Disconnect** gives the camera its own settings back.
