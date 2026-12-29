@@ -5,6 +5,7 @@
 //! small operations on these.
 
 use super::color::Profile;
+use super::raw::{self, Raw};
 use super::MAX_DPI;
 use crate::tiff;
 use anyhow::{bail, ensure, Context, Result};
@@ -27,6 +28,8 @@ pub struct Head {
     /// Its color profile, read.
     pub profile: Option<Arc<Result<Profile, String>>>,
     pub fourth: Option<tiff::Fourth>,
+    /// A camera's raw file.
+    pub raw: Option<Arc<Raw>>,
 }
 
 /// The bytes of a file: one of a disk, that the memory holds.
@@ -48,6 +51,10 @@ fn profile(icc: Option<Vec<u8>>, gray: bool) -> Option<Arc<Result<Profile, Strin
 
 impl Head {
     pub fn of(d: &[u8]) -> Result<Head> {
+        // Before the rest: its thumbnail would be taken for it.
+        if raw::is_raw(d) {
+            return raw::head(d);
+        }
         if is_jpeg(d) {
             let mut j = jpeg(d);
             j.decode_headers().map_err(|e| anyhow::anyhow!("not a JPEG that can be read: {e:?}"))?;
@@ -61,13 +68,13 @@ impl Head {
             whole(d)?;
             let exif = j.exif().map(|e| Exif::read(e)).unwrap_or_default();
             let dpi = exif.dpi.or_else(|| jfif_dpi(d)).unwrap_or(0);
-            return Ok(Head { size: (info.width.into(), info.height.into()), gray, jpeg: true, bits: 8, dpi, orientation: exif.orientation.unwrap_or(1), profile: profile(j.icc_profile(), gray), fourth: None });
+            return Ok(Head { size: (info.width.into(), info.height.into()), gray, jpeg: true, bits: 8, dpi, orientation: exif.orientation.unwrap_or(1), profile: profile(j.icc_profile(), gray), fourth: None, raw: None });
         }
         if d.starts_with(b"MM\0") {
             bail!("a big-endian TIFF: save it again as an ordinary (Intel) one");
         }
         if !d.starts_with(b"II") {
-            bail!("neither a JPEG nor a TIFF");
+            bail!("neither a JPEG, a TIFF nor a camera's raw file that is known");
         }
         let h = tiff::picture_head(d)?;
         let gray = match h.samples {
@@ -76,7 +83,106 @@ impl Head {
             n => bail!("a TIFF of {n} channels"),
         };
         ensure!(matches!(h.bits, 8 | 16), "a TIFF of {} bits: 8 or 16 are read", h.bits);
-        Ok(Head { size: (h.width, h.height), gray, jpeg: false, bits: h.bits, dpi: h.dpi, orientation: if (1..=8).contains(&h.orientation) { h.orientation } else { 1 }, profile: profile(h.icc, gray), fourth: h.fourth })
+        Ok(Head { size: (h.width, h.height), gray, jpeg: false, bits: h.bits, dpi: h.dpi, orientation: if (1..=8).contains(&h.orientation) { h.orientation } else { 1 }, profile: profile(h.icc, gray), fourth: h.fourth, raw: None })
+    }
+}
+
+/// The tags of a TIFF, in either order of bytes: those of a raw file, or of an EXIF block.
+pub struct Tags<'a> {
+    d: &'a [u8],
+    big: bool,
+    /// Where its first directory is.
+    start: usize,
+}
+
+struct Entry {
+    tag: u32,
+    kind: u32,
+    count: u32,
+    /// Where its value is, or the place of it.
+    at: usize,
+}
+
+impl<'a> Tags<'a> {
+    pub fn of(d: &'a [u8]) -> Option<Tags<'a>> {
+        let big = d.starts_with(b"MM");
+        let mut t = Tags { d, big, start: 0 };
+        t.start = Some(()).filter(|()| (big || d.starts_with(b"II")) && t.num(2, 2) == Some(42)).and_then(|()| t.num(4, 4))? as usize;
+        Some(t)
+    }
+
+    /// The number of `n` bytes at `at`.
+    fn num(&self, at: usize, n: usize) -> Option<u32> {
+        let b = self.d.get(at..at.checked_add(n)?)?;
+        let add = |v: u32, &x: &u8| v << 8 | u32::from(x);
+        Some(if self.big { b.iter().fold(0, add) } else { b.iter().rev().fold(0, add) })
+    }
+
+    fn entries(&self, at: usize) -> impl Iterator<Item = Entry> + '_ {
+        let n = self.num(at, 2).unwrap_or(0) as usize;
+        (0..n).map_while(move |i| {
+            let at = at.checked_add(2 + 12 * i)?;
+            Some(Entry { tag: self.num(at, 2)?, kind: self.num(at + 2, 2)?, count: self.num(at + 4, 4)?, at: at + 8 })
+        })
+    }
+
+    /// The first value of `e`, a SHORT or a LONG.
+    fn value(&self, e: &Entry) -> Option<u32> {
+        self.num(e.at, if e.kind == 3 { 2 } else { 4 })
+    }
+
+    /// The value of the tag `tag` of the first picture.
+    pub fn first(&self, tag: u32) -> Option<u32> {
+        self.entries(self.start).find(|e| e.tag == tag).and_then(|e| self.value(&e))
+    }
+
+    /// The values of the largest picture any of its directories tells; none when a tag
+    /// has more of them than the file holds.
+    pub fn largest(&self) -> Option<u64> {
+        // The directories, one after the other or under another (SubIFDs); a file that
+        // loops ends.
+        let (mut todo, mut done, mut most) = (vec![self.start], 0, 0);
+        while let Some(at) = todo.pop().filter(|_| done < 64) {
+            done += 1;
+            let (mut w, mut h, mut tile, mut samples, mut n) = (0, 0, (0, 0), 1, 0);
+            for e in self.entries(at) {
+                n += 1;
+                let each = match e.kind {
+                    1 | 2 | 6 | 7 => 1,
+                    3 | 8 => 2,
+                    5 | 10 | 12 => 8,
+                    _ => 4,
+                };
+                if u64::from(e.count) * each > self.d.len() as u64 {
+                    return None;
+                }
+                // Of another kind, what is read there would be another number.
+                if matches!(e.tag, 256 | 257 | 277 | 322 | 323) && (e.count != 1 || !matches!(e.kind, 3 | 4)) {
+                    return None;
+                }
+                let of = |most: u32| most.max(self.value(&e).unwrap_or(0));
+                match e.tag {
+                    256 => w = of(w),
+                    257 => h = of(h),
+                    277 => samples = of(samples),
+                    322 => tile.0 = of(tile.0),
+                    323 => tile.1 = of(tile.1),
+                    // EXIF's too.
+                    34665 => todo.extend(self.num(e.at, 4).map(|v| v as usize)),
+                    330 if e.count == 1 => todo.extend(self.num(e.at, 4).map(|v| v as usize)),
+                    330 => {
+                        let list = self.num(e.at, 4).unwrap_or(0) as usize;
+                        todo.extend((0..e.count.min(16) as usize).filter_map(|i| self.num(list.checked_add(4 * i)?, 4)).map(|v| v as usize));
+                    }
+                    _ => {}
+                }
+            }
+            // Whole tiles are read, past the picture's sides.
+            let side = |a: u32, tile: u32| u64::from(if tile == 0 { a } else { a.max(tile) });
+            most = most.max(side(w, tile.0).saturating_mul(side(h, tile.1)).saturating_mul(samples.into()));
+            todo.extend(at.checked_add(2 + 12 * n).and_then(|p| self.num(p, 4)).filter(|&p| p != 0).map(|p| p as usize));
+        }
+        Some(most)
     }
 }
 
@@ -90,29 +196,16 @@ pub struct Exif {
 
 impl Exif {
     pub fn read(d: &[u8]) -> Exif {
-        let d = d.strip_prefix(b"Exif\0\0").unwrap_or(d);
-        let big = d.starts_with(b"MM");
-        let num = |at: usize, n: usize| -> Option<u32> {
-            let b = d.get(at..at.checked_add(n)?)?;
-            let add = |v: u32, &x: &u8| v << 8 | u32::from(x);
-            Some(if big { b.iter().fold(0, add) } else { b.iter().rev().fold(0, add) })
-        };
         let mut exif = Exif::default();
-        if num(2, 2) != Some(42) {
-            return exif;
-        }
-        let Some(ifd) = num(4, 4).map(|v| v as usize) else { return exif };
+        let Some(t) = Tags::of(d.strip_prefix(b"Exif\0\0").unwrap_or(d)) else { return exif };
         let (mut density, mut unit) = (None, 2);
-        for i in 0..num(ifd, 2).unwrap_or(0) as usize {
-            let at = ifd + 2 + 12 * i;
-            let short = || num(at + 8, 2);
-            match num(at, 2) {
-                Some(274) => exif.orientation = short().filter(|o| (1..=8).contains(o)),
-                Some(282) => {
-                    density = num(at + 8, 4).map(|v| v as usize).and_then(|p| Some((num(p, 4)?, num(p.checked_add(4)?, 4)?))).filter(|d| d.1 > 0).map(|(a, b)| f64::from(a) / f64::from(b));
+        for e in t.entries(t.start) {
+            match e.tag {
+                274 => exif.orientation = t.num(e.at, 2).filter(|o| (1..=8).contains(o)),
+                282 => {
+                    density = t.num(e.at, 4).map(|v| v as usize).and_then(|p| Some((t.num(p, 4)?, t.num(p.checked_add(4)?, 4)?))).filter(|d| d.1 > 0).map(|(a, b)| f64::from(a) / f64::from(b));
                 }
-                Some(296) => unit = short().unwrap_or(2),
-                None => break,
+                296 => unit = t.num(e.at, 2).unwrap_or(2),
                 _ => {}
             }
         }
@@ -167,6 +260,9 @@ const MOST_EXPANDED: usize = 4096;
 
 /// The pixels of a file, not turned yet; and its infrared.
 pub fn decode(d: &[u8], head: &Head) -> Result<(Image, Option<Image>)> {
+    if head.raw.is_some() {
+        return Ok((raw::decode(d, head)?.image, None));
+    }
     if !head.jpeg {
         return Ok(tiff::parse_picture(d)?);
     }
@@ -197,6 +293,28 @@ pub fn orange(v: &[f32]) -> bool {
     };
     let ordered = px.iter().filter(|p| p[0] >= p[1] && p[1] >= p[2]).count();
     ordered * 100 >= px.len() * 85 && clear(0) > 1.3 * clear(1) && clear(0) > 2.0 * clear(2)
+}
+
+/// Whether linear RGB values are of one hue, that of a light through silver: each
+/// channel the same part of the whole nearly everywhere.
+pub fn one_hue(v: &[f32]) -> bool {
+    let of = |p: &[f32; 3]| {
+        let sum: f32 = p.iter().sum();
+        [p[0] / sum, p[2] / sum]
+    };
+    // The holder's black says nothing.
+    let parts: Vec<[f32; 2]> = v.as_chunks::<3>().0.iter().filter(|p| p.iter().sum::<f32>() > 0.03 && p.iter().all(|&v| v < 1.0)).map(of).collect();
+    if parts.is_empty() {
+        return false;
+    }
+    let middle = |c: usize| {
+        let mut all: Vec<f32> = parts.iter().map(|p| p[c]).collect();
+        let k = all.len() / 2;
+        *all.select_nth_unstable_by(k, f32::total_cmp).1
+    };
+    let m = [middle(0), middle(1)];
+    let near = parts.iter().filter(|p| (p[0] - m[0]).abs() < 0.03 && (p[1] - m[1]).abs() < 0.03).count();
+    near * 100 >= parts.len() * 95
 }
 
 /// `img` with a long side of `edge` pixels at most, one of its pixels for each.

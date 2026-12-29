@@ -61,7 +61,7 @@ fn reading(b: &[u8], asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading
 }
 
 fn args(inputs: &[PathBuf], output: &Path) -> ImportArgs {
-    ImportArgs { inputs: inputs.to_vec(), output: output.to_path_buf(), film: FilmArg::Slide, frame_size: crate::settings::parse_frame_size("135").ok(), resolution: None, profile: None, no_ir: false, no_crop: false, unsaid: None, again: false, dry_run: false }
+    ImportArgs { inputs: inputs.to_vec(), output: output.to_path_buf(), film: FilmArg::Slide, frame_size: crate::settings::parse_frame_size("135").ok(), resolution: None, profile: None, no_ir: false, no_crop: false, unsaid: None, keep_raw: false, again: false, dry_run: false }
 }
 
 fn numbers(d: &Imported) -> Vec<u32> {
@@ -683,4 +683,168 @@ fn import_speed() {
     let d = tmp_dir("import-speed");
     let img = linear(deep.clone(), &Reading::Srgb, None).unwrap();
     time("write the scan", &mut || crate::output::write_scan(&img, &ScanMeta::default(), Compression::Lossless, &d.join("x.tiff")).unwrap());
+}
+
+/// A camera's DNG of the mosaic `v` (RGGB, black 600, white 15520), a thumbnail first,
+/// as cameras write it.
+fn dng(w: u32, h: u32, v: &[u16], edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
+    let mut d = b"II\x2a\0\0\0\0\0".to_vec();
+    let put = |d: &mut Vec<u8>, b: &[u8]| {
+        let at = d.len() as u32;
+        d.extend(b);
+        d.resize(d.len().next_multiple_of(4), 0);
+        at
+    };
+    let small = put(&mut d, &[90; 16 * 12 * 3]);
+    let pixels = put(&mut d, &v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    let eights = put(&mut d, &[8, 0, 8, 0, 8, 0]);
+    let (make, model) = (put(&mut d, b"NIKON CORPORATION\0"), put(&mut d, b"NIKON D750\0"));
+    let date = put(&mut d, b"2022:11:01 20:01:19\0");
+    let matrix: Vec<u8> = [9020i32, -2890, -715, -4535, 12436, 2348, -934, 1919, 7086].iter().flat_map(|v| [v.to_le_bytes(), 10_000i32.to_le_bytes()].concat()).collect();
+    let matrix = put(&mut d, &matrix);
+    let neutral = put(&mut d, &[1u32, 2, 1, 1, 2, 3].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    let directory = |d: &mut Vec<u8>, mut tags: Vec<(u16, u16, u32, u32)>| {
+        tags.sort();
+        let at = d.len() as u32;
+        d.extend((tags.len() as u16).to_le_bytes());
+        for (tag, kind, count, v) in tags {
+            d.extend([&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &v.to_le_bytes()].concat());
+        }
+        d.extend([0; 6]);
+        at
+    };
+    let mut tags = vec![(254, 4, 1, 0), (256, 4, 1, w), (257, 4, 1, h), (258, 3, 1, 16), (259, 3, 1, 1), (262, 3, 1, 32803), (273, 4, 1, pixels), (277, 3, 1, 1), (278, 4, 1, h), (279, 4, 1, w * h * 2), (33421, 3, 2, 2 | 2 << 16), (33422, 1, 4, 0x0201_0100), (50714, 3, 1, 600), (50717, 3, 1, 15520)];
+    edit(&mut tags);
+    let raw = directory(&mut d, tags);
+    let first = directory(&mut d, vec![(254, 4, 1, 1), (256, 4, 1, 16), (257, 4, 1, 12), (258, 3, 3, eights), (259, 3, 1, 1), (262, 3, 1, 2), (271, 2, 18, make), (272, 2, 11, model), (273, 4, 1, small), (274, 3, 1, 6), (277, 3, 1, 3), (278, 4, 1, 12), (279, 4, 1, 16 * 12 * 3), (330, 4, 1, raw), (36867, 2, 20, date), (50706, 1, 4, 0x0401), (50721, 10, 9, matrix), (50728, 5, 3, neutral), (50778, 3, 1, 21)]);
+    d[4..8].copy_from_slice(&first.to_le_bytes());
+    d
+}
+
+/// The sensor's values of light `f` (0 to 1) at each pixel.
+fn sensor(w: u32, h: u32, f: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u16> {
+    (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| (600.0 + 14920.0 * f(x, y)[[0, 1, 1, 2][(x % 2 + 2 * (y % 2)) as usize]]).round().min(16383.0) as u16).collect()
+}
+
+fn raw_args(input: &Path, output: &Path, film: FilmArg) -> ImportArgs {
+    ImportArgs { film, frame_size: None, resolution: Some(2400), ..args(&[input.to_path_buf()], output) }
+}
+
+fn pixel(img: &Image, x: u32, y: u32) -> [f32; 3] {
+    let at = ((y * img.width + x) * 6) as usize;
+    std::array::from_fn(|c| f32::from(u16::from_le_bytes([img.data[at + 2 * c], img.data[at + 2 * c + 1]])) / 65535.0)
+}
+
+#[test]
+fn a_camera_raw_becomes_a_scan() {
+    let d = tmp_dir("import-raw");
+    let light = [0.2, 0.4, 0.3];
+    let file = d.join("DSC_1.NEF");
+    std::fs::write(&file, dng(64, 48, &sensor(64, 48, |_, _| light), |_| ())).unwrap();
+    // Its JPEG, written by the camera, is left out.
+    std::fs::write(d.join("DSC_1.JPG"), jpeg_of(&picture(64, 48), None, None)).unwrap();
+    assert_eq!(pictures(std::slice::from_ref(&d)).unwrap(), std::slice::from_ref(&file));
+
+    let s = Source::open(&file).unwrap();
+    assert!(s.camera() && !s.unread());
+    // The whole sensor, not the thumbnail, nor turned as the camera was.
+    assert_eq!(s.size(), (64, 48));
+    let into = d.join("roll");
+    let a = ImportArgs { keep_raw: true, ..raw_args(&file, &into, FilmArg::Color) };
+    assert_eq!(import(&a, &Stderr).unwrap().scans.len(), 1);
+    let scan = into.join("01.tiff");
+    let img = tiff::read(&scan).unwrap();
+    // A negative's channels are the sensor's.
+    for (x, y) in [(0, 0), (31, 20), (63, 47)] {
+        assert!(pixel(&img, x, y).iter().zip(light).all(|(a, b)| (a - b).abs() < 2e-4), "{:?}", pixel(&img, x, y));
+    }
+    let meta = tiff::read_meta(&scan).unwrap();
+    assert_eq!((meta.scanner.as_deref(), meta.date.as_deref()), (Some("Nikon D750"), Some("2022:11:01 20:01:19")));
+
+    // What is kept is the frame's, and gives the same scan.
+    let kept = into.join("01-raw.dng");
+    assert_eq!(crate::files::frame_files(&scan), [scan.clone(), kept.clone()]);
+    let again = d.join("again");
+    import(&raw_args(&kept, &again, FilmArg::Color), &Stderr).unwrap();
+    assert_eq!(tiff::read(&again.join("01.tiff")).unwrap().data, img.data);
+}
+
+/// A slide is balanced as the camera says: its gray is gray.
+#[test]
+fn a_raw_slide_has_the_cameras_colors() {
+    let d = tmp_dir("import-raw-slide");
+    let file = d.join("a.dng");
+    // The neutral of `dng`: a half, 1, two thirds.
+    std::fs::write(&file, dng(64, 48, &sensor(64, 48, |_, _| [0.2, 0.4, 0.4 * 2.0 / 3.0]), |_| ())).unwrap();
+    import(&raw_args(&file, &d.join("roll"), FilmArg::Slide), &Stderr).unwrap();
+    let p = pixel(&tiff::read(&d.join("roll/01.tiff")).unwrap(), 30, 20);
+    assert!(p.iter().all(|v| (v - 0.4).abs() < 1e-3), "{p:?}");
+}
+
+/// The dark holder is cut off, a dense part of the picture is not.
+#[test]
+fn the_holder_around_the_film_is_cut_off() {
+    let d = tmp_dir("import-raw-holder");
+    let size = |name: &str, f: &dyn Fn(u32, u32) -> f32| {
+        let path = d.join(name);
+        std::fs::write(&path, dng(900, 600, &sensor(900, 600, |x, y| [f(x, y) / 2.0, f(x, y), f(x, y) * 0.8]), |_| ())).unwrap();
+        Source::open(&path).unwrap().size()
+    };
+    let (w, h) = size("6x6.dng", &|x, y| if (180..720).contains(&x) && (24..576).contains(&y) { 0.1 + 0.3 * ((x / 40 + y / 40) % 2) as f32 } else { 0.002 });
+    assert!(w.abs_diff(540) <= 24 && h.abs_diff(552) <= 24, "{w} x {h}");
+    // A sky that gets denser to the edge, no edge in it.
+    assert_eq!(size("sky.dng", &|x, _| 0.4 * (0.004f32).powf(1.0 - x as f32 / 900.0)), (900, 600));
+}
+
+#[test]
+fn film_that_saturates_the_camera_is_told() {
+    let burnt = |base: f32| {
+        // Bare light, saturated, along the top; film under it.
+        let d = dng(400, 200, &sensor(400, 200, |x, y| if y < 40 { [0.7, 1.2, 1.1] } else if x < 200 { [base * 0.5, base, base * 0.9] } else { [0.05, 0.1, 0.09] }), |_| ());
+        raw::decode(&d, &Head::of(&d).unwrap()).unwrap().burnt
+    };
+    assert_eq!(burnt(0.8), 0.0);
+    assert!((burnt(1.05) - 0.4).abs() < 0.02, "{}", burnt(1.05));
+}
+
+#[test]
+fn damaged_raws_are_refused_not_believed() {
+    let v = sensor(64, 48, |x, y| [x as f32 / 64.0, y as f32 / 48.0, 0.5]);
+    let good = dng(64, 48, &v, |_| ());
+    // Sizes no file of this length holds; and filters that are not Bayer's.
+    let huge = dng(64, 48, &v, |t| t.iter_mut().filter(|t| matches!(t.0, 256 | 257)).for_each(|t| t.3 = 400_000));
+    assert!(format!("{:#}", Head::of(&huge).err().unwrap()).contains("larger than the file"));
+    let other = dng(64, 48, &v, |t| t.iter_mut().filter(|t| t.0 == 33422).for_each(|t| t.3 = 0x0101_0100));
+    assert!(Head::of(&other).is_err());
+    assert!(Head::of(&good[..good.len() / 2]).is_err());
+    // Bytes changed anywhere, by a fixed seed: an error or a picture, never a panic.
+    let mut seed = 7u64;
+    let mut next = || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize
+    };
+    let tail = 64 * 48 * 2 + 16 * 12 * 3;
+    for _ in 0..3000 {
+        let mut d = good.clone();
+        for _ in 0..1 + next() % 4 {
+            let at = tail + next() % (d.len() - tail);
+            d[at] = next() as u8;
+        }
+        if let Ok(h) = Head::of(&d) {
+            let _ = decode(&d, &h);
+        }
+    }
+}
+
+/// Decoding the user's own raws, where they are.
+#[test]
+#[ignore = "needs captures/nef"]
+fn the_captured_raws_are_read() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../captures/nef/2022-XXX-003");
+    for p in pictures(&[dir]).unwrap() {
+        let s = Source::open(&p).unwrap();
+        let (_, film) = s.preview(120).unwrap();
+        assert_eq!(film, FilmArg::Bw, "{}", p.display());
+        assert!(s.size().0.abs_diff(3810) < 40 && s.size().1.abs_diff(3804) < 40, "{:?}", s.size());
+    }
 }

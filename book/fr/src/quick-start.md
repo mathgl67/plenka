@@ -5,7 +5,8 @@ voir [le même en ligne de commande](first-roll-cli.md).
 
 ## 1. Charger le film
 
-Mettez les bandes dans le porte-film et le porte-film sur la vitre. Allumez
+Mettez les bandes dans le porte-film, l'[émulsion vers
+le bas](importing.md#quel-côté-du-film), et le porte-film sur la vitre. Allumez
 le scanner, et fermez tout ce qui pourrait s'en servir (VueScan, Epson
 Scan).
 

@@ -8,6 +8,12 @@
   are brought into a roll. Positives are shown as they are; negatives are inverted as
   plenka's own scans, with the infrared of a four-channel TIFF. Pictures dropped on the
   window are imported too.
+- **Import a camera's raw files** (NEF, CR3, ARW, DNG…): film photographed with a digital
+  camera. The holder around it is cut off, film that saturates the sensor is told, and
+  `--keep-raw` keeps the raw files in the roll as DNG. Color negatives are experimental;
+  X-Trans sensors are not read yet.
+- **The guide says which side of the film to scan**: the emulsion towards the
+  sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the
   preview's. `--device` also takes the USB port shown by `plenka list`
   (`04b8:0151@1.4`), for two of the same model: `VID:PID` alone is refused then.

@@ -8,7 +8,7 @@ use crate::{awake, room};
 use crate::library::Library;
 use crate::signatures::Signing;
 use crate::device::{select, session};
-use crate::files::{frame_number, ir_path, prefix_dir, roll_file, roll_prefix, scanned_frames};
+use crate::files::{frame_number, ir_path, prefix_dir, raw_path, roll_file, roll_prefix, scanned_frames};
 use crate::imageops::{plane, reduce, to_gray};
 use crate::output::{write_annotated, write_scan, write_tiff};
 use crate::tiff::Compression;
@@ -481,9 +481,9 @@ impl Report for Behind {
 }
 
 /// What an earlier scan left where a frame is to be scanned as `path`: the
-/// scan, or its infrared pass alone, which would be taken for the new one's.
+/// scan, or its infrared pass or raw file alone, which would be taken for the new one's.
 pub fn earlier_file(path: &Path) -> Option<PathBuf> {
-    [path.to_path_buf(), ir_path(path)].into_iter().find(|p| p.exists())
+    [path.to_path_buf(), ir_path(path), raw_path(path)].into_iter().find(|p| p.exists())
 }
 
 /// Write a frame scanned at `area` to `path`, with its infrared pass, and

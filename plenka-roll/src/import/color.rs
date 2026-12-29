@@ -24,6 +24,8 @@ pub enum Reading {
     Profile(String),
     /// By the tone curve of its profile alone (a negative's): its name.
     Curve(String),
+    /// A camera's colors, balanced as it says, into sRGB.
+    Camera([f32; 3], Matrix),
 }
 
 impl std::fmt::Display for Reading {
@@ -33,6 +35,7 @@ impl std::fmt::Display for Reading {
             Reading::Linear => f.write_str("linear"),
             Reading::Profile(name) => write!(f, "{name}: colors past sRGB's are lost"),
             Reading::Curve(name) => write!(f, "tones of {name}"),
+            Reading::Camera(..) => f.write_str("the camera's colors"),
         }
     }
 }
@@ -145,6 +148,12 @@ pub fn linear(img: Image, reading: &Reading, profile: Option<&Profile>) -> Resul
         Reading::Linear if img.color.bits_per_sample() == 16 => return Ok(img),
         Reading::Linear => tones(&img, &[Box::new(|v| v)]),
         Reading::Srgb => tones(&img, &[Box::new(|v| Space::Srgb.decode(v))]),
+        Reading::Camera(..) if img.color.samples_per_pixel() == 1 => return Ok(img),
+        Reading::Camera(balance, m) => {
+            // Held under white first: a light too strong for one color stays white.
+            let curves = balance.map(|b| Box::new(move |v: f32| (v * b).min(1.0)) as Box<dyn Fn(f32) -> f32 + Sync>);
+            mixed(&img, &curves, m)
+        }
         Reading::Curve(_) => tones(&img, &own()?.curves()),
         Reading::Profile(_) => own()?.linear(&img)?,
     };

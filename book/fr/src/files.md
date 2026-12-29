@@ -9,6 +9,7 @@ qui sert à tous les rouleaux est dans votre dossier de configuration.
 |---|---|
 | `01.tiff`, `02.tiff`… | les scans bruts : [ce qu'il faut garder](conversion.md#ce-que-contient-le-scan) |
 | `01-ir.tiff`… | leurs passes infrarouges |
+| `01-raw.dng`… | les raws d'appareil photo dont ils viennent ([`--keep-raw`](importing.md#film-photographié-avec-un-appareil-numérique)) |
 | `preview.tiff`, `preview-frames.tiff` | l'aperçu du porte-film, seul et avec les vues trouvées |
 | `plenka.toml` | [les réglages](settings-file.md) du rouleau et de ses vues |
 | `roll.toml` | [ses informations](roll-information.md) |

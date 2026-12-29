@@ -43,6 +43,22 @@ pub fn colorants_to_srgb(colorants: &[[f64; 3]; 3]) -> Matrix {
     mul(&inverse(&SRGB_D50), colorants).map(|row| row.map(|v| v as f32))
 }
 
+/// sRGB's colorants under its own white, D65.
+const SRGB_D65: [[f64; 3]; 3] = [[0.412_456_4, 0.357_576_1, 0.180_437_5], [0.212_672_9, 0.715_152_2, 0.072_175_0], [0.019_333_9, 0.119_192_0, 0.950_304_1]];
+
+/// The linear colors of a camera, balanced on white, to linear sRGB, by its matrix
+/// `from_xyz` (XYZ under D65 to its channels, as DNG has it): each row adds up to 1, so
+/// grays stay. None when the matrix tells nothing.
+pub fn camera_to_srgb(from_xyz: &[[f64; 3]; 3]) -> Option<Matrix> {
+    let mut m = mul(from_xyz, &SRGB_D65);
+    for row in &mut m {
+        let sum: f64 = row.iter().sum();
+        *row = row.map(|v| v / sum);
+    }
+    let m = inverse(&m).map(|row| row.map(|v| v as f32));
+    m.iter().flatten().all(|v| v.is_finite() && v.abs() < 20.0).then_some(m)
+}
+
 impl Space {
     /// The colorants of the space, D50-adapted.
     pub fn colorants(self) -> [[f64; 3]; 3] {
@@ -103,6 +119,9 @@ impl Space {
 
 /// A 3 x 3 matrix of linear colors.
 pub type Matrix = [[f32; 3]; 3];
+
+/// The matrix that changes nothing.
+pub const SAME: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// A slide's transmissions as Epson's V700 reads them, to linear sRGB.
 /// Measured on eight Velvia slides against VueScan's scans of them on the
@@ -178,6 +197,16 @@ pub fn to_srgb(planes: &[Vec<f32>], space: Space) -> Vec<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_camera_matrix_keeps_grays() {
+        // The D750's.
+        let m = camera_to_srgb(&[[0.902, -0.289, -0.0715], [-0.4535, 1.2436, 0.2348], [-0.0934, 0.1919, 0.7086]]).unwrap();
+        assert!(m.iter().all(|row| (row.iter().sum::<f32>() - 1.0).abs() < 1e-5), "{m:?}");
+        assert!((0..3).all(|i| m[i][i] > 1.0), "{m:?}");
+        assert_eq!(camera_to_srgb(&[[0.0; 3]; 3]), None);
+        assert_eq!(camera_to_srgb(&[[1.0, 0.0, 0.0]; 3]), None);
+    }
 
     #[test]
     fn a_slide_matrix_keeps_grays() {

@@ -5,7 +5,8 @@ see [the same at the command line](first-roll-cli.md).
 
 ## 1. Load the film
 
-Put the strips in the holder and the holder on the glass. Switch the
+Put the strips in the holder, the [emulsion
+down](importing.md#which-side-of-the-film), and the holder on the glass. Switch the
 scanner on, and quit whatever else could use it (VueScan, Epson Scan).
 
 ## 2. Choose the roll's folder

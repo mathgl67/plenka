@@ -261,8 +261,8 @@ pub fn standing(dir: &Path) -> Standing {
     if set.is_some() && (new, gone) == (0, 0) { Standing::Current } else { Standing::Stale { new, gone } }
 }
 
-/// The files of `dir` a parity protects: the scans and their infrared
-/// passes, each with its frame.
+/// The files of `dir` a parity protects: the scans, their infrared
+/// passes and raw files, each with its frame.
 fn scans(dir: &Path) -> Vec<(u32, PathBuf)> {
     files::roll_scans(dir).into_iter().flat_map(|(n, p)| files::frame_files(&p).into_iter().map(move |f| (n, f))).collect()
 }
@@ -316,8 +316,8 @@ fn load_some(dir: &Path, open: &Open, p: &mut Progress) -> Result<(packet::Set, 
 fn check(dir: &Path, set: &packet::Set, made: usize, open: &Open, p: &mut Progress) -> Result<(Check, Vec<Found>)> {
     let _stage = perf::stage("parity check", 0);
     let scans: Vec<String> = scans(dir).iter().map(|(_, p)| name_of(p)).collect();
-    // An infrared pass whose scan is missing is still there.
-    let alone = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with("-ir.tiff") && of_a_scan(n).is_some() && !scans.contains(n));
+    // An infrared pass or a raw file whose scan is missing is still there.
+    let alone = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| (n.ends_with("-ir.tiff") || n.ends_with("-raw.dng")) && of_a_scan(n).is_some() && !scans.contains(n));
     let names: Vec<String> = scans.iter().cloned().chain(alone).collect();
     let (mut c, found) = verify::verify(dir, &names, set, made, open, p)?;
     // Alone, it is not one to protect.

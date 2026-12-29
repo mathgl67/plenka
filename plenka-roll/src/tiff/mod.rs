@@ -39,11 +39,11 @@ pub struct ScanMeta {
     pub original: Option<String>,
 }
 
-/// The maker of `scanner`, a model's name, which begins with it; Epson for
-/// the older scans, whose names went without.
+/// The maker of `scanner`, a model's name, which begins with it (a camera's too); Epson
+/// for the older scans, whose names went without.
 fn maker(scanner: &str) -> &str {
     let first = scanner.split(' ').next().unwrap_or_default();
-    if matches!(first, "Epson" | "Plustek") { first } else { "Epson" }
+    if matches!(first, "" | "Perfection" | "Expression") || first.starts_with("GT-") { "Epson" } else { first }
 }
 
 /// `scanner` with its maker, once.

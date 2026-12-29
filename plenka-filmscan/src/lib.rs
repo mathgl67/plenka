@@ -4,6 +4,7 @@
 //! plenka-filmscan: hardware-independent film scan processing.
 //!
 //! - [`color`]: output color spaces (sRGB, Adobe RGB, ProPhoto).
+//! - [`demosaic`]: a camera's mosaic made a picture.
 //! - [`curve`]: the point curve on the positive's luminance.
 //! - [`deskew`]: straightening a frame scanned askew.
 //! - [`filter`]: shared filters (box mean, guided, min/max, masks).
@@ -37,6 +38,7 @@ pub mod color;
 pub mod crop;
 pub mod curve;
 pub mod deblur;
+pub mod demosaic;
 pub mod deskew;
 pub mod filter;
 pub mod focus;

@@ -15,11 +15,16 @@ pub fn ir_path(output: &Path) -> PathBuf {
     output.with_file_name(format!("{stem}-ir.tiff"))
 }
 
-/// The files of the frame scanned as `scan`: the scan, and its infrared
-/// pass when there is one (what deleting the frame removes).
+/// `<dir>/<stem>-raw.dng` next to `output`: the camera's raw file the scan was made from.
+pub fn raw_path(output: &Path) -> PathBuf {
+    let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    output.with_file_name(format!("{stem}-raw.dng"))
+}
+
+/// The files of the frame scanned as `scan`: the scan, its infrared pass and the
+/// camera's raw file, when there are (what deleting the frame removes).
 pub fn frame_files(scan: &Path) -> Vec<PathBuf> {
-    let ir = ir_path(scan);
-    std::iter::once(scan.to_path_buf()).chain(ir.exists().then_some(ir)).collect()
+    std::iter::once(scan.to_path_buf()).chain([ir_path(scan), raw_path(scan)].into_iter().filter(|p| p.exists())).collect()
 }
 
 /// Whether `path` is a scan to convert: not an infrared pass, a preview

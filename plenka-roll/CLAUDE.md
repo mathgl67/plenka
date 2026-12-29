@@ -188,6 +188,14 @@ a library (the GUI is to use it too).
   begins, else the frame's own; one that changes the rendering by default goes
   there (`a_positive_comes_out_as_it_went_in`). The original's name and checksum
   are in the scan (`ScanMeta::original`): it is not imported twice.
+  `raw.rs`: a camera's raw files, by `rawler` (its panics caught; sizes checked before
+  it allocates, `Tags::largest`; only the sensor's values taken from it: its own scaling
+  differs with the processor). Recognized by content before anything else (`is_raw`): a
+  NEF begins with a thumbnail that reads as a TIFF. `window` cuts the dark holder off,
+  so that the size, thus the resolution, is the film's; `burnt`, film that saturates;
+  `keep`, `NN-raw.dng` (`files::raw_path`, one of `frame_files`), which gives the same
+  scan again. A negative keeps the sensor's channels, a slide goes through
+  `Reading::Camera`. Exposures that differ in a roll are not made up for yet.
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps
