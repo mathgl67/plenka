@@ -11,6 +11,7 @@
 use std::time::Duration;
 
 mod data;
+mod fuji;
 mod nikon;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
