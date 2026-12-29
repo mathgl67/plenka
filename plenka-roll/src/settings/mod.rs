@@ -861,7 +861,7 @@ pub enum RollFilm {
     Slide,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum FilmArg {
     /// B&W negatives, scanned as raw transmission
     Bw,

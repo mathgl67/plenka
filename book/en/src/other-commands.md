@@ -21,6 +21,12 @@ Scans one area to a TIFF.
 
 `scan-frames` prints this command for each dusty frame, to scan it again.
 
+## import: pictures already scanned
+
+`plenka import lab/*.jpg -o 2026-016/ --film slide --frame-size 135` brings the
+pictures of a lab or another program into a roll: see [Import pictures already
+scanned](importing.md#at-the-command-line).
+
 ## renumber: the frames' numbers
 
 ```sh

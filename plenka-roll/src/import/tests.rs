@@ -1,0 +1,686 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+use super::color::Profile;
+use super::picture::{whole, Exif};
+use super::*;
+use crate::progress::Stderr;
+use crate::testutil::tmp_dir;
+
+/// Colors of every kind, smooth enough for a JPEG.
+fn picture(w: u32, h: u32) -> Image {
+    let data = (0..h).flat_map(|y| (0..w).flat_map(move |x| [(x * 255 / (w - 1)) as u8, (y * 255 / (h - 1)) as u8, ((x + y) * 255 / (w + h - 2)) as u8])).collect();
+    Image { width: w, height: h, color: ColorFormat::Rgb24, resolution: 300, data }
+}
+
+fn gray_of(img: &Image) -> Image {
+    Image { color: ColorFormat::Gray8, data: img.data.chunks(3).map(|p| p[1]).collect(), ..img.clone() }
+}
+
+/// `img` as a JPEG, with the EXIF block `exif`.
+fn jpeg_of(img: &Image, exif: Option<Vec<u8>>, icc: Option<Vec<u8>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = jpeg_encoder::Encoder::new(&mut out, 95);
+    if let Some(x) = exif {
+        e.add_app_segment(1, [&b"Exif\0\0"[..], &x].concat()).unwrap();
+    }
+    if let Some(p) = icc {
+        e.add_icc_profile(&p).unwrap();
+    }
+    let color = if img.color.samples_per_pixel() == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
+    e.encode(&img.data, img.width as u16, img.height as u16, color).unwrap();
+    out
+}
+
+fn tiff_of(img: &Image, icc: Option<&[u8]>) -> Vec<u8> {
+    let mut out = Vec::new();
+    tiff::write_with_extras(&mut out, img, icc, None, Compression::Lossless).unwrap();
+    out
+}
+
+/// An EXIF block of one directory: SHORTs, in either order of bytes.
+fn exif(big: bool, tags: &[(u16, u16)]) -> Vec<u8> {
+    let s = |v: u16| if big { v.to_be_bytes() } else { v.to_le_bytes() };
+    let l = |v: u32| if big { v.to_be_bytes() } else { v.to_le_bytes() };
+    let mut d = [if big { &b"MM"[..] } else { b"II" }, &s(42), &l(8), &s(tags.len() as u16)].concat();
+    for &(tag, v) in tags {
+        d.extend([&s(tag)[..], &s(3), &l(1), &s(v), &[0, 0]].concat());
+    }
+    d.extend(l(0));
+    d
+}
+
+/// The picture in `file`, not turned.
+fn decoded(file: &[u8]) -> Result<Image> {
+    Ok(decode(file, &Head::of(file)?)?.0)
+}
+
+/// How the file `b` is read.
+fn reading(b: &[u8], asked: Option<ProfileArg>, film: FilmArg) -> Result<Reading> {
+    Source { path: PathBuf::new(), crc: 0, head: Head::of(b)? }.reading(asked, film)
+}
+
+fn args(inputs: &[PathBuf], output: &Path) -> ImportArgs {
+    ImportArgs { inputs: inputs.to_vec(), output: output.to_path_buf(), film: FilmArg::Slide, frame_size: crate::settings::parse_frame_size("135").ok(), resolution: None, profile: None, no_ir: false, no_crop: false, unsaid: None, again: false, dry_run: false }
+}
+
+fn numbers(d: &Imported) -> Vec<u32> {
+    d.scans.iter().map(|s| s.0).collect()
+}
+
+/// The settings of frame `n` of the roll in `dir`.
+fn settings_of(dir: &Path, n: u32) -> crate::settings::ConvertArgs {
+    let r = SettingsFile::load(&dir.join(FILE_NAME)).unwrap().resolve(&Default::default(), "t").unwrap();
+    r.frames.get(&n).unwrap_or(&r.roll).clone()
+}
+
+/// What a roll exports, 8 bits, with its own settings.
+fn exported(dir: &Path, n: u32) -> Image {
+    use clap::Parser;
+    let out = dir.join(format!("out-{n}.tiff"));
+    let options = ["x", "in", "-o", "out", "--output-depth", "8"];
+    let a = crate::testcli::Convert::parse_from(options).convert;
+    let matches = <crate::testcli::Convert as clap::CommandFactory>::command().get_matches_from(options);
+    let given = crate::settings_file::Layer::given(&matches);
+    let scan = roll_scans(dir).into_iter().find(|s| s.0 == n).unwrap().1;
+    crate::convert::convert_files(crate::convert::ConvertFiles { inputs: vec![scan], output: Some(out.clone()), no_ice: false, film: None }, &a, &given, &crate::library::Library::default(), &Stderr).unwrap();
+    tiff::read(&out).unwrap()
+}
+
+/// The largest difference between the values of two pictures.
+fn apart(a: &Image, b: &Image) -> u8 {
+    assert_eq!((a.width, a.height, a.color), (b.width, b.height, b.color));
+    a.data.iter().zip(&b.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+}
+
+/// A lab's pictures imported, then exported untouched, are the same: a TIFF,
+/// a JPEG as it decodes, one with sRGB's profile, one in 16 bits.
+#[test]
+fn a_positive_comes_out_as_it_went_in() {
+    let d = tmp_dir("import-same");
+    let img = picture(360, 240);
+    let deep = Image { color: ColorFormat::Rgb48, data: img.data.iter().flat_map(|&v| (u16::from(v) * 257).to_le_bytes()).collect(), ..img.clone() };
+    let files = [("a.tif", tiff_of(&img, None)), ("b.jpg", jpeg_of(&img, None, None)), ("c.jpg", jpeg_of(&img, None, Some(crate::icc::srgb()))), ("d.tif", tiff_of(&deep, Some(&crate::icc::srgb())))];
+    let paths: Vec<PathBuf> = files.iter().map(|(n, b)| {
+        std::fs::write(d.join(n), b).unwrap();
+        d.join(n)
+    }).collect();
+    let roll = d.join("roll");
+    let done = import(&args(&paths, &roll), &Stderr).unwrap();
+    assert_eq!((numbers(&done), done.failed.len()), (vec![1, 2, 3, 4], 0));
+    let decoded = decoded(&files[1].1).unwrap();
+    for (n, like) in [(1, &img), (2, &decoded), (3, &decoded), (4, &img)] {
+        assert!(apart(&exported(&roll, n), like) <= 1, "{n}: {}", apart(&exported(&roll, n), like));
+    }
+    // 360 px for 36 mm; the originals as they were, their names kept.
+    let scan = tiff::read(&roll.join("02.tiff")).unwrap();
+    assert_eq!((scan.resolution, scan.color), (254, ColorFormat::Rgb48));
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), files[1].1);
+    assert!(tiff::read_meta(&roll.join("02.tiff")).unwrap().original.unwrap().starts_with("b.jpg (crc32 "));
+    // The roll's settings, none of a frame's.
+    let file = SettingsFile::load(&roll.join(FILE_NAME)).unwrap();
+    assert!(file.frames.is_empty() && file.roll.len() == NEUTRAL.len() + 1, "{:?}", file.roll);
+}
+
+/// Another space's colors become sRGB's: plain ones match, by the reference
+/// of plenka's own matrices; the report says it.
+#[test]
+fn a_profile_is_followed() {
+    use plenka_filmscan::color::Space as S;
+    let icc = crate::icc::rgb(S::AdobeRgb);
+    let how = reading(&tiff_of(&picture(20, 10), Some(&icc)), None, FilmArg::Slide).unwrap();
+    assert!(matches!(&how, Reading::Profile(n) if n.contains("Adobe")) && how.to_string().contains("are lost"), "{how:?}");
+    let own = Profile::read(&icc, false).unwrap();
+    let colors = [[0.5f32, 0.4, 0.3], [0.2, 0.25, 0.22], [0.02, 0.02, 0.02], [1.0, 1.0, 1.0]];
+    let m = S::AdobeRgb.from_srgb();
+    let data = colors.iter().flat_map(|c| m.map(|r| (S::AdobeRgb.encode((0..3).map(|k| r[k] * c[k]).sum()) * 65535.0).round() as u16)).flat_map(u16::to_le_bytes).collect();
+    let img = linear(Image { width: 4, height: 1, color: ColorFormat::Rgb48, resolution: 0, data }, &how, Some(&own)).unwrap();
+    for (got, want) in img.data.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).zip(colors.as_flattened()) {
+        assert!((S::Srgb.encode(got) - S::Srgb.encode(*want)).abs() < 0.0002, "{got} {want}");
+    }
+    // Gray ones too; one for something else is refused, unless told how to read.
+    let slide = |b: &[u8], asked| reading(b, asked, FilmArg::Slide);
+    assert_eq!(slide(&tiff_of(&gray_of(&picture(20, 10)), Some(&crate::icc::gray_srgb())), None).unwrap(), Reading::Srgb);
+    let wrong = tiff_of(&gray_of(&picture(20, 10)), Some(&icc));
+    assert!(slide(&wrong, None).unwrap_err().to_string().contains("--profile"));
+    assert_eq!(slide(&wrong, Some(ProfileArg::Srgb)).unwrap(), Reading::Srgb);
+    assert!(slide(&tiff_of(&picture(20, 10), Some(b"not a profile")), None).unwrap_err().to_string().contains("cannot be read"));
+}
+
+/// 16 bits without a profile are asked for; linear ones go through as they are.
+#[test]
+fn sixteen_bits_are_not_guessed() {
+    let deep = Image { width: 2, height: 1, color: ColorFormat::Gray16, resolution: 0, data: vec![0x34, 0x12, 0xff, 0xff] };
+    let file = tiff_of(&deep, None);
+    assert!(reading(&file, None, FilmArg::Slide).unwrap_err().to_string().contains("--profile linear"));
+    assert_eq!(linear(deep.clone(), &reading(&file, Some(ProfileArg::Linear), FilmArg::Slide).unwrap(), None).unwrap().data, deep.data);
+    assert_ne!(linear(deep.clone(), &Reading::Srgb, None).unwrap().data, deep.data);
+}
+
+/// The eight ways a picture is turned, each back to the same one.
+#[test]
+fn turned_upright() {
+    // 3 x 2: a b c / d e f, as shown.
+    let shown = |s: &str, w: u32| Image { width: w, height: 6 / w, color: ColorFormat::Gray8, resolution: 0, data: s.bytes().collect() };
+    for (o, stored, w) in [(1, "abcdef", 3), (2, "cbafed", 3), (3, "fedcba", 3), (4, "defabc", 3), (5, "adbecf", 2), (6, "cfbead", 2), (7, "fcebda", 2), (8, "daebfc", 2)] {
+        let up = upright(shown(stored, w), o);
+        assert_eq!((up.width, up.height, String::from_utf8(up.data).unwrap().as_str()), (3, 2, "abcdef"), "{o}");
+    }
+    // As the EXIF of a JPEG says, in either order of bytes, and a TIFF's tag.
+    let d = tmp_dir("import-turned");
+    for (k, big) in [false, true].into_iter().enumerate() {
+        std::fs::write(d.join(format!("{k}.jpg")), jpeg_of(&picture(160, 80), Some(exif(big, &[(274, 6)])), None)).unwrap();
+    }
+    let done = import(&args(&[d.join("0.jpg"), d.join("1.jpg")], &d.join("roll")), &Stderr).unwrap();
+    for (_, p) in &done.scans {
+        let img = tiff::read(p).unwrap();
+        assert_eq!((img.width, img.height), (80, 160));
+    }
+    assert_eq!(done.scans.len(), 2);
+}
+
+#[test]
+fn an_exif_block_is_not_trusted() {
+    assert_eq!(Exif::read(&exif(true, &[(274, 8), (296, 3)])), Exif { orientation: Some(8), dpi: None });
+    assert_eq!(Exif::read(&exif(false, &[(274, 9)])).orientation, None);
+    let whole = exif(true, &[(274, 8), (282, 40000), (296, 2)]);
+    for n in 0..whole.len() {
+        Exif::read(&whole[..n]);
+    }
+    // Places past the end, and past what a number holds.
+    for at in [4, 18, 22, 30] {
+        let mut d = whole.clone();
+        d[at..at + 4].fill(0xff);
+        Exif::read(&d);
+    }
+}
+
+/// Gray and color do not mix in a roll: gray pictures become color with the
+/// others; into a gray roll go the gray ones, though saved in color.
+#[test]
+fn a_roll_is_all_gray_or_all_color() {
+    let d = tmp_dir("import-gray");
+    let color = picture(180, 120);
+    let gray = gray_of(&color);
+    let as_color = Image { data: gray.data.iter().flat_map(|&v| [v; 3]).collect(), ..color.clone() };
+    let put = |name: &str, b: Vec<u8>| {
+        std::fs::write(d.join(name), b).unwrap();
+        d.join(name)
+    };
+    let (c, g, s) = (put("c.tif", tiff_of(&color, None)), put("g.jpg", jpeg_of(&gray, None, None)), put("s.jpg", jpeg_of(&as_color, None, None)));
+    let kinds = |dir: &Path| roll_scans(dir).iter().map(|(_, p)| tiff::samples(p).unwrap()).collect::<Vec<_>>();
+    import(&args(&[c.clone(), g.clone()], &d.join("mixed")), &Stderr).unwrap();
+    assert_eq!(kinds(&d.join("mixed")), [3, 3]);
+    assert!(apart(&exported(&d.join("mixed"), 2), &Image { data: decoded(&std::fs::read(&g).unwrap()).unwrap().data.iter().flat_map(|&v| [v; 3]).collect(), ..color.clone() }) <= 1);
+    let roll = d.join("gray");
+    import(&args(&[g], &roll), &Stderr).unwrap();
+    let done = import(&args(&[c, s], &roll), &Stderr).unwrap();
+    assert_eq!((kinds(&roll), done.failed.len()), (vec![1, 1], 1));
+    assert!(done.failed[0].1.contains("roll's scans are gray"), "{:?}", done.failed);
+}
+
+/// Into a roll of slides, the pictures have their own settings, and the slides
+/// keep theirs; numbers go on after every scan, whatever its name.
+#[test]
+fn a_roll_there_keeps_its_settings() {
+    let d = tmp_dir("import-there");
+    std::fs::write(d.join("a.jpg"), jpeg_of(&picture(180, 120), None, None)).unwrap();
+    let roll = d.join("roll");
+    std::fs::create_dir(&roll).unwrap();
+    let slide = Image { color: ColorFormat::Rgb48, data: picture(180, 120).data.iter().flat_map(|&v| (u16::from(v) * 90).to_le_bytes()).collect(), ..picture(180, 120) };
+    std::fs::write(roll.join("vuescan-0007.tif"), tiff_of(&slide, None)).unwrap();
+    std::fs::write(roll.join(FILE_NAME), "# mine\nfilm = \"slide\"\nsharpen = 0.0\n").unwrap();
+    let before = settings_of(&roll, 7);
+    let done = import(&args(&[d.join("a.jpg")], &roll), &Stderr).unwrap();
+    assert_eq!((numbers(&done), done.scans[0].1.file_name().unwrap().to_str()), (vec![8], Some("vuescan-08.tiff")));
+    assert_eq!((settings_of(&roll, 7).exposure.0, settings_of(&roll, 7).shoulder), (before.exposure.0, before.shoulder));
+    assert_eq!((settings_of(&roll, 8).exposure.0, settings_of(&roll, 8).shoulder), (Some(0.0), 1.0));
+    let file = SettingsFile::load(&roll.join(FILE_NAME)).unwrap();
+    assert!(!file.frames[&8].contains_key("sharpen") && std::fs::read_to_string(roll.join(FILE_NAME)).unwrap().starts_with("# mine"));
+    assert_eq!(crate::history::list(&roll).len(), 1);
+    let own = decoded(&std::fs::read(d.join("a.jpg")).unwrap()).unwrap();
+    assert!(apart(&exported(&roll, 8), &own) <= 1);
+    // One of its scans is not imported into it.
+    let done = import(&args(&[roll.join("vuescan-0007.tif")], &roll), &Stderr).unwrap();
+    assert!(done.scans.is_empty() && done.failed[0].1.contains("a folder of their own"));
+}
+
+/// The film is the whole roll's: neither goes into a roll of the other.
+#[test]
+fn positives_and_negatives_do_not_mix() {
+    let d = tmp_dir("import-mix");
+    let a = d.join("a.jpg");
+    std::fs::write(&a, jpeg_of(&picture(180, 120), None, None)).unwrap();
+    let of = |film: FilmArg, dir: &str| ImportArgs { film, ..args(std::slice::from_ref(&a), &d.join(dir)) };
+    import(&of(FilmArg::Color, "negatives"), &Stderr).unwrap();
+    import(&of(FilmArg::Slide, "slides"), &Stderr).unwrap();
+    let e = import(&of(FilmArg::Slide, "negatives"), &Stderr).unwrap_err().to_string();
+    assert!(e.contains("a roll of negatives"), "{e}");
+    let e = import(&of(FilmArg::Bw, "slides"), &Stderr).unwrap_err().to_string();
+    assert!(e.contains("a roll of slides"), "{e}");
+}
+
+/// A color negative of plenka's own, as `picture` seen through an orange mask:
+/// linear, 16 bits; `contrast`: its range of densities.
+fn negative(w: u32, h: u32, contrast: f32) -> Image {
+    let base = [0.8f32, 0.42, 0.24];
+    let data = picture(w, h).data.iter().enumerate().flat_map(|(i, &v)| ((base[i % 3] * 10f32.powf(-contrast * f32::from(v) / 255.0) * 65535.0) as u16).to_le_bytes()).collect();
+    Image { width: w, height: h, color: ColorFormat::Rgb48, resolution: 0, data }
+}
+
+/// `img`'s values through `f`, 16 bits.
+fn through(img: &Image, f: impl Fn(f32) -> f32) -> Image {
+    let data = img.data.as_chunks::<2>().0.iter().flat_map(|b| ((f(f32::from(u16::from_le_bytes(*b)) / 65535.0) * 65535.0).round() as u16).to_le_bytes()).collect();
+    Image { data, ..img.clone() }
+}
+
+fn furthest(a: &Image, b: &Image) -> u16 {
+    a.data.as_chunks::<2>().0.iter().zip(b.data.as_chunks::<2>().0).map(|(a, b)| u16::from_le_bytes(*a).abs_diff(u16::from_le_bytes(*b))).max().unwrap()
+}
+
+/// A negative is read by its tones alone, its channels as the scanner made them:
+/// linear, or by the curve of a profile; the roll is then plenka's as any other.
+#[test]
+fn a_negative_keeps_its_channels() {
+    use plenka_filmscan::color::Space as S;
+    let d = tmp_dir("import-negative");
+    let img = negative(360, 240, 1.2);
+    let files = [("1.tif", tiff_of(&img, None)), ("2.tif", tiff_of(&through(&img, |v| S::AdobeRgb.encode(v)), Some(&crate::icc::rgb(S::AdobeRgb)))), ("3.tif", tiff_of(&through(&img, |v| S::Srgb.encode(v)), Some(&crate::icc::srgb())))];
+    let paths: Vec<PathBuf> = files.iter().map(|(n, b)| {
+        std::fs::write(d.join(n), b).unwrap();
+        d.join(n)
+    }).collect();
+    let roll = d.join("roll");
+    let a = ImportArgs { film: FilmArg::Color, ..args(&[], &roll) };
+    import(&ImportArgs { inputs: vec![paths[0].clone()], profile: Some(ProfileArg::Linear), ..a.clone() }, &Stderr).unwrap();
+    import(&ImportArgs { inputs: paths[1..].to_vec(), no_crop: true, ..a.clone() }, &Stderr).unwrap();
+    for n in 1..=3 {
+        let far = furthest(&tiff::read(&roll.join(format!("{n:02}.tiff"))).unwrap(), &img);
+        assert!(far <= if n == 1 { 0 } else { 4 }, "{n}: {far}");
+    }
+    let file = SettingsFile::load(&roll.join(FILE_NAME)).unwrap();
+    assert_eq!((file.roll.len(), file.roll[FRAME_SIZE].as_str()), (1, Some("135")));
+    assert!(!file.frames.contains_key(&1) && file.frames[&3].len() == CUT.len());
+    // Inverted: bright where the film is dense.
+    let text = std::fs::read_to_string(roll.join(FILE_NAME)).unwrap();
+    std::fs::write(roll.join(FILE_NAME), format!("rotate = \"0\"\n{text}")).unwrap();
+    let out = exported(&roll, 3);
+    let row = |y: usize| out.data[y * out.width as usize * 3..][..30].iter().map(|&v| u32::from(v)).sum::<u32>();
+    assert!(row(out.height as usize - 5) > row(5));
+}
+
+/// The fourth channel of 16 bits is the infrared of a scan, turned as it is; not
+/// that of black and white film, nor one said to be transparency.
+#[test]
+fn the_fourth_channel_is_the_infrared() {
+    let d = tmp_dir("import-infrared");
+    let img = negative(180, 120, 1.2);
+    let ir = |i: usize| (30_000 + i % 20_000) as u16;
+    let four: Vec<u8> = img.data.chunks(6).enumerate().flat_map(|(i, p)| [p, &ir(i).to_le_bytes()].concat()).collect();
+    let file = |extra: Option<u16>, bits: u16, data: &[u8]| crate::tiff::tests::four_channels(180, 120, bits, extra, 3, data);
+    std::fs::write(d.join("raw.tif"), file(None, 16, &four)).unwrap();
+    std::fs::write(d.join("alpha.tif"), file(Some(2), 16, &four)).unwrap();
+    let a = ImportArgs { film: FilmArg::Color, profile: Some(ProfileArg::Linear), ..args(&[d.join("raw.tif")], &d.join("roll")) };
+    let done = import(&a, &Stderr).unwrap();
+    let scan = &done.scans[0].1;
+    assert_eq!(furthest(&tiff::read(scan).unwrap(), &upright(img, 3)), 0);
+    let got = tiff::read(&ir_path(scan)).unwrap();
+    assert_eq!((got.color, got.data[..2].to_vec()), (ColorFormat::Gray16, ir(180 * 120 - 1).to_le_bytes().to_vec()));
+    let none = |a: ImportArgs| {
+        let done = import(&ImportArgs { again: true, ..a }, &Stderr).unwrap();
+        assert!(!done.scans.is_empty() && !ir_path(&done.scans[0].1).exists());
+    };
+    none(ImportArgs { no_ir: true, ..a.clone() });
+    none(ImportArgs { inputs: vec![d.join("alpha.tif")], ..a.clone() });
+    // Black and white: one channel, whatever the color of the base.
+    none(ImportArgs { film: FilmArg::Bw, output: d.join("bw"), ..a });
+    assert_eq!(tiff::samples(&d.join("bw/01.tiff")).unwrap(), 1);
+    // Such a scan is a negative, whether its mask shows or not.
+    std::fs::write(d.join("raw.tif"), file(None, 16, &vec![0x80; four.len()])).unwrap();
+    assert_eq!(Source::open(&d.join("raw.tif")).unwrap().preview(50).unwrap().1, FilmArg::Color);
+    // 8 bits have no infrared.
+    assert_eq!(tiff::picture_head(&file(None, 8, &four)).unwrap().fourth, Some(tiff::Fourth::Transparency));
+}
+
+/// The film proposed, by its mask, and the picture shown upright.
+#[test]
+fn a_negative_is_seen_by_its_mask() {
+    let d = tmp_dir("import-seen");
+    let seen = |b: Vec<u8>| {
+        std::fs::write(d.join("a"), b).unwrap();
+        let s = Source::open(&d.join("a")).unwrap();
+        (s.unread(), s.preview(90).unwrap())
+    };
+    let (unread, (img, film)) = seen(tiff_of(&negative(360, 240, 0.4), None));
+    assert!(unread && film == FilmArg::Color && (img.width, img.height, img.color) == (90, 60, ColorFormat::Rgb24));
+    let (unread, (img, film)) = seen(jpeg_of(&picture(360, 240), Some(exif(false, &[(274, 6)])), None));
+    assert!(!unread && film == FilmArg::Slide && (img.width, img.height) == (60, 90));
+    assert_eq!(seen(tiff_of(&gray_of(&picture(40, 20)), None)).1.1, FilmArg::Slide);
+}
+
+/// The same picture is imported once, unless asked; one that fails leaves the
+/// others their numbers; a dry run writes nothing.
+#[test]
+fn once_each_and_the_bad_ones_told() {
+    let d = tmp_dir("import-once");
+    let from = d.join("from");
+    std::fs::create_dir(&from).unwrap();
+    let good = |k: u8| {
+        let mut img = picture(180, 120);
+        img.data[..300].fill(k * 20);
+        jpeg_of(&img, None, None)
+    };
+    std::fs::write(from.join("IMG_10.jpg"), good(2)).unwrap();
+    std::fs::write(from.join("IMG_2.JPG"), good(1)).unwrap();
+    std::fs::write(from.join("IMG_3.jpg"), &good(3)[..700]).unwrap();
+    std::fs::write(from.join("copy.jpg"), good(1)).unwrap();
+    std::fs::write(from.join("notes.txt"), "x").unwrap();
+    let roll = d.join("roll");
+    let a = args(std::slice::from_ref(&from), &roll);
+    let dry = import(&ImportArgs { dry_run: true, ..a.clone() }, &Stderr).unwrap();
+    assert!(numbers(&dry) == [1, 2] && !roll.exists());
+    let done = import(&a, &Stderr).unwrap();
+    let names: Vec<String> = done.scans.iter().map(|(_, p)| tiff::read_meta(p).unwrap().original.unwrap().split(' ').next().unwrap().to_string()).collect();
+    // By their names, the numbers counted; the copy known by what it holds.
+    assert_eq!(names, ["copy.jpg", "IMG_10.jpg"]);
+    assert_eq!((done.known.len(), done.failed.len()), (1, 1));
+    assert!(done.failed[0].0.ends_with("IMG_3.jpg"), "{:?}", done.failed);
+    let again = import(&a, &Stderr).unwrap();
+    // What a scan taken away left is not taken for a new one's.
+    std::fs::write(roll.join("03-ir.tiff"), "x").unwrap();
+    assert_eq!((again.scans.len(), again.known.len()), (0, 3));
+    assert_eq!(numbers(&import(&ImportArgs { again: true, ..a.clone() }, &Stderr).unwrap()), [4, 5, 6]);
+    assert!(run(&a, &Stderr).unwrap_err().to_string().starts_with("1 picture could"));
+    assert!(import(&args(&[d.join("roll")], &d.join("none")), &Stderr).is_ok());
+    assert!(import(&args(&[d.join("nowhere.jpg")], &roll), &Stderr).unwrap().failed.len() == 1);
+}
+
+/// Stopped, it keeps whole what is written, and says so.
+#[test]
+fn stopped_on_the_way() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    /// Asks to stop once that many pictures were begun.
+    struct After(usize, AtomicUsize);
+    impl Report for After {
+        fn event(&self, e: Event<'_>) {
+            if let Event::Import { index, count } = e {
+                assert!(index < count);
+                self.1.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        fn cancelled(&self) -> bool {
+            self.1.load(Ordering::Relaxed) >= self.0
+        }
+    }
+    let d = tmp_dir("import-stopped");
+    let paths: Vec<PathBuf> = (0..3).map(|k| d.join(format!("{k}.tif"))).collect();
+    for (k, p) in paths.iter().enumerate() {
+        let mut img = picture(180, 120);
+        img.data[0] = k as u8;
+        std::fs::write(p, tiff_of(&img, None)).unwrap();
+    }
+    let a = args(&paths, &d.join("roll"));
+    let done = import(&a, &After(0, AtomicUsize::new(0))).unwrap();
+    assert!(done.stopped && done.scans.is_empty() && !d.join("roll").exists());
+    let done = import(&a, &After(1, AtomicUsize::new(0))).unwrap();
+    assert!(done.stopped && numbers(&done) == [1] && roll_scans(&d.join("roll")).len() == 1);
+    // Taken up again: the others alone.
+    assert_eq!(numbers(&import(&a, &Stderr).unwrap()), [2, 3]);
+}
+
+#[test]
+fn names_in_their_order() {
+    let mut v = ["b1", "a10", "A2", "a02x", "a", "12", "3"];
+    v.sort_by_key(|n| natural(n));
+    assert_eq!(v, ["3", "12", "a", "A2", "a02x", "a10", "b1"]);
+}
+
+/// The resolution: by the format, as given, or the file's when it can be the
+/// film's.
+#[test]
+fn a_resolution_on_the_film() {
+    let d = tmp_dir("import-dpi");
+    let look = |dpi: u32, a: &ImportArgs| {
+        std::fs::write(d.join("a.tif"), tiff_of(&Image { resolution: dpi, ..picture(720, 480) }, None)).unwrap();
+        Source::open(&d.join("a.tif"))?.asked(&d.join("roll"), a).map(|f| f.dpi)
+    };
+    let a = args(&[], &d);
+    assert_eq!(look(300, &a).unwrap(), 508);
+    let none = ImportArgs { frame_size: None, ..a.clone() };
+    assert_eq!(look(1200, &none).unwrap(), 1200);
+    // What the file says, when it is near what the format gives.
+    let raw = ImportArgs { frame_size: FrameSize::parse("15x10").ok(), ..a.clone() };
+    assert_eq!((look(1200, &raw).unwrap(), look(2400, &raw).unwrap()), (1200, 1219));
+    for (dpi, says) in [(300, "300 dpi"), (0, "does not say"), (9000, "9000 dpi")] {
+        assert!(look(dpi, &none).unwrap_err().to_string().contains(says), "{dpi}");
+    }
+    assert_eq!(look(300, &ImportArgs { resolution: Some(700), ..none }).unwrap(), 700);
+    let wide = ImportArgs { frame_size: crate::settings::parse_frame_size("245x195").ok(), ..a };
+    assert!(look(300, &wide).unwrap_err().to_string().contains("is the format right"));
+}
+
+/// Files that are something else, or damaged, are refused without a panic.
+#[test]
+fn damaged_pictures_do_not_panic() {
+    let bad = |d: &[u8], says: &str| {
+        let e = Head::of(d).map(|_| ()).unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    };
+    bad(b"", "neither");
+    bad(b"\x89PNG\r\n", "neither");
+    bad(b"MM\0*\0\0\0\x08", "big-endian");
+    let d = tmp_dir("import-damaged");
+    assert!(read(&d).unwrap_err().to_string().contains("not a file"));
+    // A small file that says it is huge.
+    let mut huge = jpeg_of(&picture(48, 32), None, None);
+    let at = huge.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+    huge[at + 5..at + 9].fill(0xf0);
+    assert!(decoded(&huge).is_err_and(|e| e.to_string().contains("larger than the file")));
+    let img = picture(48, 32);
+    let four = Image { width: 36, color: ColorFormat::Rgb24, ..img.clone() };
+    let mut cmyk = Vec::new();
+    jpeg_encoder::Encoder::new(&mut cmyk, 90).encode(&four.data, 36, 32, jpeg_encoder::ColorType::Cmyk).unwrap();
+    bad(&cmyk, "CMYK");
+    let files = [jpeg_of(&img, Some(exif(true, &[(274, 6)])), Some(crate::icc::srgb())), tiff_of(&img, Some(&crate::icc::srgb()))];
+    for file in files {
+        bad(&file[..file.len() / 2], "");
+        let mut seed = 0x2545_f491u32;
+        for _ in 0..400 {
+            let mut d = file.clone();
+            for _ in 0..3 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let at = (seed >> 8) as usize % d.len();
+                d[at] = seed as u8;
+            }
+            if let Ok(h) = Head::of(&d)
+                && let Ok((img, _)) = decode(&d, &h)
+            {
+                let own = h.profile.as_deref().and_then(|p| p.as_ref().ok());
+                let how = if own.is_some() { Reading::Profile(String::new()) } else { Reading::Srgb };
+                let _ = linear(upright(img, h.orientation), &how, own);
+            }
+        }
+    }
+}
+
+/// A profile's matrix applied here gives what `moxcms` does, within its 14 bits (the shadows show them; ours are
+/// checked closer in [`a_profile_is_followed`]);
+/// a profile that is a table goes through it, and has no curves for a negative.
+#[test]
+fn a_matrix_as_the_library_applies_it() {
+    let img = picture(256, 64);
+    for (name, icc) in [("Adobe", moxcms::ColorProfile::new_adobe_rgb()), ("P3", moxcms::ColorProfile::new_display_p3())] {
+        let mut icc = icc;
+        icc.cicp = None;
+        let p = Profile::read(&icc.encode().unwrap(), false).unwrap();
+        assert!(p.apart() && !p.srgb, "{name}");
+        let ours = linear(img.clone(), &Reading::Profile(String::new()), Some(&p)).unwrap();
+        let to = moxcms::ColorProfile::new_srgb();
+        let t = icc.create_transform_f32(moxcms::Layout::Rgb, &to, moxcms::Layout::Rgb, Default::default()).unwrap();
+        let v: Vec<f32> = img.data.iter().map(|&v| f32::from(v) / 255.0).collect();
+        let mut theirs = vec![0.0; v.len()];
+        t.transform(&v, &mut theirs).unwrap();
+        for (a, b) in ours.data.as_chunks::<2>().0.iter().zip(theirs) {
+            let a = Space::Srgb.encode(f32::from(u16::from_le_bytes(*a)) / 65535.0);
+            assert!((a - b).abs() < 0.005, "{name}: {a} {b}");
+        }
+    }
+}
+
+/// One channel's curve gone, a profile is of no use to a picture; what is wrong in
+/// one never stops the program.
+#[test]
+fn damaged_profiles_do_not_panic() {
+    let mut lame = moxcms::ColorProfile::new_srgb();
+    (lame.red_trc, lame.cicp) = (None, None);
+    assert!(Profile::read(&lame.encode().unwrap(), false).is_err());
+    let img = picture(16, 8);
+    let icc = [crate::icc::srgb(), crate::icc::rgb(Space::AdobeRgb), moxcms::ColorProfile::new_display_p3().encode().unwrap()];
+    let mut seed = 0x9e37_79b9u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as usize
+    };
+    for _ in 0..500 {
+        for icc in &icc {
+            let mut d = icc.clone();
+            for _ in 0..1 + next() % 4 {
+                let at = next() % d.len();
+                d[at] = [0, 0xff, 0x7f, 0x80, next() as u8][next() % 5];
+            }
+            d.truncate(if next() % 8 == 0 { next() % d.len() } else { d.len() });
+            if let Ok(p) = Profile::read(&d, false) {
+                let _ = linear(img.clone(), &Reading::Profile(String::new()), Some(&p));
+                let _ = p.apart().then(|| linear(img.clone(), &Reading::Curve(String::new()), Some(&p)));
+            }
+        }
+    }
+}
+
+/// What a camera adds after a JPEG's end, or a small copy in it, does not make it
+/// one cut short; nor is one that is taken for whole.
+#[test]
+fn a_jpeg_to_its_end() {
+    let copy = jpeg_of(&picture(16, 16), None, None);
+    let file = jpeg_of(&picture(64, 48), Some(copy), None);
+    assert!(whole(&file).is_ok());
+    assert!(whole(&[&file[..], b"a film \xff\xda\x00\x04 and more"].concat()).is_ok());
+    for n in 0..file.len() {
+        assert!(whole(&file[..n]).is_err(), "{n}");
+    }
+}
+
+/// Gray made color and back, in both depths, past what a thread takes at once.
+#[test]
+fn channels_there_and_back() {
+    let gray = gray_of(&picture(300, 200));
+    let deep = Image { color: ColorFormat::Gray16, data: gray.data.iter().flat_map(|&v| [v, v / 2]).collect(), ..gray.clone() };
+    for img in [gray, deep] {
+        let color = channels(img.clone(), false, false).unwrap();
+        assert_eq!(color.data.len(), 3 * img.data.len());
+        assert_eq!(channels(color.clone(), true, false).unwrap().data, img.data);
+        // A tint is no gray, unless it is black and white film's.
+        let bytes = img.color.bytes_per_pixel() as usize;
+        let mut tinted = color;
+        let n = tinted.data.len();
+        tinted.data[n - 3 * bytes..n - 2 * bytes].fill(0);
+        tinted.data[n - bytes..].fill(0xff);
+        assert!(channels(tinted.clone(), true, false).is_err());
+        assert_eq!(channels(tinted, true, true).unwrap().data, img.data);
+    }
+}
+
+/// The settings of a scan that could not be written go; those there before stay.
+#[test]
+fn settings_of_a_scan_not_written() {
+    let d = tmp_dir("import-taken-back");
+    std::fs::write(d.join(FILE_NAME), "exposure = 0.5\n\n[frames.2]\nexposure = 1.0\n").unwrap();
+    let a = args(&[d.join("a.jpg")], &d);
+    let mut roll = Roll::open(&d, &a).unwrap();
+    let before = roll.settings.frames.clone();
+    roll.settle(1, &a).unwrap();
+    assert!(std::fs::read_to_string(d.join(FILE_NAME)).unwrap().contains("[frames.1]"));
+    roll.take_back(before).unwrap();
+    let after = std::fs::read_to_string(d.join(FILE_NAME)).unwrap();
+    assert!(!after.contains("[frames.1]") && after.contains("[frames.2]"), "{after}");
+}
+
+/// The resolution of a JPEG without EXIF, per inch or per centimetre.
+#[test]
+fn a_jpeg_s_own_density() {
+    let mut file = jpeg_of(&picture(16, 16), None, None);
+    assert_eq!(&file[6..11], b"JFIF\0");
+    for (unit, said, dpi) in [(1, 1200u16, 1200), (2, 1000, 2540), (0, 1, 0)] {
+        file[13] = unit;
+        file[14..16].copy_from_slice(&said.to_be_bytes());
+        assert_eq!(Head::of(&file).unwrap().dpi, dpi, "unit {unit}");
+    }
+}
+
+/// Four channels of 8 bits: a transparency, left out. And 8 bits said linear.
+#[test]
+fn four_channels_of_8_bits() {
+    let img = picture(300, 200);
+    let four: Vec<u8> = img.data.as_chunks::<3>().0.iter().flat_map(|&[r, g, b]| [r, g, b, 7]).collect();
+    let file = crate::tiff::tests::four_channels(300, 200, 8, None, 1, &four);
+    let (rgb, fourth) = decode(&file, &Head::of(&file).unwrap()).unwrap();
+    assert!(rgb.data == img.data && fourth.is_none());
+    let light = linear(rgb, &Reading::Linear, None).unwrap();
+    assert!(light.data.as_chunks::<2>().0.iter().zip(&img.data).all(|(a, &b)| u16::from_le_bytes(*a) == u16::from(b) * 257));
+}
+
+/// A curve met at each of its values gives those of the encoding undone.
+#[test]
+fn srgb_undone_at_every_value() {
+    let img = Image { width: 65536, height: 1, color: ColorFormat::Gray16, resolution: 0, data: (0..=65535u16).flat_map(u16::to_le_bytes).collect() };
+    let light = linear(img, &Reading::Srgb, None).unwrap();
+    for (v, a) in light.data.as_chunks::<2>().0.iter().enumerate() {
+        let want = (Space::Srgb.decode(v as f32 / 65535.0) * 65535.0).round() as u16;
+        assert_eq!(u16::from_le_bytes(*a), want, "{v}");
+    }
+}
+
+/// Times of the steps: `cargo test --release -p plenka-roll import_speed -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn import_speed() {
+    let (w, h) = (6000, 4000);
+    let small = picture(w, h);
+    let deep = Image { color: ColorFormat::Rgb48, data: small.data.iter().flat_map(|&v| (u16::from(v) * 257).to_le_bytes()).collect(), ..small.clone() };
+    let adobe = crate::icc::rgb(plenka_filmscan::color::Space::AdobeRgb);
+    let own = Profile::read(&adobe, false).unwrap();
+    let (jpeg, tif) = (jpeg_of(&small, None, None), tiff_of(&deep, None));
+    let time = |name: &str, f: &mut dyn FnMut()| {
+        f();
+        let best = (0..5).map(|_| { let t = std::time::Instant::now(); f(); t.elapsed().as_secs_f64() * 1000.0 }).fold(f64::MAX, f64::min);
+        println!("{name:<28} {best:8.1} ms");
+    };
+    time("crc of 144 MB", &mut || assert_ne!(crc32fast::hash(&deep.data), 0));
+    time("whole (JPEG)", &mut || drop(whole(&jpeg)));
+    time("head (JPEG)", &mut || drop(Head::of(&jpeg)));
+    time("decode JPEG", &mut || drop(decoded(&jpeg)));
+    time("decode TIFF", &mut || drop(decoded(&tif)));
+    for o in [3, 6] {
+        time(&format!("clone and upright {o}, 8 bits"), &mut || drop(upright(small.clone(), o)));
+        time(&format!("clone and upright {o}, 16 bits"), &mut || drop(upright(deep.clone(), o)));
+    }
+    time("clone alone, 16 bits", &mut || drop(std::hint::black_box(deep.clone())));
+    time("linear, sRGB 8 bits", &mut || drop(linear(small.clone(), &Reading::Srgb, None)));
+    time("linear, sRGB 16 bits", &mut || drop(linear(deep.clone(), &Reading::Srgb, None)));
+    time("linear, linear 16 bits", &mut || drop(linear(deep.clone(), &Reading::Linear, None)));
+    time("linear, Curve 16 bits", &mut || drop(linear(deep.clone(), &Reading::Curve("".into()), Some(&own))));
+    time("linear, Profile 8 bits", &mut || drop(linear(small.clone(), &Reading::Profile("".into()), Some(&own))));
+    time("linear, Profile 16 bits", &mut || drop(linear(deep.clone(), &Reading::Profile("".into()), Some(&own))));
+    let gray = Image { color: ColorFormat::Gray16, data: deep.data[..deep.data.len() / 3].to_vec(), ..deep.clone() };
+    time("gray to color", &mut || drop(channels(gray.clone(), false, false)));
+    let as_color = channels(gray.clone(), false, false).unwrap();
+    time("color to gray, checked", &mut || drop(channels(as_color.clone(), true, false)));
+    time("reduced", &mut || drop(reduced(&deep, 160)));
+    time("reading of a profile", &mut || drop(Profile::read(&adobe, false)));
+    let four: Vec<u8> = deep.data.chunks(6).flat_map(|p| [p, &[1, 2]].concat()).collect();
+    let four = crate::tiff::tests::four_channels(w, h, 16, None, 1, &four);
+    time("decode 4 channels, plain", &mut || drop(decoded(&four)));
+    let d = tmp_dir("import-speed");
+    let img = linear(deep.clone(), &Reading::Srgb, None).unwrap();
+    time("write the scan", &mut || crate::output::write_scan(&img, &ScanMeta::default(), Compression::Lossless, &d.join("x.tiff")).unwrap());
+}

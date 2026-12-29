@@ -147,7 +147,7 @@ pub fn frame_lines(det: &plenka_filmscan::frames::Detection, dpi: f64) -> Vec<St
 /// in the holder (its left and top, mm): frames of one strip share their
 /// left edge, which is how the contact sheet finds the strips.
 fn scan_meta(scanner: Option<&str>, position_mm: Option<(f64, f64)>) -> tiff::ScanMeta {
-    tiff::ScanMeta { scanner: scanner.map(str::to_string), date: Some(tiff::exif_date(std::time::SystemTime::now())), position_mm }
+    tiff::ScanMeta { scanner: scanner.map(str::to_string), date: Some(tiff::exif_date(std::time::SystemTime::now())), position_mm, original: None }
 }
 
 /// [`scan_meta`] of a request.

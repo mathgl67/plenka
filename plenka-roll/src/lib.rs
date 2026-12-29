@@ -12,6 +12,7 @@
 //! - [`convert`]: a roll's two-pass conversion (analysis, then render).
 //! - [`files`]: the names of a roll's files (scans, infrared, positives).
 //! - [`output`], [`tiff`], [`icc`], [`xmp`], [`exif`]: the files written.
+//! - [`import`]: pictures other programs made, brought into a roll.
 //! - [`renumber`]: the frames renumbered as the negative.
 //! - [`parity`]: the scans protected from a disk's decay (PAR2).
 //! - [`history`]: the versions of a roll's settings and information.
@@ -40,6 +41,7 @@ pub mod files;
 pub mod history;
 pub mod icc;
 pub mod imageops;
+pub mod import;
 pub mod library;
 mod ljpeg;
 pub mod output;

@@ -99,6 +99,12 @@ pub const FRAME_SIZES: &[(&str, f64, f64, bool)] = &[
 ];
 
 impl FrameSize {
+    /// Its name in [`FRAME_SIZES`], or `LxW`: what [`FrameSize::parse`] reads.
+    pub fn name(&self) -> String {
+        let named = FRAME_SIZES.iter().find(|f| FrameSize { along_mm: f.1, across_mm: f.2, sheet: f.3 } == *self);
+        named.map_or_else(|| format!("{}x{}", self.along_mm, self.across_mm), |f| f.0.to_string())
+    }
+
     /// A name from [`FRAME_SIZES`], or `LxW` in mm (length along the film
     /// by width across).
     pub fn parse(s: &str) -> Result<FrameSize, String> {

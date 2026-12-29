@@ -37,6 +37,8 @@ pub enum Event<'a> {
     /// Something the person at the scanner has to do, one of
     /// [`crate::plustek::ASKS`].
     Ask(&'static str),
+    /// An import reaches picture `index` (from 0) of `count`.
+    Import { index: usize, count: usize },
     /// Work on a roll's parity reaches this step; its transfers follow.
     Parity(crate::parity::Step),
     /// A scan transfer, or a parity's: `got` of `total` bytes.
@@ -53,6 +55,8 @@ impl fmt::Display for Event<'_> {
             Event::Positive { output, width, height, format, seconds, .. } => {
                 write!(f, "  positive {width} x {height} px ({format:?}) in {seconds:.1} s -> {}", output.display())
             }
+            // Told by its lines.
+            Event::Import { .. } => Ok(()),
             Event::Transfer { got, total } => {
                 const MIB: f64 = 1048576.0;
                 write!(f, "{:>5.1}%  {:.1} / {:.1} MiB", percent(*got, *total), *got as f64 / MIB, *total as f64 / MIB)

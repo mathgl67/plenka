@@ -2937,6 +2937,7 @@ dependencies = [
  "fs4",
  "jpeg-encoder",
  "md-5",
+ "moxcms",
  "plenka-drivers",
  "plenka-filmscan",
  "png",
@@ -2944,6 +2945,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "weezl 0.2.1",
+ "zune-jpeg",
 ]
 
 [[package]]

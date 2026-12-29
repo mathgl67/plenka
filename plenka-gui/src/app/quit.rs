@@ -43,7 +43,7 @@ impl App {
     /// The window asked to close: held while a scan or an export is under
     /// way, and the question asked.
     pub(super) fn quit_window(&mut self, ctx: &egui::Context) {
-        let work = self.scan.busy() || self.exporting() || self.protection.busy();
+        let work = self.scan.busy() || self.exporting() || self.protection.busy() || self.import_busy();
         if ctx.input(|i| i.viewport().close_requested()) && work && self.quit != Quit::Now {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.quit == Quit::No {
@@ -62,13 +62,15 @@ impl App {
             return;
         }
         let stopping = self.quit == Quit::Stopping;
-        let (scan, export) = (self.scan.busy(), self.exporting());
-        let title = if scan { tr!("Quit during the scan?") } else if export { tr!("Quit during the export?") } else { tr!("Quit during the work on the scans' protection?") };
+        let (scan, export, import) = (self.scan.busy(), self.exporting(), self.import_busy());
+        let title = if scan { tr!("Quit during the scan?") } else if export { tr!("Quit during the export?") } else if import { tr!("Quit during the import?") } else { tr!("Quit during the work on the scans' protection?") };
         let body = |ui: &mut egui::Ui| {
             ui.label(if scan {
                 tr!("The scanner is at work. The frames already scanned are kept.")
             } else if export {
                 tr!("The positives already written are kept, the others are not made.")
+            } else if import {
+                tr!("The pictures already imported are kept.")
             } else {
                 tr!("The scans are safe: what was begun is left out, to do again.")
             });
@@ -87,6 +89,7 @@ impl App {
                 self.quit = Quit::Stopping;
                 self.scan.stop();
                 self.protection.stop();
+                self.stop_import();
                 if let Some(e) = &self.export {
                     e.cancel.store(true, Ordering::Relaxed);
                 }

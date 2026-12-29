@@ -44,6 +44,7 @@ Pour ouvrir un rouleau :
 - **Nouveau rouleau…** demande un nom, et le dossier où le mettre ;
 - **Ouvrir un dossier de scans…** en ouvre un qui existe ; un dossier déposé
   sur la fenêtre s'ouvre aussi ;
+- **Importer des images…** en fait un d'[images déjà scannées](importing.md) ;
 - les rouleaux déjà ouverts sont dessous.
 
 Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa

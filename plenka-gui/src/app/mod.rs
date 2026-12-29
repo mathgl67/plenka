@@ -12,6 +12,7 @@
 //! - [`settings_panel`]: the settings ([`settings_panel::Panel`]);
 //! - [`recipes`]: the recipes' window; [`signature`]: the signatures' and
 //!   their preview;
+//! - [`import`]: pictures of other programs brought into a roll;
 //! - [`start`], [`new_roll`]: without a roll, the ones opened before; a new
 //!   one, a folder dropped on the window;
 //! - [`information`]: the Information step (`roll.toml`);
@@ -34,6 +35,7 @@ mod keys;
 mod known;
 mod library;
 mod messages;
+mod import;
 mod new_roll;
 pub(crate) mod notice;
 mod perf;
@@ -245,6 +247,11 @@ pub struct App {
     covers: start::Covers,
     /// The new roll asked about; the folder the last one was put in.
     new_roll: Option<new_roll::NewRoll>,
+    /// The pictures to import, their window open.
+    importing: Option<import::Importing>,
+    /// How many times that window was opened: what is sent for an earlier one is
+    /// dropped.
+    imports: u64,
     rolls_in: Option<PathBuf>,
     export: Option<Export>,
     /// Files beside the export's, asked about before they go to the trash;
@@ -335,6 +342,8 @@ impl App {
             recent: kept.recent,
             covers: start::Covers::default(),
             new_roll: None,
+            importing: None,
+            imports: 0,
             rolls_in: kept.rolls_in,
             frames: Vec::new(),
             infrared: false,
@@ -1081,6 +1090,7 @@ impl eframe::App for App {
         self.quit_window(&ctx);
         self.leaving_window(&ctx);
         self.new_roll_window(&ctx);
+        self.import_window(&ctx);
         self.dropped(&ctx);
         egui::Panel::left("column").resizable(false).exact_size(steps::COLUMN).frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(4)).show(ui, |ui| self.column(ui));
         if self.screen == Screen::Scan {
@@ -1178,6 +1188,12 @@ fn in_words(line: &str) -> String {
         ("truncated pixel data", tr!("the file is cut short")),
         ("truncated", tr!("the file is cut short")),
         ("not a folder", tr!("not a folder")),
+        ("neither a JPEG nor a TIFF", tr!("neither a JPEG nor a TIFF")),
+        ("a JPEG cut short", tr!("the file is cut short")),
+        ("a CMYK JPEG, for a press: save it as RGB first", tr!("a CMYK JPEG, for a press: save it as RGB first")),
+        ("a big-endian TIFF: save it again as an ordinary (Intel) one", tr!("a big-endian TIFF: save it again as an ordinary (Intel) one")),
+        ("its name makes it a scan of this roll already; put the originals in a folder of their own", tr!("its name makes it a scan of this roll already; put the originals in a folder of their own")),
+        ("a color picture, and the roll's scans are gray: import it into another folder", tr!("a color picture, and the roll's scans are gray: import it into another roll")),
         ("No such file or directory (os error 2)", tr!("no such file or folder")),
         ("Permission denied (os error 13)", tr!("no right to read or write there")),
         ("No space left on device (os error 28)", tr!("the disk is full")),

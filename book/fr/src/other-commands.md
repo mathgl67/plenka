@@ -24,6 +24,12 @@ Numérise une zone en TIFF.
 `scan-frames` affiche cette commande pour chaque vue poussiéreuse, pour la
 numériser à nouveau.
 
+## import : des images déjà scannées
+
+`plenka import labo/*.jpg -o 2026-016/ --film slide --frame-size 135` apporte dans un
+rouleau les images d'un labo ou d'un autre logiciel : voir [Importer des images déjà
+scannées](importing.md#en-ligne-de-commande).
+
 ## renumber : les numéros des vues
 
 ```sh

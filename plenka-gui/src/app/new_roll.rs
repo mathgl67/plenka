@@ -21,12 +21,12 @@ pub(super) struct NewRoll {
 }
 
 impl NewRoll {
-    fn dir(&self) -> PathBuf {
+    pub(super) fn dir(&self) -> PathBuf {
         Path::new(self.parent.trim()).join(self.name.trim())
     }
 
     /// Why it cannot be made; empty: no name yet.
-    fn refused(&self) -> Option<&'static str> {
+    pub(super) fn refused(&self) -> Option<&'static str> {
         let name = self.name.trim();
         // Windows' rules everywhere: a roll is copied from one system to another.
         let bad = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
@@ -43,6 +43,38 @@ impl NewRoll {
             None
         }
     }
+
+    /// Its name and its place, to be typed, and what comes of them; whether
+    /// Enter was pressed on the name.
+    pub(super) fn rows(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut enter = false;
+        egui::Grid::new("new-roll").num_columns(2).min_col_width(84.0).show(ui, |ui| {
+            let label = ui.label(tr!("Name"));
+            let r = ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(320.0).hint_text("2026-001")).labelled_by(label.id);
+            if std::mem::take(&mut self.fresh) {
+                r.request_focus();
+            }
+            enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.end_row();
+            let label = ui.label(tr!("In the folder"));
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.parent).desired_width(230.0)).labelled_by(label.id);
+                if ui.button(tr!("Browse…")).clicked()
+                    && let Some(d) = crate::scan::pick_folder(&self.parent)
+                {
+                    self.parent = d.display().to_string();
+                }
+            });
+            ui.end_row();
+        });
+        // The line's place is kept: what is under it stays where it is.
+        match self.refused() {
+            Some("") => ui.label(""),
+            Some(why) => ui.colored_label(ui.visuals().warn_fg_color, why),
+            None => ui.add(egui::Label::new(egui::RichText::new(self.dir().display().to_string()).weak()).truncate()),
+        };
+        enter
+    }
 }
 
 /// Where the first roll goes, unless another folder is chosen.
@@ -54,9 +86,14 @@ fn home() -> PathBuf {
 impl App {
     /// Ask for a new roll's name.
     pub(super) fn ask_new_roll(&mut self) {
+        self.new_roll = Some(self.unnamed_roll());
+    }
+
+    /// A new roll beside the others, to be named.
+    pub(super) fn unnamed_roll(&self) -> NewRoll {
         let beside = || self.recent.iter().filter_map(|d| d.parent()).find(|p| p.is_dir()).map(Path::to_path_buf);
         let parent = self.rolls_in.clone().filter(|p| p.is_dir()).or_else(beside).unwrap_or_else(home);
-        self.new_roll = Some(NewRoll { name: String::new(), parent: parent.display().to_string(), fresh: true });
+        NewRoll { name: String::new(), parent: parent.display().to_string(), fresh: true }
     }
 
     /// The new roll's name and place asked; then it is open, to scan into
@@ -69,33 +106,8 @@ impl App {
             ui.heading(tr!("New roll"));
             ui.label(egui::RichText::new(tr!("A roll is a folder: its scans, its settings and its positives go there.")).weak());
             ui.add_space(look::GAP);
-            let mut enter = false;
-            egui::Grid::new("new-roll").num_columns(2).min_col_width(84.0).show(ui, |ui| {
-                let label = ui.label(tr!("Name"));
-                let r = ui.add(egui::TextEdit::singleline(&mut new.name).desired_width(320.0).hint_text("2026-001")).labelled_by(label.id);
-                if std::mem::take(&mut new.fresh) {
-                    r.request_focus();
-                }
-                enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.end_row();
-                let label = ui.label(tr!("In the folder"));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut new.parent).desired_width(230.0)).labelled_by(label.id);
-                    if ui.button(tr!("Browse…")).clicked()
-                        && let Some(d) = crate::scan::pick_folder(&new.parent)
-                    {
-                        new.parent = d.display().to_string();
-                    }
-                });
-                ui.end_row();
-            });
+            let enter = new.rows(ui);
             let refused = new.refused();
-            // The line's place is kept: the buttons stay where they are.
-            match refused {
-                Some("") => ui.label(""),
-                Some(why) => ui.colored_label(ui.visuals().warn_fg_color, why),
-                None => ui.add(egui::Label::new(egui::RichText::new(new.dir().display().to_string()).weak()).truncate()),
-            };
             ui.add_space(look::GAP);
             ui.horizontal(|ui| {
                 create = widgets::primary_button(ui, refused.is_none(), tr!("Create"), false).clicked() || (enter && refused.is_none());
@@ -121,7 +133,7 @@ impl App {
         self.open(ctx, dir);
     }
 
-    /// The two buttons that give a roll: a new one, a folder of scans. The
+    /// The buttons that give a roll: a new one, a folder of scans, pictures. The
     /// first in the accent when `main`. Whether one was clicked.
     pub(super) fn roll_buttons(&mut self, ui: &mut egui::Ui, main: bool) -> bool {
         let new = if main { widgets::primary_button(ui, true, tr!("New roll…"), false) } else { ui.button(tr!("New roll…")) };
@@ -134,28 +146,36 @@ impl App {
             self.browse(ui.ctx());
             return true;
         }
+        if ui.add_enabled(!self.files_busy(), egui::Button::new(tr!("Import pictures…"))).on_hover_text(tr!("JPEGs or TIFFs of a lab or another program, brought into a roll")).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
+            self.ask_import(ui.ctx(), Vec::new());
+            return true;
+        }
         false
     }
 
     /// A folder held over the window: what dropping it does. Dropped (or one
-    /// of its scans), it is opened.
+    /// of its scans), it is opened; pictures that are no roll's are imported.
     pub(super) fn dropped(&mut self, ctx: &egui::Context) {
-        let (over, path) = ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.first().map(|f| f.path().to_path_buf())));
+        let (over, paths) = ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect::<Vec<_>>()));
         // A question or a window in front is answered first.
         if self.front {
             return;
         }
-        if let Some(path) = path {
-            let dir = if path.is_dir() { Some(path.clone()) } else { path.parent().filter(|d| plenka_roll::files::roll_scans(d).iter().any(|s| s.1 == path)).map(Path::to_path_buf) };
+        if let Some(path) = paths.first() {
+            let scans = |d: &Path| plenka_roll::files::roll_scans(d);
+            let dir = if path.is_dir() { Some(path.clone()) } else { path.parent().filter(|d| scans(d).iter().any(|s| s.1 == *path)).map(Path::to_path_buf) };
+            let pictures = plenka_roll::import::pictures(&paths).is_ok_and(|p| p.iter().any(|p| plenka_roll::import::is_picture(p)));
             match dir {
-                Some(d) => self.open_folder(ctx, &d),
-                None => self.fail(format!("{}: not a folder", path.display())),
+                Some(d) if !pictures || !scans(&d).is_empty() => self.open_folder(ctx, &d),
+                _ if pictures && self.files_busy() => self.fail(tr!("Pictures cannot be imported while frames are measured, exported, scanned or protected").into()),
+                _ if pictures => self.ask_import(ctx, paths),
+                _ => self.fail(format!("{}: not a folder", path.display())),
             }
         } else if over {
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
             let all = ctx.content_rect();
             painter.rect_filled(all, 0.0, look::over::PATCH);
-            painter.text(all.center(), egui::Align2::CENTER_CENTER, tr!("Drop a roll's folder to open it"), egui::TextStyle::Heading.resolve(&ctx.global_style()), look::over::TEXT);
+            painter.text(all.center(), egui::Align2::CENTER_CENTER, tr!("Drop a roll's folder to open it, or pictures to import"), egui::TextStyle::Heading.resolve(&ctx.global_style()), look::over::TEXT);
         }
     }
 }

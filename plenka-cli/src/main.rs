@@ -106,6 +106,12 @@ enum Command {
         #[command(flatten)]
         convert: ConvertArgs,
     },
+    /// Bring pictures already scanned into a roll
+    ///
+    /// Bring pictures already scanned (JPEG or TIFF, a lab's or another
+    /// program's) into a roll: each becomes a scan of plenka's (NN.tiff, 16 bits,
+    /// linear), numbered after those there. The originals are only read.
+    Import(plenka_roll::import::ImportArgs),
     /// Renumber a roll's frames, as the negative numbers them
     ///
     /// Renumber a roll's frames, as the negative numbers them: film scanned
@@ -372,6 +378,7 @@ fn run() -> Result<()> {
             let given = presets::under(matches.subcommand_matches("convert").map(plenka_roll::settings_file::Layer::given).unwrap_or_default(), &preset)?;
             convert::convert_files(convert::ConvertFiles { inputs, output, no_ice, film }, &convert, &given, &Library::load()?, r)
         }
+        Command::Import(a) => plenka_roll::import::run(&a, r),
         Command::Renumber(a) => plenka_roll::renumber::run(&a, r),
         Command::Protect(a) => plenka_roll::parity::protect(&a, r),
         Command::Verify(a) => plenka_roll::parity::verify(&a, r),
@@ -507,6 +514,7 @@ mod tests {
                 let pages: &[&str] = match sub.get_name() {
                     "convert" => &["converting.md"],
                     "scan-frames" => &["scanning.md", "converting.md"],
+                    "import" => &["importing.md"],
                     "protect" | "verify" | "repair" => &["protecting.md"],
                     // `dust` has the options of `convert`.
                     "dust" => &["other-commands.md", "converting.md"],

@@ -664,6 +664,40 @@ fn shots() {
     shot(&mut h, "new-roll");
 }
 
+/// Pictures of the window that imports, as [`pictures_of_presets`]: a roll's
+/// previews as a lab's files, one that gives no resolution, one that is no picture.
+#[test]
+#[ignore]
+fn pictures_of_import() {
+    let dir = std::env::var_os("PLENKA_GUI_ROLL").map(PathBuf::from);
+    let made = synthetic_roll("import-shots", 5);
+    let from = plenka_roll::testutil::tmp_dir("gui-import-shots");
+    for (n, p) in plenka_roll::files::roll_scans(dir.as_deref().unwrap_or(&made)).into_iter().take(5) {
+        let (img, _) = plenka_roll::import::Source::open(&p).unwrap().preview(900).unwrap();
+        plenka_roll::output::write_tiff(&img, &from.join(format!("lab_{n:04}.tif"))).unwrap();
+    }
+    std::fs::write(from.join("notes.jpg"), "x").unwrap();
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for lang in ["en", "fr"] {
+        std::fs::create_dir_all(out.join(lang)).unwrap();
+    }
+    let mut h = harness(made.to_path_buf(), true);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_import(&ctx, vec![from.to_path_buf()]);
+    wait(&mut h, "the pictures", |a| a.importing.as_ref().is_some_and(|i| !i.looking()));
+    shoot(&mut h, &out, "import");
+    h.get_by_label("A new roll").click();
+    h.run_steps(3);
+    h.get_by_label("Positives").click();
+    h.state_mut().importing.as_mut().unwrap().choose("135", "2026-022");
+    shoot(&mut h, &out, "import-ready");
+    h.state_mut().set_theme(&ctx, egui::ThemePreference::Light);
+    h.set_size(egui::vec2(900.0, 640.0));
+    h.run_steps(6);
+    shoot(&mut h, &out, "import-small");
+}
+
 /// The guide's picture of the perspective: frame 1 of the roll in
 /// `PLENKA_GUI_PERSPECTIVE` (written to: give a copy), put right by the
 /// `perspective-lines` its plenka.toml gives, to

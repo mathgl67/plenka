@@ -84,20 +84,22 @@ fn a_new_roll_by_its_name() {
     assert_eq!(h.state().dir, Some(tmp.join("2026-021")));
 }
 
+/// A file or folder dropped on the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("not read".into())
+    }
+}
+
 /// A folder dropped on the window is opened, as one of its scans is; not
 /// another file.
 #[test]
 fn a_folder_dropped_is_opened() {
-    #[derive(Debug)]
-    struct Dropped(PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            Err("not read".into())
-        }
-    }
     let d = synthetic_roll("dropped", 2);
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
     let drop = |h: &mut Harness<'_, App>, p: PathBuf| {
@@ -113,6 +115,32 @@ fn a_folder_dropped_is_opened() {
     drop(&mut h, plenka_roll::files::roll_scans(&other)[0].1.clone());
     assert_eq!(h.state().dir.as_deref(), Some(&*other as &Path));
     settle(&mut h);
+}
+
+/// Pictures that are no roll's, dropped, are to be imported; more dropped on that
+/// window join them.
+#[test]
+fn pictures_dropped_are_imported() {
+    let d = plenka_roll::testutil::tmp_dir("gui-drop-pictures");
+    for name in ["a.jpg", "b.JPG", "c.tif"] {
+        std::fs::write(d.join(name), name).unwrap();
+    }
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| App::new(cc, None));
+    h.run_steps(2);
+    for (name, rows) in [("a.jpg", 1), ("a.jpg", 1), ("b.JPG", 2)] {
+        h.input_mut().dropped_files.push(Arc::new(Dropped(d.join(name))));
+        h.run_steps(2);
+        assert_eq!(h.state().importing.as_ref().unwrap().len(), rows);
+    }
+    // The folder of all, on the window closed; the new roll's name had the keyboard.
+    for _ in 0..2 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+    assert!(h.state().importing.is_none());
+    h.input_mut().dropped_files.push(Arc::new(Dropped(d.to_path_buf())));
+    h.run_steps(2);
+    assert!(h.state().importing.as_ref().unwrap().len() == 3 && h.state().dir.is_none());
 }
 
 #[test]
