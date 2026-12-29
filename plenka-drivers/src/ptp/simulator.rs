@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! A D750 for the tests, in NEF+JPEG, without a card.
+
+use super::*;
+use std::collections::{BTreeMap, VecDeque};
+
+/// The size of its raw files, unless told otherwise: with their header, whole packets.
+pub const NEF: usize = 3 * CHUNK - HEADER;
+
+#[derive(Default)]
+pub struct Camera {
+    pub session: bool,
+    pub media: u8,
+    /// What it gives for each picture, and in its live view: extensions and files, a JPEG.
+    pub files: Vec<(&'static str, Vec<u8>)>,
+    pub view: Vec<u8>,
+    /// The settings written, by their numbers; those of the start are in `value`.
+    pub settings: BTreeMap<u32, Vec<u8>>,
+    pub controlled: bool,
+    pub live: bool,
+    /// Where the lens is, 0 to 1000.
+    pub focus: i32,
+    /// Whether a setting was ever written.
+    pub changed: bool,
+    /// An operation refused, with which code.
+    pub refuse: Option<(u16, u16)>,
+    /// The answer whose end is lost, counted down.
+    pub cut: Option<usize>,
+    /// The transfers to come, and the command whose data are awaited.
+    out: VecDeque<Vec<u8>>,
+    awaiting: Option<(u32, u32)>,
+    pictures: BTreeMap<u32, (String, Vec<u8>)>,
+    events: Vec<(u16, u32)>,
+    busy: u32,
+    taken: u32,
+}
+
+fn text(s: &str) -> Vec<u8> {
+    let mut v = vec![s.len() as u8 + 1];
+    v.extend(s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    v
+}
+
+fn codes(all: &[u16]) -> Vec<u8> {
+    let mut v = (all.len() as u32).to_le_bytes().to_vec();
+    v.extend(all.iter().flat_map(|c| c.to_le_bytes()));
+    v
+}
+
+impl Camera {
+    pub fn with(set: impl FnOnce(&mut Camera)) -> Camera {
+        let mut c = Camera::default();
+        set(&mut c);
+        c
+    }
+
+    fn value(&self, property: u32) -> Vec<u8> {
+        if let Some(v) = self.settings.get(&property) {
+            return v.clone();
+        }
+        match property {
+            0x5001 => vec![80],
+            0x5004 => vec![6],
+            0x5007 => 320u16.to_le_bytes().to_vec(),
+            0x500A => 0x8010u16.to_le_bytes().to_vec(),
+            0x500E => 3u16.to_le_bytes().to_vec(),
+            0x500F => 100u16.to_le_bytes().to_vec(),
+            0xD100 => (1u32 << 16 | 40).to_le_bytes().to_vec(),
+            0xD10B => vec![self.media],
+            0xD1A3 => vec![0],
+            _ => panic!("property {property:#x}"),
+        }
+    }
+
+    /// Its button: nothing without a card, unless the pictures go to its memory.
+    pub fn press(&mut self) {
+        if self.media != 1 {
+            return;
+        }
+        let raw_only = self.value(0x5004) == [4];
+        let files = if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
+        for (ext, bytes) in files.into_iter().filter(|f| !(raw_only && f.0 == "JPG")) {
+            self.taken += 1;
+            let n = self.taken + if ext == "NEF" { 0x0F00_0000 } else { 0x2F00_0000 };
+            self.pictures.insert(n, (format!("DSC_0000.{ext}"), bytes));
+            self.events.push((0xC101, n));
+        }
+        self.events.push((0xC102, 0));
+    }
+
+    fn put(&mut self, kind: u16, code: u16, id: u32, body: &[u8]) {
+        let mut whole = container(kind, code, id, body);
+        if let Some(n) = &mut self.cut {
+            if *n < whole.len() {
+                whole.truncate(*n);
+                self.cut = None;
+            } else {
+                *n -= whole.len();
+            }
+        }
+        // Data that fill their last packet are ended by an empty one.
+        let full = whole.len().is_multiple_of(self.packet());
+        self.out.push_back(whole);
+        if full {
+            self.out.push_back(Vec::new());
+        }
+    }
+
+    fn answer(&mut self, code: u16, id: u32, p: &[u32]) {
+        let mut data = None;
+        let first = p.first().copied().unwrap_or(0);
+        let reply = match code {
+            _ if self.refuse.is_some_and(|(c, _)| c == code) => self.refuse.unwrap().1,
+            0x1001 => {
+                let mut d = vec![100, 0, 10, 0, 0, 0, 100, 0];
+                d.extend(text("microsoft.com: 1.0"));
+                d.extend([0, 0]);
+                d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207]));
+                d.extend(codes(&[0x4002]));
+                d.extend(codes(&[0x5001, 0x5004, 0x5007, 0x500A, 0x500E, 0x500F]));
+                d.extend([codes(&[]), codes(&[0x3801])].concat());
+                d.extend([text("Nikon Corporation"), text("D750"), text("V1.15"), text("1")].concat());
+                data = Some(d);
+                OK
+            }
+            0x1002 if self.session => SESSION_OPEN,
+            0x1002 => {
+                assert_eq!((id, first), (0, 1));
+                self.session = true;
+                OK
+            }
+            _ if !self.session => 0x2003,
+            0x1003 => {
+                self.session = false;
+                OK
+            }
+            0x1008 | 0x1009 if !self.pictures.contains_key(&first) => 0x2009,
+            0x1008 => {
+                let (name, bytes) = &self.pictures[&first];
+                let mut d = [&[0; 8][..], &(bytes.len() as u32).to_le_bytes(), &[0; 40]].concat();
+                d.extend([text(name), text("20261229T184502"), text(""), text("")].concat());
+                data = Some(d);
+                OK
+            }
+            0x1009 => {
+                data = self.pictures.remove(&first).map(|p| p.1);
+                OK
+            }
+            0x1014 => {
+                let now = self.value(first);
+                let (kind, all): (u16, &[u32]) = match first {
+                    0x5004 => (2, &[0, 1, 2, 4, 5, 6]),
+                    0x5007 => (4, &[320, 400, 560, 800]),
+                    0x500F => (4, &[100, 200, 1600]),
+                    0xD100 => (6, &[1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 1 << 16 | 1, 0xFFFF_FFFF]),
+                    _ => panic!("description of {first:#x}"),
+                };
+                let mut d = [&(first as u16).to_le_bytes()[..], &kind.to_le_bytes(), &[1], &now, &now, &[2]].concat();
+                d.extend((all.len() as u16).to_le_bytes());
+                all.iter().for_each(|v| d.extend(&v.to_le_bytes()[..now.len()]));
+                data = Some(d);
+                OK
+            }
+            0x1015 => {
+                data = Some(self.value(first));
+                OK
+            }
+            0x90C2 => {
+                self.controlled = first == 1;
+                OK
+            }
+            0x90C1 => OK,
+            0x9201 => {
+                self.live = true;
+                self.busy = 2;
+                OK
+            }
+            0x9202 => {
+                self.live = false;
+                OK
+            }
+            0x9203 | 0x9204 if !self.live => 0xA00B,
+            0x9203 => {
+                let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
+                let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
+                data = Some([&[0; 8][..], &numbers, &[0; 360], if self.view.is_empty() { &[0xFF, 0xD8, 0xFF, 0xE0] } else { &self.view[..] }].concat());
+                OK
+            }
+            0x9204 => {
+                let to = self.focus + if p[0] == 1 { -(p[1] as i32) } else { p[1] as i32 };
+                self.focus = to.clamp(0, 1000);
+                self.busy = 2;
+                if self.focus == to { OK } else { 0xA00C }
+            }
+            0x90CA => {
+                data = Some(codes(&[0xD100, 0xD10B]));
+                OK
+            }
+            0x90C7 => {
+                let mut d = (self.events.len() as u16).to_le_bytes().to_vec();
+                for (e, of) in self.events.drain(..) {
+                    d.extend(e.to_le_bytes());
+                    d.extend(of.to_le_bytes());
+                }
+                data = Some(d);
+                OK
+            }
+            0x90C8 if self.busy > 0 => {
+                self.busy -= 1;
+                BUSY
+            }
+            0x90C8 => OK,
+            0x9207 => {
+                assert_eq!(p, [0xFFFF_FFFF, 1]);
+                self.press();
+                self.busy = 3;
+                OK
+            }
+            _ => 0x2005,
+        };
+        if let Some(d) = data {
+            self.put(DATA, code, id, &d);
+        }
+        self.put(RESPONSE, reply, id, &[]);
+    }
+}
+
+impl Bus for Camera {
+    fn send(&mut self, c: &[u8]) -> Result<()> {
+        let long = |i: usize| u32::from_le_bytes(c[i..i + 4].try_into().unwrap());
+        let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
+        assert_eq!(long(0) as usize, c.len());
+        match (kind, self.awaiting.take()) {
+            (COMMAND, None) if code == 0x1016 => self.awaiting = Some((id, long(12))),
+            (COMMAND, None) => {
+                let p: Vec<u32> = (12..c.len()).step_by(4).map(long).collect();
+                self.answer(code, id, &p);
+            }
+            (DATA, Some((of, property))) => {
+                assert_eq!(of, id);
+                assert_eq!(c.len() - HEADER, self.value(property).len());
+                self.changed = true;
+                let m = self.value(0x500E) == [1, 0];
+                let allowed = match property {
+                    0xD10B => {
+                        self.media = c[12];
+                        true
+                    }
+                    0x500E => self.controlled,
+                    0xD100 => m,
+                    _ => true,
+                };
+                if allowed && property != 0xD10B {
+                    self.settings.insert(property, c[HEADER..].to_vec());
+                }
+                self.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);
+            }
+            other => panic!("{other:?}"),
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, max: usize) -> Result<Vec<u8>> {
+        assert!(max.is_multiple_of(self.packet()));
+        let mut t = self.out.pop_front().ok_or(Error::Timeout)?;
+        if t.len() > max {
+            self.out.push_front(t.split_off(max));
+        }
+        Ok(t)
+    }
+
+    fn packet(&self) -> usize {
+        512
+    }
+
+    // Hardly any time: its answers do not depend on it.
+    fn sleep(&mut self, _: Duration) {
+        std::thread::sleep(Duration::from_micros(100));
+    }
+}

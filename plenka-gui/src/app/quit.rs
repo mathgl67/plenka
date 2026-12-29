@@ -46,7 +46,14 @@ impl App {
         // A folder watched holds nothing between two pictures.
         let scan = self.scan.busy() && !self.scan.watching();
         let import = self.import_busy() || self.scan.taking();
-        let work = scan || self.exporting() || self.protection.busy() || import;
+        let rest = scan || self.exporting() || self.protection.busy() || import;
+        // A camera driven gets its settings back first; nothing to ask for that.
+        if ctx.input(|i| i.viewport().close_requested()) && self.scan.driving() && !rest && self.quit == Quit::No {
+            self.scan.stop();
+            self.quit = Quit::Stopping;
+        }
+        let import = import || self.scan.driving();
+        let work = rest || import;
         if ctx.input(|i| i.viewport().close_requested()) && work && self.quit != Quit::Now {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.quit == Quit::No {

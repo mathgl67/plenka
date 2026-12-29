@@ -8,6 +8,7 @@
 //! slide's are balanced and brought to sRGB by [`super::color`].
 
 use super::picture::{Head, Tags};
+use crate::camera::{Levels, PARTS, STOPS};
 use crate::tiff::Exposure;
 use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
@@ -366,6 +367,52 @@ impl Full {
         }
         std::array::from_fn(|c| n.gain * if n.gray && v[c] >= FULL { v[c].max(v[self.least] * self.ratios[c]) } else { v[c] })
     }
+}
+
+/// How the light of the raw file `d` is spread, to judge its exposure.
+pub fn levels(d: &[u8]) -> Result<Levels> {
+    const BINS: usize = STOPS * PARTS;
+    /// The share of the film over its clearest level: dust, hot pixels, the edges of the bare light.
+    const OVER: f64 = 0.005;
+    let raw = head(d)?.raw.context("not a raw file")?;
+    let r = opened(d, |source, decoder| decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e)))?;
+    let Kind::Mosaic(p) = kind(&r, raw.part.0, raw.part.1)? else { bail!("not a sensor's values") };
+    let v = scaled(&r, raw.part)?;
+    drop(r);
+    let w = raw.part.2;
+    let full = full(&v, w, &p);
+    let bin = |v: f32| ((v.max(1e-6).log2() + STOPS as f32) * PARTS as f32).clamp(0.0, (BINS - 1) as f32) as usize;
+    // One row of blocks in four is enough.
+    let counts: Vec<[[u32; BINS]; 3]> = v.par_chunks_exact(8 * w).map(|rows| {
+        let mut n = [[0; BINS]; 3];
+        let (a, b) = rows[..2 * w].split_at(w);
+        for (a, b) in a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0) {
+            let mut most = [0f32; 3];
+            for (v, c) in [(a[0], p[0][0]), (a[1], p[0][1]), (b[0], p[1][0]), (b[1], p[1][1])] {
+                most[usize::from(c)] = most[usize::from(c)].max(v);
+            }
+            let bare = most[full.least] >= full.light && most.iter().any(|&v| v >= FULL);
+            if !bare {
+                (0..3).for_each(|c| n[c][bin(most[c])] += 1);
+            }
+        }
+        n
+    }).collect();
+    let n: [Vec<u32>; 3] = std::array::from_fn(|c| (0..BINS).map(|k| counts.iter().map(|n| n[c][k]).sum()).collect());
+    let film: u32 = n[0].iter().sum();
+    let blocks = counts.len() * (w / 2);
+    // Nothing but light past the sensor's most: the film is there too.
+    let white = f64::from(film) < 0.05 * blocks as f64;
+    let top = n.iter().filter_map(|n| {
+        let mut over = 0;
+        (0..BINS).rev().find(|&k| {
+            over += n[k];
+            f64::from(over) > OVER * f64::from(film)
+        })
+    }).max().unwrap_or(BINS - 1);
+    let clear = (top + 1) as f32 / PARTS as f32 - STOPS as f32;
+    let most = n.iter().flatten().copied().max().unwrap_or(0).max(1) as f32;
+    Ok(Levels { exposure: raw.exposure, spread: n.map(|n| n.iter().map(|&n| n as f32 / most).collect()), clear, burnt: white || clear >= 0.0 || full.film >= super::BURNT })
 }
 
 fn full(v: &[f32], w: usize, p: &Pattern) -> Full {

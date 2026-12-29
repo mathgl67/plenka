@@ -18,6 +18,8 @@ mod stand;
 mod watch;
 
 pub use color::Reading;
+pub(crate) use picture::small_jpeg;
+pub(crate) use raw::levels;
 pub use watch::{pictures_in, watch, Watched};
 use color::linear;
 use picture::{channels, decode, one_hue, orange, read, reduced, Head};

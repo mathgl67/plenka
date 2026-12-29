@@ -31,6 +31,7 @@
 mod atomic;
 pub mod awake;
 pub mod borders;
+pub mod camera;
 pub mod config;
 pub mod contact;
 pub mod convert;

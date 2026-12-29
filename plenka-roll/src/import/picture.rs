@@ -225,6 +225,23 @@ fn jpeg(d: &[u8]) -> zune_jpeg::JpegDecoder<zune_jpeg::zune_core::bytestream::ZC
     zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), options)
 }
 
+/// A small JPEG (a camera's live view) as RGB: its width, height and values. None: one that
+/// does not read, or is not small.
+pub fn small_jpeg(d: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    let mut j = jpeg(d);
+    j.decode_headers().ok()?;
+    let (w, h) = j.dimensions()?;
+    if w * h == 0 || w > 4096 || h > 4096 {
+        return None;
+    }
+    let data = j.decode().ok()?;
+    match data.len() / (w * h) {
+        3 => Some((w, h, data)),
+        1 => Some((w, h, data.iter().flat_map(|&v| [v; 3]).collect())),
+        _ => None,
+    }
+}
+
 /// The resolution a JPEG's first segment (JFIF) gives; the decoder does not tell it.
 fn jfif_dpi(d: &[u8]) -> Option<u32> {
     let s = d.get(2..18).filter(|s| s.starts_with(&[0xff, 0xe0]) && &s[4..9] == b"JFIF\0")?;

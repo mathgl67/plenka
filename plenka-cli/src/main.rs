@@ -12,7 +12,7 @@ use plenka_roll::library::Library;
 use plenka_roll::progress::printable;
 use plenka_roll::settings::*;
 use plenka_roll::output::*;
-use plenka_roll::{convert, device, imageops, presets, scanning, settings, tiff};
+use plenka_roll::{camera, convert, device, imageops, presets, scanning, settings, tiff};
 
 /// Under the short help, which leaves the finer options out.
 const MORE: &str = "The everyday options; --help has them all, in full.";
@@ -201,6 +201,39 @@ enum DevCommand {
         /// Scan the frame's infrared too
         #[arg(long, requires = "frame")]
         ice: bool,
+    },
+    /// What a Nikon camera connected by USB says, and its driver's first pictures. They
+    /// go through its memory: no card is needed, the one there is not touched
+    Camera {
+        /// The f-number, the nearest the lens has; what is changed is put back at the end
+        #[arg(long, value_parser = plenka_roll::settings::positive_f64)]
+        aperture: Option<f64>,
+        /// The exposure time in seconds, 0.5 or 1/60
+        #[arg(long, value_name = "SECONDS", value_parser = plenka_roll::camera::parse_time)]
+        shutter: Option<f64>,
+        #[arg(long, value_parser = plenka_roll::settings::positive_f64)]
+        iso: Option<f64>,
+        /// Let the camera focus
+        #[arg(long)]
+        autofocus: bool,
+        /// Move the focus by so many steps of the lens' motor, away if positive
+        #[arg(long, value_name = "STEPS", allow_negative_numbers = true)]
+        focus: Option<i32>,
+        /// Write what the lens sees to this JPEG file
+        #[arg(long, value_name = "FILE")]
+        seen: Option<PathBuf>,
+        /// Magnify it: a part this many pixels of the picture wide (1920, 960, 640, 320)
+        #[arg(long, value_name = "PIXELS", requires = "seen")]
+        magnify: Option<u32>,
+        /// Take this many pictures from here, without focusing
+        #[arg(long, value_name = "N", default_value_t = 0)]
+        shoot: u32,
+        /// Then wait this many seconds for those taken with the camera's button
+        #[arg(long, value_name = "SECONDS", default_value_t = 0)]
+        wait: u32,
+        /// The folder they are written to
+        #[arg(short, long, value_name = "FOLDER", default_value = ".")]
+        output: PathBuf,
     },
     /// Compare the sharpness of TIFF files written by `plenka scan`
     Sharpness { files: Vec<PathBuf> },
@@ -412,6 +445,7 @@ fn run() -> Result<()> {
                 print!("{}", printable(&device::v600_command(device.get(), firmware.as_deref(), &trial, r)?));
                 Ok(())
             }
+            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, magnify, shoot, wait, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, magnify, shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
             DevCommand::Perf { paths } => dev::perf(paths, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),

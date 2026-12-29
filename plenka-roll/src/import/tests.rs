@@ -821,6 +821,23 @@ fn film_that_saturates_the_camera_is_told() {
 }
 
 #[test]
+fn the_exposure_of_a_picture() {
+    use crate::camera::Verdict;
+    // Film whose base lets `base` through, dense in half of it; perforations of `light`.
+    let of = |base: f32, light: f32| raw::levels(&dng_of(400, 200, &sensor(400, 200, |x, y| {
+        let v = if y < 40 { light } else if x < 200 { base } else { base / 16.0 };
+        [v * 0.5, v, v * 0.9]
+    }), Some((1, 4)), |_| ())).unwrap();
+    let l = of(0.7, 1.9);
+    assert!((l.clear - 0.7f32.log2()).abs() < 0.15 && !l.burnt, "{}", l.clear);
+    assert_eq!((l.verdict(0.0), l.exposure.unwrap().time), (Verdict::Right, (1, 4)));
+    assert!(matches!(of(0.1, 0.12).verdict(0.0), Verdict::Under(by) if (2.0..3.2).contains(&by)));
+    assert_eq!(of(1.05, 1.9).verdict(0.0), Verdict::Burnt);
+    // White everywhere.
+    assert_eq!(of(40.0, 40.0).verdict(0.0), Verdict::Burnt);
+}
+
+#[test]
 fn damaged_raws_are_refused_not_believed() {
     let v = sensor(64, 48, |x, y| [x as f32 / 64.0, y as f32 / 48.0, 0.5]);
     let good = dng(64, 48, &v, |_| ());
@@ -844,7 +861,7 @@ fn damaged_raws_are_refused_not_believed() {
             d[at] = next() as u8;
         }
         if let Ok(h) = Head::of(&d) {
-            let _ = decode(&d, &h);
+            let _ = (decode(&d, &h), raw::levels(&d));
         }
     }
 }
