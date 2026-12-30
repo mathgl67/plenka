@@ -7,7 +7,7 @@
 //! the roll in the same way.
 
 use super::tether::Tether;
-use super::{destination, pick_folder, step_heading, Job, ScanScreen, Scanned};
+use super::{pick_folder, step_heading, Job, ScanScreen, Scanned};
 use crate::app::{in_words, notice};
 use crate::i18n::tr;
 use crate::look;
@@ -203,7 +203,7 @@ impl ScanScreen {
         ui.label(egui::RichText::new(if self.camera.driven { tr!("The camera on its stand, turned on, its USB cable in and its dial on M.") } else { tr!("The camera on its stand, its program (the maker's, or gphoto2) saving each picture in a folder.") }).weak());
         let (now, idle) = (self.camera_step(), !self.busy());
         step_heading(ui, 1, tr!("Roll"), now);
-        let to = self.folder.as_deref().map_or_else(|| tr!("Its folder receives the scans.").to_string(), destination);
+        let to = self.there().map_or_else(|| tr!("Its folder receives the scans.").to_string(), |t| t.told());
         ui.label(egui::RichText::new(to).weak());
         step_heading(ui, 2, tr!("Film"), now);
         if self.folder.is_some() {

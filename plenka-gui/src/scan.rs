@@ -22,7 +22,7 @@ use plenka_roll::settings::ScanFramesArgs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use plenka_roll::settings::AreaMm;
 
@@ -190,6 +190,8 @@ impl Default for Choices {
 pub struct ScanScreen {
     /// The roll open, where the scans go (`App::open` sets it).
     folder: Option<PathBuf>,
+    /// What was in it a moment ago ([`ScanScreen::there`]).
+    listed: std::cell::RefCell<Option<There>>,
     /// The roll's scans are being protected or repaired: none is added
     /// meanwhile.
     pub held: bool,
@@ -267,6 +269,7 @@ impl ScanScreen {
         let c = Choices::default();
         ScanScreen {
             folder: None,
+            listed: Default::default(),
             held: false,
             film: c.film,
             glass: c.glass,
@@ -352,9 +355,19 @@ impl ScanScreen {
         if self.running.is_some() {
             return self.running.clone();
         }
-        let prefix = plenka_roll::files::folder_prefix(self.folder.as_deref()?);
-        let first = plenka_roll::files::scanned_frames(&prefix).last().map_or(1, |(n, _)| n + 1);
-        Some((prefix, first))
+        self.there().map(|t| (t.prefix, t.last + 1))
+    }
+
+    /// What is in the roll's folder, for the panel: listed again after a while or a
+    /// message, not for each picture drawn, which a disk on the network would hold.
+    fn there(&self) -> Option<There> {
+        const GOOD: Duration = Duration::from_secs(1);
+        let folder = self.folder.as_deref()?;
+        let mut listed = self.listed.borrow_mut();
+        if listed.as_ref().is_none_or(|t| t.folder != folder || t.at.elapsed() > GOOD) {
+            *listed = Some(There::of(folder));
+        }
+        listed.clone()
     }
 
     pub fn choices(&self) -> Choices {
@@ -448,6 +461,8 @@ impl ScanScreen {
 
     /// Take a message of the scan's; give back the others.
     pub fn receive(&mut self, m: Msg, ctx: &egui::Context) -> Result<Option<Scanned>, Msg> {
+        // A scan may have joined the folder.
+        self.listed.take();
         // Whatever comes next, it is done (or given up).
         if matches!(m, Msg::Transfer(_) | Msg::HolderPreview(_) | Msg::ScanDone(_)) {
             self.asked = None;
@@ -581,6 +596,8 @@ impl ScanScreen {
 
     /// Scan the frames.
     pub fn scan(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
+        // As it is now.
+        self.listed.take();
         let Some((prefix, first)) = self.batch() else { return };
         match self.args(&prefix) {
             Ok(mut a) => {
@@ -927,7 +944,7 @@ impl ScanScreen {
         self.scanner_row(ui, tx, idle);
         let now = self.step();
         step_heading(ui, 1, tr!("Roll"), now);
-        let Some(dir) = &self.folder else {
+        let Some(there) = self.there() else {
             // The buttons are in the middle of the window; the next steps wait.
             ui.label(egui::RichText::new(tr!("Its folder receives the scans.")).weak());
             for (n, title) in [(2, tr!("Film")), (3, tr!("Preview")), (4, tr!("Frames")), (5, tr!("Scan"))] {
@@ -939,7 +956,7 @@ impl ScanScreen {
             }
             return;
         };
-        ui.label(egui::RichText::new(destination(dir)).weak());
+        ui.label(egui::RichText::new(there.told()).weak());
         step_heading(ui, 2, tr!("Film"), now);
         ui.add_enabled_ui(idle, |ui| self.film_grid(ui));
         step_heading(ui, 3, tr!("Preview"), now);
@@ -1250,22 +1267,38 @@ pub fn pick_pictures() -> Vec<PathBuf> {
     rfd::FileDialog::new().add_filter("JPEG, TIFF, RAW", &names).pick_files().unwrap_or_default()
 }
 
-/// Where the scans of the roll in `dir` go, in words: the files' names,
-/// the folder (created when missing), and the frame this batch starts at.
-fn destination(dir: &Path) -> String {
-    let dir = if dir.is_absolute() { dir.to_path_buf() } else { std::env::current_dir().map(|c| c.join(dir)).unwrap_or_else(|_| dir.to_path_buf()) };
-    let prefix = plenka_roll::files::folder_prefix(&dir);
-    let name = |n: &str| plenka_roll::files::roll_file(&prefix, n).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut lines = vec![tr!("Scans: {0}, {1}… in {2}", name("01.tiff"), name("02.tiff"), dir.display())];
-    if !dir.exists() {
-        lines.push(tr!("The folder is created.").into());
-    } else {
-        let earlier = plenka_roll::files::scanned_frames(&prefix);
-        if let Some((last, _)) = earlier.last() {
-            lines.push(tr!("{} scans there already: this batch starts at frame {}.", earlier.len(), last + 1));
-        }
+/// The roll's folder, when it was last listed.
+#[derive(Clone)]
+struct There {
+    folder: PathBuf,
+    at: Instant,
+    /// The next scans' (`files::folder_prefix`).
+    prefix: String,
+    exists: bool,
+    /// How many scans it has, and the last one's number.
+    scans: usize,
+    last: u32,
+}
+
+impl There {
+    fn of(folder: &Path) -> There {
+        let prefix = plenka_roll::files::folder_prefix(folder);
+        let scans = plenka_roll::files::scanned_frames(&prefix);
+        There { folder: folder.to_path_buf(), at: Instant::now(), exists: folder.exists(), scans: scans.len(), last: scans.last().map_or(0, |s| s.0), prefix }
     }
-    lines.join("\n")
+
+    /// Where the scans will go, in words.
+    fn told(&self) -> String {
+        let dir = std::path::absolute(&self.folder).unwrap_or_else(|_| self.folder.clone());
+        let name = |n: &str| plenka_roll::files::roll_file(&self.prefix, n).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut lines = vec![tr!("Scans: {0}, {1}… in {2}", name("01.tiff"), name("02.tiff"), dir.display())];
+        if !self.exists {
+            lines.push(tr!("The folder is created.").into());
+        } else if self.scans > 0 {
+            lines.push(tr!("{} scans there already: this batch starts at frame {}.", self.scans, self.last + 1));
+        }
+        lines.join("\n")
+    }
 }
 
 #[cfg(test)]
