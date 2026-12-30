@@ -12,8 +12,8 @@ Comme sur le papier, **plus de pose assombrit**.
 
 1. Ouvrez la vue et appuyez sur <kbd>T</kbd>.
 2. Sous **Bande d'essai**, choisissez **Pose** : sept essais côte à côte, du plus
-   clair au plus sombre. Cliquez celui dont les hautes lumières sont justes.
-3. Choisissez **Grade** : sept grades, du plus doux au plus dur. Cliquez celui
+   clair au plus sombre. Cliquez sur celui dont les hautes lumières sont justes.
+3. Choisissez **Grade** : sept grades, du plus doux au plus dur. Cliquez sur celui
    dont les ombres sont justes.
 4. Affinez : un **pas** plus fin (1/6, 1/12), **Plus clair** et **Plus sombre**,
    **Plus doux** et **Plus dur**.
@@ -44,7 +44,7 @@ son endroit tant que vous restez sur la vue.
 Les grades vont par demis autour de celui de la vue. **Grades entiers** les montre de
 00 à 5, pour un premier essai.
 
-Une bande reste comme elle est une fois un essai cliqué : cliquez-en un autre pour
+Une bande reste comme elle est une fois un essai cliqué : cliquez sur un autre pour
 comparer. Un essai gris et vide est au-delà de ce que peut l'**Exposition**.
 
 ## Les variantes et les masques en stops

@@ -10,8 +10,8 @@ transfert. plenka annule le transfert en attente quand il ouvre le
 scanner, et réinitialise le port USB si cela ne suffit pas.
 
 - Si un autre programme tient encore le scanner, fermez-le d'abord : un
-  seul programme à la fois peut s'en servir, plenka compris : une
-  numérisation à la fois.
+  seul programme à la fois peut s'en servir, plenka compris, et une
+  seule numérisation à la fois.
 - Si rien n'y fait, éteignez et rallumez le scanner.
 - **Perfection V600** : une numérisation coupée net laisse ses chariots hors
   de leur place. plenka demande alors d'éteindre et de rallumer le scanner.

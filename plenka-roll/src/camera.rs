@@ -8,10 +8,11 @@
 use crate::atomic::{write_with, Durable};
 use crate::progress::Report;
 use anyhow::{bail, ensure, Context, Result};
-use plenka_drivers::ptp::{self, find_cameras, Bus, Choices, Dial, Error, ObjectInfo, Tethered, UsbBus};
+use plenka_drivers::ptp::{self, find_cameras, Bus, Choices, Dial, Error, ObjectInfo, Picture, Tethered, UsbBus};
+use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 mod exposure;
@@ -128,134 +129,223 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     camera.to_memory()?;
     camera.raw_only()?;
     camera.take_control()?;
-    tell(Told::State(state(camera)?));
-    // Without live view (its battery low, too warm), it still takes pictures.
-    let mut live = refused(camera.live_view(true), tell)?.is_some();
-    let _awake = crate::awake::keep();
-    let mut print = Print::new(positive);
-    let (mut told, mut looked, mut since) = (Instant::now(), Instant::now(), None::<(Instant, bool)>);
-    // Pictures are measured apart: the live view goes on.
     let (measured, levels) = std::sync::mpsc::channel();
-    let measure = |data: Vec<u8>, test: bool| {
-        let measured = measured.clone();
-        std::thread::spawn(move || measured.send((test, crate::import::levels(&data))));
-    };
-    let mut wide = None;
+    let mut s = Session { camera, to, r, tell, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured };
+    s.state()?;
+    // Without live view (its battery low, too warm), it still takes pictures.
+    s.live = refused(s.camera.live_view(true), s.tell)?.is_some();
+    let _awake = crate::awake::keep();
+    let (mut told, mut looked) = (Instant::now(), Instant::now());
     // Stopped, it waits for the picture just taken.
-    while !r.cancelled() || since.is_some() {
+    while !r.cancelled() || s.expects() {
         let round = Instant::now();
-        let mut changed = false;
         loop {
-            let what = match asked.try_recv() {
-                Ok(what) => what,
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) if since.is_none() => return Ok(()),
-                Err(TryRecvError::Disconnected) => break,
-            };
-            match what {
-                Do::Set(dial, v) => {
-                    refused(camera.set(dial, v), tell)?;
-                    changed = true;
-                }
-                Do::Focus(steps) => {
-                    if refused(camera.move_focus(steps), tell)? == Some(false) {
-                        tell(Told::AtTheEnd);
-                    }
-                }
-                Do::Search => {
-                    tell(Told::Searching);
-                    let found = refused(find_focus(camera, wide, &mut print, r, tell), tell)?;
-                    tell(Told::Searched(found.unwrap_or(Found::Lost)));
-                }
-                Do::Magnify(to) => {
-                    wide = to;
-                    refused(camera.magnify(wide), tell)?;
-                }
-                Do::Positive(on) => print.positive = on,
-                Do::Shoot | Do::Test if since.is_none() => {
-                    tell(Told::Shooting(true));
-                    let test = what == Do::Test;
-                    if test {
-                        // Those of its button before it are not the test.
-                        for number in camera.arrived()? {
-                            tell(Told::Taken(save(camera, number, to)?.0));
-                        }
-                    }
-                    since = refused(camera.shoot(), tell)?.map(|()| (Instant::now(), test));
-                    if since.is_none() {
-                        tell(Told::Shooting(false));
-                    }
-                }
-                Do::Shoot | Do::Test => {}
+            match asked.try_recv() {
+                Ok(what) => s.obey(what)?,
+                Err(TryRecvError::Disconnected) if !s.expects() => return Ok(()),
+                Err(_) => break,
             }
         }
         if looked.elapsed() > PICTURES {
-            for number in camera.arrived()? {
-                let expected = since.take();
-                if expected.is_some_and(|(_, test)| test) {
-                    // Written all the same, for a camera that frees only what is safe.
-                    let tests = to.join(TESTS);
-                    std::fs::create_dir_all(&tests).with_context(|| format!("create {}", tests.display()))?;
-                    let (path, data) = save(camera, number, &tests)?;
-                    std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
-                    let _ = std::fs::remove_dir(&tests);
-                    measure(data, true);
-                } else {
-                    let (path, data) = save(camera, number, to)?;
-                    tell(Told::Taken(path));
-                    measure(data, false);
-                }
-                if expected.is_some() {
-                    tell(Told::Shooting(false));
-                }
-            }
-            if since.is_some_and(|(s, _)| s.elapsed() > COMES) {
-                since = None;
-                tell(Told::Shooting(false));
-                tell(Told::Trouble("the camera released, but no picture came".into()));
-            }
+            s.pictures()?;
             looked = Instant::now();
         }
         while let Ok((test, l)) = levels.try_recv() {
             match l {
-                Ok(l) => tell(Told::Levels(l)),
-                Err(e) if test => tell(Told::Trouble(format!("the picture cannot be measured: {e:#}"))),
+                Ok(l) => (s.tell)(Told::Levels(l)),
+                Err(e) if test => (s.tell)(Told::Trouble(format!("the picture cannot be measured: {e:#}"))),
                 // Its import tells what is wrong with it.
                 Err(_) => {}
             }
         }
-        if changed || told.elapsed() > STATE {
-            tell(Told::State(state(camera)?));
+        if s.changed || told.elapsed() > STATE {
+            s.state()?;
             told = Instant::now();
         }
-        if live {
-            match camera.seen() {
-                Ok(v) => {
-                    if let Some(s) = v.and_then(|v| print.of(&v)) {
-                        tell(Told::Seen(s));
-                    }
-                }
-                Err(Error::Refused { code, .. }) if code == LIVE_VIEW_OFF => {
-                    // It ends by itself after a while, or by its button: once again.
-                    camera.live_view(false).ok();
-                    live = refused(camera.live_view(true), tell)?.is_some();
-                }
-                // None yet.
-                Err(Error::Refused { .. }) => {}
-                Err(e) => return Err(e.into()),
-            }
+        if s.live {
+            s.view()?;
         }
         std::thread::sleep(VIEW.saturating_sub(round.elapsed()));
     }
     Ok(())
 }
 
-/// The picture `number` written to `to`: its file and what is in it.
-fn save(camera: &mut dyn Tethered, number: u32, to: &Path) -> Result<(PathBuf, Vec<u8>)> {
-    let p = camera.fetch(number)?;
+/// A picture the camera holds, not here yet.
+struct Waiting {
+    number: u32,
+    /// Asked from here, not by its button; a test.
+    asked: bool,
+    test: bool,
+    since: Instant,
+}
+
+/// A camera driven, between two rounds of [`session`].
+struct Session<'a> {
+    camera: &'a mut dyn Tethered,
+    to: &'a Path,
+    r: &'a dyn Report,
+    tell: &'a mut dyn FnMut(Told),
+    print: Print,
+    /// What is magnified.
+    wide: Option<u32>,
+    live: bool,
+    /// Its state is to be told.
+    changed: bool,
+    /// When the shutter was released from here, for a test or not: its picture is to come.
+    since: Option<(Instant, bool)>,
+    waiting: VecDeque<Waiting>,
+    /// Pictures are measured apart: the live view goes on.
+    measured: Sender<(bool, Result<Levels>)>,
+}
+
+impl Session<'_> {
+    /// Whether a picture is still to come here.
+    fn expects(&self) -> bool {
+        self.since.is_some() || !self.waiting.is_empty()
+    }
+
+    fn obey(&mut self, what: Do) -> Result<()> {
+        match what {
+            Do::Set(dial, v) => {
+                refused(self.camera.set(dial, v), self.tell)?;
+                self.changed = true;
+            }
+            Do::Focus(steps) => {
+                if refused(self.camera.move_focus(steps), self.tell)? == Some(false) {
+                    (self.tell)(Told::AtTheEnd);
+                }
+            }
+            Do::Search => {
+                (self.tell)(Told::Searching);
+                let found = refused(find_focus(self.camera, self.wide, &mut self.print, self.r, self.tell), self.tell)?;
+                (self.tell)(Told::Searched(found.unwrap_or(Found::Lost)));
+            }
+            Do::Magnify(to) => {
+                self.wide = to;
+                refused(self.camera.magnify(to), self.tell)?;
+            }
+            Do::Positive(on) => self.print.positive = on,
+            Do::Shoot | Do::Test if self.since.is_none() => {
+                (self.tell)(Told::Shooting(true));
+                // Those of its button before it are not the test.
+                let shot = match what {
+                    Do::Test => self.camera.arrived().and_then(|before| {
+                        self.wait_for(before);
+                        self.camera.shoot()
+                    }),
+                    _ => self.camera.shoot(),
+                };
+                self.since = refused(shot, self.tell)?.map(|()| (Instant::now(), what == Do::Test));
+                if self.since.is_none() {
+                    (self.tell)(Told::Shooting(false));
+                }
+            }
+            Do::Shoot | Do::Test => {}
+        }
+        Ok(())
+    }
+
+    /// The pictures `numbers` are to be fetched; the first is the one asked from here, if any.
+    fn wait_for(&mut self, numbers: Vec<u32>) {
+        for number in numbers {
+            let asked = self.since.take();
+            self.waiting.push_back(Waiting { number, asked: asked.is_some(), test: asked.is_some_and(|a| a.1), since: Instant::now() });
+        }
+    }
+
+    /// What is new in the camera, brought here.
+    fn pictures(&mut self) -> Result<()> {
+        match self.camera.arrived() {
+            Ok(new) => self.wait_for(new),
+            Err(e) if e.is_busy() => {}
+            Err(e) => return Err(e.into()),
+        }
+        while let Some(w) = self.waiting.front() {
+            match self.camera.fetch(w.number) {
+                Ok(p) => {
+                    let w = self.waiting.pop_front().expect("the one fetched");
+                    self.came(&w, p)?;
+                }
+                // Told once only, its number is kept: asked again the next time.
+                Err(e) if e.is_busy() && w.since.elapsed() < COMES => return Ok(()),
+                Err(e) => {
+                    let asked = w.asked;
+                    self.waiting.pop_front();
+                    refused::<()>(Err(e), self.tell)?;
+                    if asked {
+                        (self.tell)(Told::Shooting(false));
+                    }
+                }
+            }
+        }
+        if self.since.is_some_and(|(s, _)| s.elapsed() > COMES) {
+            self.since = None;
+            (self.tell)(Told::Shooting(false));
+            (self.tell)(Told::Trouble("the camera released, but no picture came".into()));
+        }
+        Ok(())
+    }
+
+    /// The picture `w` is `p`: kept, or measured alone.
+    fn came(&mut self, w: &Waiting, p: Picture) -> Result<()> {
+        if w.test {
+            // Written all the same, for a camera that frees only what is safe.
+            let tests = self.to.join(TESTS);
+            std::fs::create_dir_all(&tests).with_context(|| format!("create {}", tests.display()))?;
+            let path = save(self.camera, w.number, &p, &tests)?;
+            std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+            let _ = std::fs::remove_dir(&tests);
+        } else {
+            let path = save(self.camera, w.number, &p, self.to)?;
+            (self.tell)(Told::Taken(path));
+        }
+        let (measured, test) = (self.measured.clone(), w.test);
+        std::thread::spawn(move || measured.send((test, crate::import::levels(&p.data))));
+        if w.asked {
+            (self.tell)(Told::Shooting(false));
+        }
+        Ok(())
+    }
+
+    /// Its state told; asked again the next time while it is busy.
+    fn state(&mut self) -> Result<()> {
+        match state(self.camera) {
+            Err(e) if e.is_busy() => self.changed = true,
+            s => {
+                self.changed = false;
+                if let Some(s) = refused(s, self.tell)? {
+                    (self.tell)(Told::State(s));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn view(&mut self) -> Result<()> {
+        match self.camera.seen() {
+            Ok(v) => {
+                if let Some(s) = v.and_then(|v| self.print.of(&v)) {
+                    (self.tell)(Told::Seen(s));
+                }
+            }
+            Err(Error::Refused { code, .. }) if code == LIVE_VIEW_OFF => {
+                // It ends by itself after a while, or by its button: once again.
+                self.camera.live_view(false).ok();
+                self.live = refused(self.camera.live_view(true), self.tell)?.is_some();
+            }
+            // None yet.
+            Err(Error::Refused { .. }) => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    }
+}
+
+/// The picture `number`, `p`, written to `to`: its file.
+fn save(camera: &mut dyn Tethered, number: u32, p: &Picture, to: &Path) -> Result<PathBuf> {
     let path = free_name(to, &p.info);
     keep(camera, number, &path, &p.data)?;
-    Ok((path, p.data))
+    Ok(path)
 }
 
 /// Write the picture `number`, `data`, to `path`; read again and the same, the camera may
@@ -349,8 +439,8 @@ fn refused<T>(result: std::result::Result<T, Error>, tell: &mut dyn FnMut(Told))
     }
 }
 
-fn state(camera: &mut dyn Tethered) -> Result<State> {
-    let dials = [Dial::Aperture, Dial::Shutter, Dial::Iso].into_iter().map(|d| Ok((d, camera.choices(d)?))).collect::<Result<_>>()?;
+fn state(camera: &mut dyn Tethered) -> std::result::Result<State, Error> {
+    let dials = [Dial::Aperture, Dial::Shutter, Dial::Iso].into_iter().map(|d| Ok((d, camera.choices(d)?))).collect::<std::result::Result<_, Error>>()?;
     let battery = camera.settings()?.into_iter().find(|s| s.name == "battery").map(|s| s.value).unwrap_or_default();
     Ok(State { model: camera.info().model.clone(), battery, dials })
 }

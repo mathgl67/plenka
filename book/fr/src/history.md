@@ -8,7 +8,7 @@ faites à un rouleau peut être défait.
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule un changement,
 <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Z</kbd> (ou <kbd>Ctrl</kbd>+<kbd>Y</kbd>)
 le rétablit ; les deux flèches de la barre aussi. Un message dit ce
-qui a changé, et à qui c'est : *annulé : contraste, rouleau entier*. Après une
+qui a changé, et sur quelles vues : *annulé : contraste, rouleau entier*. Après une
 suppression de vues, annuler rend leurs réglages, pas leurs scans, qui sont
 dans la corbeille du système.
 

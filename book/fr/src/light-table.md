@@ -27,7 +27,7 @@ visibles sont rendues en premier.
   assombries, mais aucun export ne les écrit et la planche contact ne les
   montre pas ; <kbd>X</kbd> à nouveau les reprend. Elles comptent toujours dans
   l'analyse du rouleau : écarter une vue ne change pas les autres. Dès
-  qu'une l'est, le menu **Afficher** choisit les vues montrées : toutes,
+  qu'une vue est écartée, le menu **Afficher** choisit les vues montrées : toutes,
   **Les gardées**, **Les écartées**. Avec **Les gardées**, une vue écartée laisse la place à la
   suivante : <kbd>X</kbd> ou <kbd>Droite</kbd> sur chacune trie un rouleau en
   une passe.
@@ -55,7 +55,7 @@ visibles sont rendues en premier.
 | toutes celles jusqu'à une vue | <kbd>Maj</kbd>+clic, ou <kbd>Maj</kbd> avec les flèches, <kbd>Début</kbd> ou <kbd>Fin</kbd> |
 | toutes les vues | **Sélectionner** > **Tout sélectionner**, ou <kbd>Ctrl</kbd>+<kbd>A</kbd> |
 | les autres, ou celles avec leurs réglages propres, en écart au rouleau, poussiéreuses, floues, écartées | le menu **Sélectionner** |
-| de nouveau une seule | cliquez-la, ou <kbd>Échap</kbd> |
+| de nouveau une seule | cliquez dessus, ou <kbd>Échap</kbd> |
 | aucune | cliquez à côté des vues, <kbd>Échap</kbd> à nouveau, ou **Tout le rouleau** dans le panneau |
 
 Le bandeau de film sous la [vue en grand](frame-view.md) sélectionne de la

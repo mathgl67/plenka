@@ -239,4 +239,18 @@ mod tests {
             assert!(path.exists(), "{name}");
         });
     }
+
+    /// The comments stay with what they are about: a value, changed or not, and a table under
+    /// another name; one gone takes its own away, whatever comes instead.
+    #[test]
+    fn comments_stay_with_what_they_are_about() {
+        let old = "same = 1 # one\nother = 2 # two\n\n# about a\n[a]\nx = 1 # of x\n";
+        let save = |new: &str| over(new.parse().unwrap(), old);
+        assert_eq!(save("same = 1\nother = 3\n[a]\nx = 1\n"), old.replace("other = 2", "other = 3"));
+        assert_eq!(save("same = 1\nother = 2\n[b]\nx = 1\n"), old.replace("[a]", "[b]"));
+        for other in ["[b]\nx = 5\n", "[b]\ny = 1\n", "[b]\nx = 1\ny = 2\n"] {
+            let text = save(&format!("same = 1\nother = 2\n{other}"));
+            assert!(text.contains("# two") && !text.contains("about a") && !text.contains("of x"), "{text}");
+        }
+    }
 }

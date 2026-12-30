@@ -14,7 +14,7 @@ choisit la sienne, aucune par défaut.
 
 1. À l'étape **Exporter**, **Modifier…** à côté de **Signature** ouvre leur
    fenêtre : on en **ajoute** une, et on la voit sur une vue pendant qu'on la
-   règle ; glissez-l'y vers une des neuf places.
+   règle ; faites-la glisser vers une des neuf places.
 2. Cochez-y **Utiliser pour ce rouleau**, ou choisissez-la dans la liste
    **Signature**.
 3. Elle va sur tous les fichiers du rouleau, sauf les DNG, et les vues sont

@@ -16,8 +16,8 @@ again at any time, and why the scans are the files to keep.
 ## One roll, one rendering
 
 The whole roll is analysed together: film base, color balance and contrast,
-like prints made at one enlarger setting. The exposure alone is shared: each
-frame goes half of the way from the roll's to its own, as a printer times each
+like prints made at one enlarger setting. The exposure is the exception:
+each frame goes half of the way from the roll's to its own, as a printer times each
 print. Frames of one scene then look alike, and a dark frame stays rather dark.
 `--frame-exposure` sets how far they go: 0, one exposure for the roll (a
 panorama, a bracketed series); 1, each frame as light as the others.

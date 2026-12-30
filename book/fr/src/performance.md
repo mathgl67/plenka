@@ -41,7 +41,7 @@ pour le temps propre à l'ordinateur ; `ir-` pour la passe infrarouge) et
 
 ## La carte graphique
 
-Les filtres lents de la vue de l'image (déflouter, grain et bruit de
+Les filtres lents de la vue en grand (déflouter, grain et bruit de
 couleur, netteté) peuvent passer sur la carte graphique quand il y en a
 une : Intel, AMD, Nvidia ou Apple, par Vulkan, Metal ou DirectX 12.
 

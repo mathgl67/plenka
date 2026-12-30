@@ -32,7 +32,7 @@ sur la fenêtre. Des JPEG d'un labo, ou les fichiers d'un autre logiciel ?
    [n'a pas d'infrarouge](scanners.md).
 2. Cliquez sur **Aperçu**. Le porte-film est numérisé rapidement, et les
    vues trouvées y sont dessinées, numérotées.
-3. Vérifiez-les. Une vue est fausse ? Faites glisser ses bords, ou dessinez
+3. Vérifiez-les. Une vue est mal placée ? Faites glisser ses bords, ou dessinez
    celle qui a été manquée.
 
 ## 4. Numériser
@@ -51,7 +51,7 @@ déjà là.
 
 Ce que vous changez à droite s'applique au **rouleau entier**. Commencez
 par **Exposition** et **Contraste**. Quand une vue demande autre chose,
-double-cliquez-la : elle s'ouvre en grand, et les réglages sont alors les
+double-cliquez dessus : elle s'ouvre en grand, et les réglages sont alors les
 siens.
 
 ![La vue d'une image](images/frame.webp)

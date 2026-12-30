@@ -324,7 +324,8 @@ repository's `CLAUDE.md`.
   panel made narrower) edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
-  now, alone in the accent; without a roll, the first alone unfolded): `work::scan_preview` then
+  now, alone in the accent; without a roll, the first alone unfolded; `foot`, pinned under them:
+  the Scan button, the progress, how it ended): `work::scan_preview` then
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:

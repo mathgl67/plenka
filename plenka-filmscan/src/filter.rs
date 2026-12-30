@@ -534,8 +534,44 @@ pub fn fill(data: &mut [f32], w: usize, h: usize, mask: &[u8]) {
 
 /// Dilate a 0/255 mask by a square of radius `r`.
 pub fn dilate_mask(mask: &[u8], w: usize, h: usize, r: usize) -> Vec<u8> {
-    let m: Vec<f32> = mask.par_iter().map(|&v| v as f32).collect();
-    minmax2d(m, w, h, r, true).par_iter().map(|&v| if v > 0.0 { 255 } else { 0 }).collect()
+    let mut out = vec![0u8; w * h];
+    if out.is_empty() {
+        return out;
+    }
+    let level = simd::level();
+    // Each row takes those within `r` of it, then spreads along itself.
+    out.par_chunks_mut(w).enumerate().for_each_init(|| vec![0u8; w], |tmp, (y, row)| {
+        for from in mask[y.saturating_sub(r) * w..(y + r + 1).min(h) * w].chunks(w) {
+            or_row(level, row, from);
+        }
+        // The window doubled while it can be, then made whole: any way they
+        // overlap, the union is the same.
+        let r = r.min(w - 1);
+        let mut have = 0;
+        while have < r {
+            let by = (have + 1).min(r - have);
+            tmp.copy_from_slice(row);
+            or_row(level, &mut row[..w - by], &tmp[by..]);
+            or_row(level, &mut row[by..], &tmp[..w - by]);
+            have += by;
+        }
+        whole_row(level, row);
+    });
+    out
+}
+
+versions! {
+    /// The bits of `from` added to those of `row`.
+    fn or_row(row: &mut [u8], from: &[u8]) {
+        row.iter_mut().zip(from).for_each(|(o, v)| *o |= v);
+    }
+}
+
+versions! {
+    /// 255 where a byte is not 0.
+    fn whole_row(row: &mut [u8]) {
+        row.iter_mut().for_each(|v| *v = if *v != 0 { 255 } else { 0 });
+    }
 }
 
 #[cfg(test)]
@@ -599,6 +635,23 @@ mod tests {
         let rows: Vec<f32> = v.chunks(w).flat_map(line).collect();
         let cols: Vec<Vec<f32>> = (0..w).map(|x| line(&(0..h).map(|y| rows[y * w + x]).collect::<Vec<_>>())).collect();
         (0..w * h).map(|i| cols[i % w][i / w]).collect()
+    }
+
+    /// Against each pixel's square looked through.
+    #[test]
+    fn a_mask_grows_by_its_square() {
+        for (w, h) in SIZES {
+            let mask: Vec<u8> = (0..w * h).map(|i| if noise(i * 31 + 7) < 0.02 { (i % 255) as u8 + 1 } else { 0 }).collect();
+            for r in [0, 1, 2, 3, 6, 9, 40, 200] {
+                let near = |i: usize| {
+                    let (x, y) = (i % w, i / w);
+                    (y.saturating_sub(r)..(y + r + 1).min(h)).any(|y| mask[y * w + x.saturating_sub(r)..y * w + (x + r + 1).min(w)].iter().any(|&v| v != 0))
+                };
+                let want: Vec<u8> = (0..w * h).map(|i| if near(i) { 255 } else { 0 }).collect();
+                assert_eq!(dilate_mask(&mask, w, h, r), want, "{w} x {h}, r {r}");
+            }
+        }
+        assert!(dilate_mask(&[], 0, 0, 2).is_empty());
     }
 
     fn bits(v: &[f32]) -> Vec<u32> {

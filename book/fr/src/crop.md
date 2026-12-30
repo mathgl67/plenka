@@ -112,7 +112,7 @@ comme si l'appareil avait été tenu droit :
   devrait être vertical ou horizontal, les arêtes d'un mur ou d'une fenêtre.
   Une seule est redressée ; deux de même direction sont rendues parallèles ;
   deux de chaque donnent aussi la focale de l'objectif. Faites glisser une
-  extrémité pour corriger une ligne ; cliquez une ligne, puis
+  extrémité pour corriger une ligne ; cliquez sur une ligne, puis
   <kbd>Suppr</kbd>, pour l'enlever. <kbd>Échap</kbd> pose l'outil.
 - **Verticale** et **Horizontale**, en degrés, pour ajuster le résultat ou
   tout faire à l'œil.

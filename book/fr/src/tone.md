@@ -2,7 +2,7 @@
 
 Travaillez d'abord sur le **rouleau entier** : les vues ont été analysées
 ensemble, et un même réglage leur convient le plus souvent. Donnez ensuite
-ses propres réglages à une vue qui en a besoin : double-cliquez-la.
+ses propres réglages à une vue qui en a besoin : double-cliquez dessus.
 
 ## Avec les curseurs
 
@@ -27,8 +27,8 @@ d'un changement, **Avant/après** (<kbd>A</kbd>) :
 
 Vous savez ce que vous voulez en le voyant ? **Variantes** (<kbd>G</kbd>), puis
 **Ton**, montre la vue parmi huit variantes : plus claire en haut, plus
-sombre en bas, moins contrastée à gauche, plus à droite. Cliquez la
-meilleure, et les variantes recommencent autour d'elle. En noir et blanc, elles
+sombre en bas, moins contrastée à gauche, plus à droite. Cliquez sur
+la meilleure, et les variantes recommencent autour d'elle. En noir et blanc, elles
 sont toujours en ton.
 
 ![Les variantes en ton](images/ring-tone.webp)
@@ -56,10 +56,10 @@ rouleau, une petite part de ses pixels écrêtée (**Écrêtage noir %**,
 
 **À la pipette**, sur ce qui doit être noir ou blanc :
 
-1. Cliquez la pipette près du nom du point, ou appuyez sur <kbd>I</kbd> (deux
+1. Cliquez sur la pipette près du nom du point, ou appuyez sur <kbd>I</kbd> (deux
    fois pour le point blanc). La vue s'ouvre sur le positif : la vue choisie,
    sinon la première.
-2. Cliquez ce qui doit être noir (une ombre profonde), ou blanc (une lumière
+2. Cliquez sur ce qui doit être noir (une ombre profonde), ou blanc (une lumière
    sans détail, un mur blanc). Les densités du film à cet endroit, sur 0,3 mm,
    deviennent le point. <kbd>Échap</kbd> repose la pipette sans rien changer.
 
@@ -67,12 +67,12 @@ Prise sur la planche, qui revient ensuite, la pipette règle tout le rouleau ;
 prise dans les réglages d'une vue, cette vue. Sur un film couleur, le point est
 aussi rendu neutre : un mur gris pris comme blanc sort sans dominante.
 
-**Aux curseurs** : cliquez le **A**. Les valeurs mesurées restent, en densités
+**Aux curseurs** : cliquez sur le **A**. Les valeurs mesurées restent, en densités
 du film au-dessus de son support (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant : leur
 équilibre, la couleur qu'une pipette a rendue neutre, reste. La molette
 au-dessus de lui fait de même, comme <kbd>Haut</kbd> et <kbd>Bas</kbd> une fois
-son nom cliqué, ou <kbd>3</kbd>, <kbd>4</kbd>. Déplacé quand il est
+un clic fait sur son nom, ou <kbd>3</kbd>, <kbd>4</kbd>. Déplacé quand il est
 automatique, il règle le point.
 
 Un point blanc réglé est blanc : l'exposition automatique vaut alors 0 (le
@@ -89,8 +89,8 @@ affiche ou replie son graphe, aussi large que le panneau : en travers, le
 niveau tel qu'il était ; en hauteur, tel qu'il devient ; l'histogramme du
 rouleau (ou de la vue) derrière.
 
-- **Un point** : cliquez pour l'ajouter, faites-le glisser ; double-cliquez ou
-  cliquez droit dessus pour l'enlever.
+- **Un point** : cliquez pour l'ajouter, faites-le glisser ; un double-clic
+  ou un clic droit dessus l'enlève.
 - **Plus de contraste** : un S, un point baissé dans les ombres, un relevé dans
   les hautes lumières.
 - **Des noirs gris, des blancs plus ternes** : relevez l'extrémité de gauche,
@@ -118,7 +118,7 @@ choisie, pas son nom : il se rend de même sur un autre ordinateur.
 ## Des coins plus sombres : le vignetage
 
 **Vignetage** (dans **Ton**) assombrit les coins, comme un tireur qui fait
-monter les bords pour retenir le regard dans l'image : à -1, ils reçoivent
+venir les bords pour retenir le regard dans l'image : à -1, ils reçoivent
 un diaph de moins. Vers la droite, il les éclaircit, contre un objectif qui
 les a assombris. Il suit le recadrage, et 0 l'enlève. **Taille du
 vignetage** est la part de l'image qu'il laisse intacte : augmentez-la pour

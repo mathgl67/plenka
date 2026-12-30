@@ -659,3 +659,18 @@ disk, no such one here.
 AVX2, tried on the same code: 3.4 to 3.75 s for protect, about 6% less. Left
 out: it takes `unsafe` code, here where the originals are protected. NEON is
 not measured, no such machine here.
+
+## The infrared's defects, 2026-12-30 (byte-identical)
+
+The largest stage of a measuring. Three things of `ice::defect_mask` took more than
+their work: the masks were grown as `f32` (`filter::dilate_mask`, now on the bytes),
+two maps were copied whole by one thread, and the transmission had a frame of its own,
+filled first (it takes the first background's place). 135 frames of 9.3 Mpx, 20 threads:
+
+| `ice-detect` | Before | After |
+|---|---:|---:|
+| a frame alone | 179 ms | 134 ms |
+| six at once | 363 ms | 309 ms |
+
+The time of the whole roll (4.2 s) does not change measurably. What is left is mostly
+the box means, held back by the memory: 583 ms on one thread, before.

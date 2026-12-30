@@ -48,11 +48,13 @@ fn a_lab_s_pictures_become_a_roll() {
     let ctx = h.ctx.clone();
     h.state_mut().add_pictures(&ctx, std::slice::from_ref(&from));
     looked(&mut h);
+    assert!(h.query_by_label("3 left out").is_some());
     // 300 dpi is a print's: the format is asked for.
     assert_eq!(h.get_all_by_label_contains("choose the film's format").count(), 2);
     h.state_mut().importing.as_mut().unwrap().choose("135", "");
     h.run_steps(3);
     assert_eq!(h.get_all_by_label("540 x 360 px, 381 dpi, sRGB").count(), 2);
+    assert!(h.query_by_label("1 left out").is_some());
     assert!(h.get_by_label("Import 2 pictures").accesskit_node().is_disabled(), "no name yet");
     h.state_mut().importing.as_mut().unwrap().choose("135", "2026-030");
     h.run_steps(3);

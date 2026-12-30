@@ -218,8 +218,9 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
     // Background, first pass (film only), and noise from the residual.
     let film: Vec<f32> = outside.par_iter().map(|&o| if o { 0.0 } else { 1.0 }).collect();
     // The film's own box mean serves both passes.
-    let (num, film_den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&film).map(|(v, f)| v * f).collect(), w, h, r), || box_mean_vec(film.clone(), w, h, r));
-    let bg: Vec<f32> = (&num, &film_den, &c).into_par_iter().map(|(n, d, v)| if *d > 0.05 { n / d } else { *v }).collect();
+    let on_film: Vec<f32> = c.par_iter().zip(&film).map(|(v, f)| v * f).collect();
+    let (num, film_den) = rayon::join(|| box_mean_vec(on_film, w, h, r), || box_mean_vec(film, w, h, r));
+    let mut bg: Vec<f32> = (&num, &film_den, &c).into_par_iter().map(|(n, d, v)| if *d > 0.05 { n / d } else { *v }).collect();
     drop(num);
     let mut res: Vec<f32> = c.par_iter().zip(&bg).map(|(v, b)| v - b).collect();
     let noise = {
@@ -233,17 +234,17 @@ pub fn defect_mask_until(ir: &[f32], vis: &[f32], w: usize, h: usize, dpi: f64, 
     let seed_t = p.threshold.max(p.noise_k * noise);
     // Second pass: background without the seeds. Where they fill most of
     // the window this is not a defect but a smooth dip: keep the first pass.
-    let keep: Vec<f32> = res.par_iter().zip(&film).map(|(&v, &f)| if v < -seed_t { 0.0 } else { f }).collect();
-    drop(film);
-    let (num, den) = rayon::join(|| box_mean_vec(c.par_iter().zip(&keep).map(|(v, k)| v * k).collect(), w, h, r), || box_mean_vec(keep.clone(), w, h, r));
-    drop(keep);
-    let mut ratio = vec![1.0f32; w * h];
-    (&mut res, &mut ratio, (&num, &den, &film_den), (&bg, &outside, &c)).into_par_iter().for_each(|(res, ratio, (num, den, film_den), (bg, outside, c))| {
+    let keep: Vec<f32> = res.par_iter().zip(&outside).map(|(&v, &o)| if v < -seed_t || o { 0.0 } else { 1.0 }).collect();
+    let kept: Vec<f32> = c.par_iter().zip(&keep).map(|(v, k)| v * k).collect();
+    let (num, den) = rayon::join(|| box_mean_vec(kept, w, h, r), || box_mean_vec(keep, w, h, r));
+    // The transmission takes the first background's place: a frame less in memory.
+    (&mut res, &mut bg, (&num, &den, &film_den), (&outside, &c)).into_par_iter().for_each(|(res, bg, (num, den, film_den), (outside, c))| {
         let b = if *den > 0.5 * film_den && *den > 0.05 { num / den } else { *bg };
         *res = if *outside { 0.0 } else { c - b };
-        *ratio = if *outside || b <= 1e-6 { 1.0 } else { c / b };
+        *bg = if *outside || b <= 1e-6 { 1.0 } else { c / b };
     });
-    drop((bg, num, den, film_den, c));
+    let ratio = bg;
+    drop((num, den, film_den, c));
     stop.check()?;
 
     // Hysteresis: seeds, grown into pixels half as far down.

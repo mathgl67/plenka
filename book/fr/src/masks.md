@@ -6,7 +6,7 @@ l'agrandisseur.
 
 ## Tracer un masque
 
-Ouvrez la vue, puis cliquez **Masques** (<kbd>M</kbd>). Le panneau de droite
+Ouvrez la vue, puis cliquez sur **Masques** (<kbd>M</kbd>). Le panneau de droite
 montre les masques de la vue à la place de ses réglages.
 
 1. Prenez une forme : **Cercle**, **Dégradé** ou [**Pinceau**](#le-pinceau).
@@ -61,7 +61,7 @@ et il se cache pendant qu'un curseur bouge.
 
 **Pinceau mm**, **Bord doux** et **Opacité** valent pour les traits suivants ;
 ceux déjà peints restent comme ils sont. Repasser sur un trait, pour
-peindre ou pour gommer, ne le renforce pas : gommer à 0.5 laisse au plus la
+peindre ou pour gommer, ne le renforce pas : gommer à 0,5 laisse au plus la
 moitié de l'effet, une fois ou dix.
 
 ## Suivre les contours

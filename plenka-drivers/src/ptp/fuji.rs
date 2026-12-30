@@ -133,9 +133,9 @@ impl<B: Bus> Fuji<B> {
     /// Write a setting, and keep what it was to put it back at the end.
     fn change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
         let Some(was) = self.ptp.other_than(what, property, to)? else { return Ok(()) };
-        self.write(what, property, to)?;
-        self.before.keep(property, was);
-        Ok(())
+        let written = self.write(what, property, to);
+        self.ptp.keep(&mut self.before, property, was, &written);
+        written
     }
 
     /// The settings obey the computer from now on: nothing else is accepted without it.

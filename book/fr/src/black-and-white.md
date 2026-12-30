@@ -27,8 +27,8 @@ d'ordinaire :
   le positif soit plus doux.
 
 Pour choisir l'exposition et le contraste à l'œil, ouvrez une vue et appuyez
-sur <kbd>G</kbd> : [les variantes](tone.md#à-lœil--lanneau) la montrent parmi huit
-variantes. Habitué du labo ? <kbd>T</kbd>, [Tirage](darkroom.md), va par stops, par
+sur <kbd>G</kbd> : [les variantes](tone.md#à-lœil--lanneau) l'entourent de huit
+autres. Habitué du labo ? <kbd>T</kbd>, [Tirage](darkroom.md), va par stops, par
 grades et par bandes d'essai.
 
 ```sh

@@ -19,7 +19,7 @@ Un message dit ce qui n'a pas changé :
 
 - sur le rouleau entier, les vues qui ont leur propre valeur d'un réglage la
   gardent ;
-- sur des vues, ce qui est au rouleau (le gamma du film, l'écrêtage) ne sert
+- sur des vues, ce qui appartient au rouleau (le gamma du film, l'écrêtage) ne sert
   pas ;
 - ni ce qui n'a pas de sens pour le film : la saturation, en noir et blanc.
 

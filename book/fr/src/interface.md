@@ -48,7 +48,7 @@ Pour ouvrir un rouleau :
 - les rouleaux déjà ouverts sont dessous.
 
 Sans rouleau ouvert, la fenêtre montre ceux déjà ouverts, chacun avec sa
-première vue : cliquez-en un pour l'ouvrir.
+première vue : cliquez sur l'un d'eux pour l'ouvrir.
 
 Pour le rouleau ouvert, celui où vont les scans :
 

@@ -143,6 +143,8 @@ fn a_test_does_not_join_the_roll() {
         c.press();
     }), &d, &asked, true, &r, &mut |t| match t {
         Told::Taken(_) => taken += 1,
+        // The button's came first: it is the one kept.
+        Told::Shooting(false) => assert_eq!(taken, 1),
         Told::Trouble(e) => {
             trouble.push(e);
             r.0.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -186,6 +188,50 @@ fn a_refusal_does_not_end_the_session() {
     assert_eq!(trouble.len(), 1);
     assert!(trouble[0].contains("moving the focus"), "{trouble:?}");
     assert!(states >= 1);
+}
+
+/// Exposing, it answers that it is busy: what it holds is asked again, nothing is lost.
+#[test]
+fn a_busy_camera_does_not_end_the_session() {
+    use plenka_drivers::ptp::simulator::Camera;
+    // Its settings described, once the session has begun; a picture's name; the picture.
+    for (what, before) in [(0x1014, 4), (0x1008, 0), (0x1009, 0)] {
+        let d = crate::testutil::tmp_dir("camera-busy");
+        let (ask, asked) = std::sync::mpsc::channel();
+        ask.send(Do::Set(Dial::Aperture, 800)).unwrap();
+        ask.send(Do::Shoot).unwrap();
+        let (r, mut taken, mut states) = (Quiet(false.into()), 0, 0);
+        drive(Camera::with(|c| {
+            c.files = vec![("NEF", b"raw".to_vec())];
+            c.occupied = vec![(what, before, 3)];
+        }), &d, &asked, true, &r, &mut |t| match t {
+            Told::Taken(_) => {
+                taken += 1;
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Told::State(_) => states += 1,
+            _ => {}
+        }).unwrap_or_else(|e| panic!("{what:#x}: {e:#}"));
+        assert_eq!((taken, states >= 1), (1, true), "{what:#x}");
+    }
+}
+
+/// What is changed on the camera itself is shown: its state is asked again now and then, not at
+/// each round, which would slow its live view.
+#[test]
+fn the_state_is_asked_again_now_and_then() {
+    struct For(Instant, Duration);
+    impl Report for For {
+        fn event(&self, _: crate::progress::Event<'_>) {}
+        fn cancelled(&self) -> bool {
+            self.0.elapsed() > self.1
+        }
+    }
+    let d = crate::testutil::tmp_dir("camera-state");
+    let (_ask, asked) = std::sync::mpsc::channel();
+    let mut states = 0;
+    drive(plenka_drivers::ptp::simulator::Camera::default(), &d, &asked, true, &For(Instant::now(), Duration::from_millis(2500)), &mut |t| states += usize::from(matches!(t, Told::State(_)))).unwrap();
+    assert_eq!(states, 2);
 }
 
 #[test]
