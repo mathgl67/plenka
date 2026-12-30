@@ -33,6 +33,8 @@
 - **Ctrl+C stops a scan cleanly** on the command line, between two blocks, the scanner's
   carriages sent home; so does SIGTERM. A second one quits at once. The exit code
   is then 130 (143), not 0. A V600 was left stuck. Thanks to afternoonwork (issue #1).
+- Two weaknesses of the library plenka-gui speaks to the desktop with are fixed
+  (RUSTSEC-2026-0740 and 0741).
 - `plenka` no longer crashes in the middle of its work when the program reading its
   messages (`2>&1 | tee`) ends first.
 
