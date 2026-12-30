@@ -220,6 +220,8 @@ fn a_camera_s_pictures_join_the_roll_as_they_arrive() {
     assert!(!off(&h));
     click(&mut h, "Watch the folder");
     assert!(h.state().scan.watching() && h.state().files_busy());
+    // What is there when it begins is left: the next picture comes after.
+    wait(&mut h, "the watching", |a| a.log.iter().any(|l| l.starts_with("watching ")));
     // The one there already is left; the next opens the sheet.
     write(&card.join("1.tif"), 1, false);
     wait(&mut h, "the first picture", |a| a.frames.len() == 1);
