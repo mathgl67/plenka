@@ -155,8 +155,8 @@ fn rendering_is_unchanged() {
 }
 
 const GOLDEN: [(&str, u64); 5] = [
-    ("a-pos.tiff", 0xd043d203df36f2cb),
-    ("b-pos.tiff", 0xe3447b2377ed1e8f),
+    ("a-pos.tiff", 0xbadb659c03872f2a),
+    ("b-pos.tiff", 0xa9bf34233cfde11d),
     ("a-pos.dng", 0x67bcf374264f9867),
     ("b-pos.dng", 0xfe97d9e59b853e3e),
     ("bw-pos.tiff", 0x9adf6eb534318937),
@@ -766,6 +766,14 @@ fn each_frame_has_part_of_its_own_exposure() {
         // A stop more for the roll: a stop more for each.
         let more = (roll[0] + 1.0).to_string();
         assert!(near(&stops(&frames, &["--frame-exposure", "0.5", "--exposure", &more]), &[0, 1, 2].map(|i| half[i] + 1.0)));
+        // A frame with settings of its own has the roll's exposure no less.
+        let given = args(&["--frame-exposure", "0.5", "--exposure", &more]);
+        frames[2].args = Some(ConvertArgs { contrast: 0.2, exposure_of_roll: true, ..given.clone() });
+        let r = analyse_roll(&frames, &measured, &given, &Stderr).unwrap();
+        assert!((frame_analysis(r.of_frame(2), &frames[2]).exposure - half[2] - 1.0).abs() < 1e-4);
+        frames[2].args = Some(ConvertArgs { exposure_of_roll: false, ..given });
+        assert_eq!(frame_analysis(r.of_frame(2), &frames[2]).exposure, roll[0] + 1.0);
+        frames[2].args = None;
         let white = if channels == 1 { "1" } else { "1,1,1" };
         assert_eq!(stops(&frames, &["--frame-exposure", "1", "--white-point", white]), [0.0; 3]);
         // Left out of the roll's analysis, a frame is still metered on it.
@@ -785,7 +793,7 @@ fn a_frame_kept_as_it_was_set_does_not_move() {
         let slide = flags.contains(&"slide");
         let given = |f: &[&str]| ConvertArgs { film: if slide { RollFilm::Slide } else { RollFilm::Negative }, ..args(if slide { &[] } else { f }) };
         let a = given(flags);
-        let fa = ConvertArgs { contrast: 0.2, ..a.clone() };
+        let fa = ConvertArgs { contrast: 0.2, exposure_of_roll: a.exposure.0.is_some(), ..a.clone() };
         let read = |out: &str| std::fs::read(d.join(format!("01-{out}.tiff"))).unwrap();
         // Set when the roll had two frames.
         let two = growing(&d, channels, 2, "two", Some(fa.clone()));
@@ -806,7 +814,7 @@ fn a_frame_kept_as_it_was_set_does_not_move() {
         // The analysis asked otherwise: the frame follows the roll.
         if !slide {
             let other = given(&[flags, &["--white-clip", "2"]].concat());
-            let own = |reference| Some(ConvertArgs { contrast: 0.2, reference, ..other.clone() });
+            let own = |reference| Some(ConvertArgs { contrast: 0.2, reference, exposure_of_roll: other.exposure.0.is_some(), ..other.clone() });
             convert_roll(&growing(&d, channels, 4, "asked", own(None)), &other, &Stderr).unwrap();
             convert_roll(&growing(&d, channels, 4, "stale", own(held.reference.clone())), &other, &Stderr).unwrap();
             assert!(read("asked") == read("stale"), "{channels} {flags:?}");
@@ -831,7 +839,8 @@ fn a_frame_left_out_of_the_analysis() {
         let two = analyse_roll(&frames[1..], &measured[1..], &a, &Stderr).unwrap();
         assert_ne!(all.analysis, without.analysis);
         assert_eq!(without.analysis, two.analysis);
-        assert_eq!(without.of_frame(0), &two.analysis);
+        // But for its own exposure.
+        assert_eq!(plenka_filmscan::negative::Analysis { exposure: two.analysis.exposure, ..without.of_frame(0).clone() }, two.analysis);
         assert_eq!(without.of_frame(2), two.of_frame(1));
         frames.iter_mut().for_each(|f| f.args = Some(ConvertArgs { uncounted: true, ..a.clone() }));
         assert_eq!(analyse_roll_cached(&frames, &measured, &a, &cache, &Stderr).unwrap().analysis, all.analysis);

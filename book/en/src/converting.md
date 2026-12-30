@@ -57,7 +57,7 @@ The options below are also settings of the interface and keys of
 | `--preserve-hue <0..1>` | 0 | color: how much the shoulder keeps the hue of bright colors (rolled off channel by channel, an orange sunset goes yellow and a blue sky cyan) |
 | `--film-gamma` | 0.6 | film contrast, about 0.55–0.7 for normal development: lower gives more contrast |
 | `--black-clip`, `--white-clip` | 0.1 | percent of pixels clipped to black, to white, where the black and white points are automatic |
-| `--frame-exposure 0..1` | 0 | how far each frame's automatic exposure goes from the roll's (0: a dark frame stays dark) to its own (1: every frame as light). An exposure given for the roll moves all its frames by as much. Not with a white point set by hand, nor `--per-frame` |
+| `--frame-exposure 0..1` | 0.5, 0 on slides | how far each frame's automatic exposure goes from the roll's (0: a dark frame stays dark) to its own (1: every frame as light). An exposure given for the roll moves all its frames by as much. Not with a white point set by hand, nor `--per-frame` |
 | `--adapt 0..1` | 0 | how far each frame departs from the roll's analysis towards its own black and white points (at most 0.15 density, and a small part of its color cast). Small effect |
 | `--per-frame` | | one analysis per frame instead of one per roll |
 | `--black r,g,b` | measured | the scanner's black level; `scan-frames` measures it on the holder |

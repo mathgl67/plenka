@@ -162,7 +162,7 @@ impl RollAnalysis {
     /// no other frame moves.
     pub fn reference(&self, i: usize, a: &ConvertArgs, fa: &ConvertArgs) -> Option<Reference> {
         let exposed = a.exposure.0.is_none() || fa.exposure.0.is_none();
-        (!a.per_frame).then(|| Reference::new(self.keys[i], self.of_roll(i), exposed))
+        (!a.per_frame).then(|| Reference::new(self.keys[i], self.of_roll(i), (!exposed).then_some(self.analysis.exposure)))
     }
 
     /// Where the picture of a frame lies in its scan (`--crop auto`).
@@ -182,7 +182,9 @@ pub fn frame_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, f: &RollF
 /// [`frame_analysis`] of a frame that has the settings `fa` of its own.
 pub fn own_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, fa: &ConvertArgs) -> std::borrow::Cow<'a, plenka_filmscan::negative::Analysis> {
     let points = !an.positive && (fa.black_point.0.is_some() || fa.white_point.0.is_some());
-    if fa.exposure.0.is_none() && !points {
+    // The roll's is in `an` already, with the frame's part.
+    let given = fa.exposure.0.filter(|_| !fa.exposure_of_roll);
+    if given.is_none() && !points {
         return std::borrow::Cow::Borrowed(an);
     }
     let mut own = an.clone();
@@ -190,10 +192,10 @@ pub fn own_analysis<'a>(an: &'a plenka_filmscan::negative::Analysis, fa: &Conver
         let p = bw_params(fa);
         plenka_filmscan::negative::set_ends(&mut own.ends, &p);
         if fa.white_point.0.is_some() {
-            own.exposure = 0.0;
+            own.exposure = fa.exposure.0.unwrap_or(0.0);
         }
     }
-    if let Some(x) = fa.exposure.0 {
+    if let Some(x) = given {
         own.exposure = x;
     }
     std::borrow::Cow::Owned(own)
@@ -431,7 +433,7 @@ pub fn analyse_roll_cached<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame
         automatic.insert(i, own.unwrap_or(an));
     }
     let mut roll = RollAnalysis { analysis, adapted, automatic, size, rotations, held: Default::default(), keys };
-    roll.held = frames.iter().enumerate().filter_map(|(i, f)| Some((i, held(f, roll.keys[i], roll.of_roll(i), r)?))).collect();
+    roll.held = frames.iter().enumerate().filter_map(|(i, f)| Some((i, held(f, roll.keys[i], &roll.analysis, r)?))).collect();
     Ok(roll)
 }
 

@@ -16,12 +16,15 @@ fichiers à garder.
 
 ## Un rouleau, un rendu
 
-Le rouleau entier est analysé ensemble : base du film, balance des
-couleurs, contraste et exposition, comme des tirages faits au même réglage
-d'agrandisseur. Les vues d'une même scène se ressemblent alors, et une vue
-sombre reste sombre. `--per-frame` analyse au contraire chaque vue seule
-(vues de films différents, bandes d'essai), et `--frame-exposure` laisse
-l'exposition seule aller de celle du rouleau vers celle de chaque vue.
+Le rouleau entier est analysé ensemble : base du film, balance des couleurs et
+contraste, comme des tirages faits au même réglage d'agrandisseur. Seule
+l'exposition est partagée : chaque vue fait la moitié du chemin de celle du
+rouleau vers la sienne, comme un tireur choisit le temps de pose de chaque
+tirage. Les vues d'une même scène se ressemblent alors, et une vue sombre reste
+plutôt sombre. `--frame-exposure` règle ce chemin : 0, une seule exposition pour
+le rouleau (un panorama, un bracketing) ; 1, toutes les vues aussi claires.
+`--per-frame` analyse au contraire chaque vue seule (vues de films différents,
+bandes d'essai).
 
 C'est la principale différence avec un programme qui règle chaque image à
 part, où deux vues d'une même scène peuvent sortir avec deux ciels.
@@ -38,7 +41,7 @@ part, où deux vues d'une même scène peuvent sortir avec deux ciels.
    échelle, et les tons moyens presque gris sont rendus neutres.
 4. **Exposition.** Le rouleau est réglé pour que sa moyenne tombe sur le gris
    moyen, un peu moins sur les scènes claires, pour qu'elles gardent leur
-   détail.
+   détail ; puis chaque vue fait la moitié du chemin vers la sienne.
 5. **Ton local**, **clarté**, **contraste** et **saturation** agissent sur la
    lumière de la scène ; puis le **vignetage** et les
    [masques](masks.md), s'il y en a.
@@ -54,9 +57,10 @@ juste, pas une image finie : neutre, plutôt doux, avec tous ses tons.
 ## Pourquoi une vue reste sombre
 
 Analysée seule, une vue de nuit sortirait grise. Au milieu du rouleau, elle
-reste ce qu'elle était : une image sombre. Quand ce n'est pas ce que vous
-voulez, ouvrez la vue et bougez son **Exposition**. Pour un rouleau aux
-expositions très inégales, **Égaliser les vues** (`--frame-exposure`)
-amène chaque vue une partie du chemin vers une exposition à elle, la base du
-film et les couleurs restant celles du rouleau ; pour des films qui ne sont pas un seul rouleau, **Chaque vue
-seule** les analyse une à une.
+reste plus près de ce qu'elle était : une image sombre, seulement deux fois
+moins loin des autres. Quand ce n'est pas ce que vous voulez, ouvrez la vue et
+bougez son **Exposition**, ou bougez **Égaliser les vues** (`--frame-exposure`)
+pour tout le rouleau : 0 laisse sombres les vues sombres, 1 rend toutes les vues
+aussi claires. La base du film et les couleurs restent celles du rouleau ; pour
+des films qui ne sont pas un seul rouleau, **Chaque vue seule** les analyse une
+à une.

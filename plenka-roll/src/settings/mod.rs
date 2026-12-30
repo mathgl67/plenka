@@ -434,6 +434,10 @@ pub struct ConvertArgs {
     /// plenka.toml): blank, fogged. It is rendered on it all the same.
     #[arg(skip)]
     pub uncounted: bool,
+    /// The `exposure` of a frame's settings is the one given for the roll: the
+    /// frame has it with its own part (`--frame-exposure`).
+    #[arg(skip)]
+    pub exposure_of_roll: bool,
     /// The analysis the frame was set on (`reference` in plenka.toml), kept
     /// while the roll's moves.
     #[arg(skip)]
@@ -953,7 +957,7 @@ pub struct Extra {
 }
 
 /// What `--frame-exposure` is by default, on negatives; slides have 0.
-pub const FRAME_EXPOSURE: f32 = 0.0;
+pub const FRAME_EXPOSURE: f32 = 0.5;
 
 /// `--exposure`: `None` is automatic.
 #[derive(Debug, Clone, Copy)]
