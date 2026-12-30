@@ -143,6 +143,8 @@ fn a_test_does_not_join_the_roll() {
         c.press();
     }), &d, &asked, true, &r, &mut |t| match t {
         Told::Taken(_) => taken += 1,
+        // The button's came first: it is the one kept.
+        Told::Shooting(false) => assert_eq!(taken, 1),
         Told::Trouble(e) => {
             trouble.push(e);
             r.0.store(true, std::sync::atomic::Ordering::Relaxed);
