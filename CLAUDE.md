@@ -145,8 +145,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `Image.open("icon.png").save("macos/plenka.icns")`.
 - **Flatpak** (`flatpak/`): `build.sh` makes `target/flatpak/plenka.flatpak`
   (`flatpak-builder`, without network: `cargo-sources.py` lists `Cargo.lock`'s crates).
-  Not in `release.yml` yet. A release's version and date go in the metainfo's
-  `releases`. In the sandbox (`plenka_roll::sandbox`), the trash and the sleep go through
+  `release.yml` attaches it. Before a tag, its version and date go in the metainfo's
+  `releases`, without `type="development"`: the workflow checks it. In the sandbox (`plenka_roll::sandbox`), the trash and the sleep go through
   portals, and the configuration folder is `~/.var/app/<id>/config/plenka`.
 - **Nightly:** `gh workflow run release.yml` on main replaces the public
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).

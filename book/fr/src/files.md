@@ -25,6 +25,7 @@ Un rouleau se déplace, se copie ou se renomme comme n'importe quel dossier.
 | Système | Dossier |
 |---|---|
 | Linux | `~/.config/plenka/` (ou `$XDG_CONFIG_HOME/plenka/`) |
+| Linux, [Flatpak](install.md#flatpak) | `~/.var/app/io.github.mathgl67.plenka/config/plenka/` |
 | macOS | `~/Library/Application Support/plenka/` |
 | Windows | `%APPDATA%\plenka\` |
 

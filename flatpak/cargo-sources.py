@@ -3,10 +3,12 @@
 # Copyright (C) 2026 mathgl67
 """The crates of Cargo.lock as sources of a Flatpak manifest: the build has
 no network, flatpak-builder downloads them before and checks each checksum.
+PLENKA_VERSION, a nightly's, reaches the build by cargo's configuration.
 
     python3 -I flatpak/cargo-sources.py target/flatpak/cargo-sources.json
 """
 import json
+import os
 import pathlib
 import sys
 import tomllib
@@ -34,7 +36,10 @@ def main():
         sources.append({"type": "inline", "contents": json.dumps({"package": checksum, "files": {}}),
                         "dest": dest, "dest-filename": ".cargo-checksum.json"})
     print(f"{len(sources) // 2} crates")
-    sources.append({"type": "inline", "contents": CONFIG, "dest": "cargo", "dest-filename": "config.toml"})
+    config = CONFIG
+    if version := os.environ.get("PLENKA_VERSION"):
+        config += f"[env]\nPLENKA_VERSION = {json.dumps(version)}\n"
+    sources.append({"type": "inline", "contents": config, "dest": "cargo", "dest-filename": "config.toml"})
     pathlib.Path(sys.argv[1]).write_text(json.dumps(sources, indent=1), encoding="utf-8")
 
 

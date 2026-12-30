@@ -35,8 +35,8 @@
   is then 130 (143), not 0. A V600 was left stuck. Thanks to afternoonwork (issue #1).
 - Two weaknesses of the library plenka-gui speaks to the desktop with are fixed
   (RUSTSEC-2026-0740 and 0741).
-- **A Flatpak** can be built from the sources (`flatpak/build.sh`); the udev rule is still
-  to be installed on the system.
+- **A Flatpak** for Linux is attached to the releases; the udev rule is still to be installed
+  on the system.
 - French texts reread, in the interface and the guide: clumsy or ambiguous phrases put right.
 - The Scan button, its progress and its messages stay in sight at the bottom of the Scan panel.
 - A roll's `plenka.toml` that cannot be read is no longer written over with other settings.
