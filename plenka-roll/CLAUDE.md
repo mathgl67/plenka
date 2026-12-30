@@ -214,7 +214,8 @@ a library (the GUI is to use it too).
   (`a_positive_says_nothing_of_the_camera_that_scanned`).
 - **`camera.rs`:** a camera connected by USB, its pictures written to a folder as they come,
   where `import --watch` takes them (`plenka dev camera`, on `plenka_drivers::ptp`). `drive`,
-  the interface's session: `Do` asked, `Told` answered, a refusal never ending it; the
+  the interface's session (`Session`): `Do` asked, `Told` answered, a refusal never ending
+  it, nor a busy camera (a picture is asked for again, up to `COMES`); the
   pictures go to `waiting_room` (`.plenka/camera`, refused when a link: they are removed once
   imported) until they are scans, those of a session cut short being imported by the next
   (`left_there`). `camera/view.rs`: `Print`, the live view as a positive. `camera/trial.rs`:
