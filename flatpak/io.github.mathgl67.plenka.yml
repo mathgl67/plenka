@@ -1,0 +1,49 @@
+# plenka as a Flatpak: flatpak/build.sh builds it.
+id: io.github.mathgl67.plenka
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: plenka-gui
+branch: stable
+finish-args:
+  # --device=usb is not known before.
+  - --require-version=1.16.0
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # The scanners and the cameras, the graphics card.
+  - --device=usb
+  - --device=dri
+  # A roll is a folder, anywhere: opened again by its path, its files renamed
+  # and sent to the trash.
+  - --filesystem=home
+  - --filesystem=/run/media
+  - --filesystem=/media
+  - --filesystem=/mnt
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/plenka/cargo
+    CARGO_NET_OFFLINE: "true"
+modules:
+  - name: plenka
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked -p plenka-cli -p plenka-gui
+      - python3 -I licenses/third-party.py THIRD-PARTY.txt
+      - install -Dm755 -t /app/bin target/release/plenka target/release/plenka-gui
+      - install -Dm644 -t /app/share/licenses/$FLATPAK_ID COPYING THIRD-PARTY.txt
+      # Not used from here: for the user to install on the system.
+      - install -Dm644 -t /app/share/plenka udev/60-plenka.rules
+      - install -Dm644 assets/logo.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 linux/plenka.desktop /app/share/applications/$FLATPAK_ID.desktop
+      - sed -i "s/^\(Icon\|StartupWMClass\)=.*/\1=$FLATPAK_ID/" /app/share/applications/$FLATPAK_ID.desktop
+      - install -Dm644 -t /app/share/metainfo flatpak/$FLATPAK_ID.metainfo.xml
+    sources:
+      - type: dir
+        path: ..
+        skip: [.git, book, captures, src, target, vendor]
+      # The crates, by cargo-sources.py.
+      - ../target/flatpak/cargo-sources.json

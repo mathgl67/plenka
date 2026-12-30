@@ -88,7 +88,7 @@ repository's `CLAUDE.md`.
   settings, but `picture` and `angle`; a new action on a frame takes
   `selection()`; `reject_frames`, X: the frame's `reject`, no render;
   `Showing`: all, the kept or the rejected ones: what goes through the frames takes
-  `frames_shown`, `follow_showing` keeps the selection among them), `delete.rs` (frames deleted after a `Modal`: `files::frame_files` sent
+  `frames_shown`, `follow_showing` keeps the selection among them), `delete.rs` (`discard`, the trash, by `gio` in a Flatpak; frames deleted after a `Modal`: `files::frame_files` sent
   to the system's trash by the `trash` crate, plain removal under
   `cfg(test)`; its `[frames.N]` dropped from both files
   (`RollFile::remove_frame`), a snapshot first; refused while

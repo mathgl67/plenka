@@ -19,8 +19,21 @@ pub(crate) fn discard(files: &[PathBuf]) -> Result<(), String> {
     if cfg!(test) {
         files.iter().try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
     } else {
-        trash::delete_all(files).map_err(|e| e.to_string())
+        match plenka_roll::sandbox::flatpak_id() {
+            Some(_) => discard_by_portal(files),
+            None => trash::delete_all(files).map_err(|e| e.to_string()),
+        }
     }
+}
+
+/// In a Flatpak, the home folder's trash is a hidden folder of the
+/// application: `gio` asks the desktop's portal, which has the user's.
+fn discard_by_portal(files: &[PathBuf]) -> Result<(), String> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let done = std::process::Command::new("gio").args(["trash", "--"]).args(files).output().map_err(|e| format!("gio: {e}"))?;
+    if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_string()) }
 }
 
 impl App {

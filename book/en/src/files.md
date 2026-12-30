@@ -25,6 +25,7 @@ A roll is moved, copied or renamed like any folder.
 | System | Folder |
 |---|---|
 | Linux | `~/.config/plenka/` (or `$XDG_CONFIG_HOME/plenka/`) |
+| Linux, [Flatpak](install.md#flatpak) | `~/.var/app/io.github.mathgl67.plenka/config/plenka/` |
 | macOS | `~/Library/Application Support/plenka/` |
 | Windows | `%APPDATA%\plenka\` |
 

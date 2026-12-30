@@ -2,7 +2,7 @@ name: Release
 
 # A tag v* (the workspace's version) runs the tests (ci.yml) and the audit (audit.yml), builds plenka and plenka-gui for Linux, macOS and Windows and
 # attaches them to a GitHub release of that tag (macOS: also plenka.app, in
-# a disk image, macos/bundle.sh). Run by hand on main
+# a disk image, macos/bundle.sh; Linux: also a Flatpak, flatpak/build.sh). Run by hand on main
 # (Actions > Release > Run workflow, or `gh workflow run release.yml`), it
 # publishes them as the "nightly" prerelease, in place of the last one; on
 # another branch it only builds: the archives are the run's artifacts.
@@ -109,10 +109,53 @@ jobs:
             ${{ env.DMG }}
           if-no-files-found: error
 
+  flatpak:
+    # 26.04: --device=usb needs flatpak 1.16.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag's version is in the description
+        if: github.ref_type == 'tag'
+        run: grep -q "<release version=\"${GITHUB_REF_NAME#v}\" date=\"[0-9-]*\"/>" flatpak/io.github.mathgl67.plenka.metainfo.xml
+      - name: Nightly version
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test -n "$version"
+          echo "PLENKA_VERSION=$version (${GITHUB_SHA::7})" >> "$GITHUB_ENV"
+      - name: Flatpak and its SDK
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends flatpak flatpak-builder \
+            elfutils appstream appstream-compose librsvg2-common
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
+      - name: Build
+        run: flatpak/build.sh
+      - name: Try it
+        env:
+          RELEASE: ${{ github.event_name == 'workflow_dispatch' && 'nightly' || github.ref_name }}
+        run: |
+          file="plenka-$RELEASE-linux-x86_64.flatpak"
+          mv target/flatpak/plenka.flatpak "$file"
+          echo "FLATPAK=$file" >> "$GITHUB_ENV"
+          flatpak install --user -y --noninteractive "$file"
+          said=$(flatpak run --command=plenka io.github.mathgl67.plenka --version)
+          echo "$said"
+          test -z "${PLENKA_VERSION:-}" || test "$said" = "plenka $PLENKA_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: ${{ env.FLATPAK }}
+          if-no-files-found: error
+
   release:
     # Not run by hand on a tag: its archives are the nightly's.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, audit, build]
+    needs: [tests, audit, build, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -148,10 +191,10 @@ jobs:
         run: gh workflow run book.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   # Run by hand on main: the "nightly" prerelease, replaced each time. Only
-  # macOS may be missing (GitHub sometimes has no machine for it).
+  # macOS (GitHub sometimes has no machine for it) and the Flatpak may be missing.
   nightly:
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
-    needs: build
+    needs: [build, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write

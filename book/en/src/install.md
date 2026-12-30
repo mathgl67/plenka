@@ -9,7 +9,7 @@ Each [release on GitHub](https://github.com/mathgl67/plenka/releases) has
 archives for Linux (x86_64), macOS (Apple Silicon) and Windows (x86_64),
 with both programs, `plenka` and `plenka-gui`. For macOS there is also a
 disk image (`.dmg`) with the interface as an application: see
-[macOS](#macos).
+[macOS](#macos); for Linux, a [Flatpak](#flatpak).
 
 To try what comes next, the
 [nightly](https://github.com/mathgl67/plenka/releases/tag/nightly) has the
@@ -66,6 +66,26 @@ linux/install.sh target/release/plenka-gui     # in the sources
 
 Run it again if you move the program; `install.sh --remove` takes plenka out
 of the menus.
+
+### Linux, with Flatpak {#flatpak}
+
+The `.flatpak` file has both programs and puts plenka in the menus. It needs
+Flatpak 1.16 or later and [Flathub](https://flathub.org/setup), where its runtime comes
+from. A Flatpak cannot give access to the scanner by itself: install the
+udev rule it holds, then unplug the scanner and plug it in again.
+
+```sh
+flatpak install --user plenka-*.flatpak
+flatpak run --command=cat io.github.mathgl67.plenka /app/share/plenka/60-plenka.rules | sudo tee /etc/udev/rules.d/60-plenka.rules
+sudo udevadm control --reload
+```
+
+- The command line is `flatpak run --command=plenka io.github.mathgl67.plenka`,
+  followed by `list`, `convert`…
+- It sees your home folder and the disks under `/run/media`, `/media` and `/mnt`.
+- Its settings are its own, in [another folder](files.md#configuration): copy
+  your files there to find your recipes, signatures and presets again.
+- It does not update itself: install the next release's file over it.
 
 ### macOS
 
