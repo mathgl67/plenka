@@ -137,13 +137,20 @@ impl<'a> Tags<'a> {
     }
 
     /// The values of the largest picture any of its directories tells; none when a tag
-    /// has more of them than the file holds.
+    /// has more of them than the file holds, or there are more directories than a camera
+    /// writes: one not looked at might ask for anything.
     pub fn largest(&self) -> Option<u64> {
-        // The directories, one after the other or under another (SubIFDs); a file that
-        // loops ends.
-        let (mut todo, mut done, mut most) = (vec![self.start], 0, 0);
-        while let Some(at) = todo.pop().filter(|_| done < 64) {
-            done += 1;
+        const DIRECTORIES: usize = 64;
+        // The directories, one after the other or under another (SubIFDs), each once: a file
+        // that loops ends.
+        let (mut todo, mut done, mut most) = (vec![self.start], std::collections::HashSet::new(), 0);
+        while let Some(at) = todo.pop() {
+            if !done.insert(at) {
+                continue;
+            }
+            if done.len() > DIRECTORIES {
+                return None;
+            }
             let (mut w, mut h, mut tile, mut samples, mut n) = (0, 0, (0, 0), 1, 0);
             for e in self.entries(at) {
                 n += 1;
@@ -409,4 +416,38 @@ fn neutral<const S: usize>(data: &[u8]) -> bool {
             at(r).abs_diff(g) <= NEAR_GRAY && at(b).abs_diff(g) <= NEAR_GRAY
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` directories one after the other, the last of a picture `side` wide and high.
+    fn chain(n: usize, side: u32) -> Vec<u8> {
+        let mut d = b"II*\0\x08\0\0\0".to_vec();
+        for k in 1..=n {
+            let side = if k == n { side } else { 1 };
+            d.extend(2u16.to_le_bytes());
+            for tag in [256u16, 257] {
+                d.extend([&tag.to_le_bytes()[..], &4u16.to_le_bytes(), &1u32.to_le_bytes(), &side.to_le_bytes()].concat());
+            }
+            let next = if k == n { 0 } else { d.len() as u32 + 4 };
+            d.extend(next.to_le_bytes());
+        }
+        d
+    }
+
+    #[test]
+    fn no_directory_hides_a_large_picture() {
+        let largest = |d: &[u8]| Tags::of(d).unwrap().largest();
+        assert_eq!(largest(&chain(1, 50_000)), Some(2_500_000_000));
+        assert_eq!(largest(&chain(64, 50_000)), Some(2_500_000_000));
+        // More than are looked at: not believed.
+        assert_eq!(largest(&chain(65, 50_000)), None);
+        // The last leads back to the first: each looked at once.
+        let mut d = chain(3, 7);
+        let end = d.len() - 4;
+        d[end..].copy_from_slice(&8u32.to_le_bytes());
+        assert_eq!(largest(&d), Some(49));
+    }
 }
