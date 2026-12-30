@@ -474,9 +474,10 @@ impl SettingsFile {
 
     /// Write the file, over the one there ([`SettingsFile::to_toml_over`]).
     pub fn save(&self, path: &Path) -> Result<()> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(old) => self.to_toml_over(&old),
-            Err(_) => self.to_toml(),
+        // One there that cannot be read is not written over.
+        let text = match crate::config::read(path)? {
+            Some(old) => self.to_toml_over(&old),
+            None => self.to_toml(),
         };
         crate::atomic::write_in_roll(path, text)
     }
@@ -566,6 +567,21 @@ mod tests {
 
     fn table(text: &str) -> toml::Table {
         text.parse().unwrap()
+    }
+
+    /// A file that cannot be read (another encoding, no permission) is left as it is.
+    #[test]
+    fn a_file_that_does_not_read_is_not_written_over() {
+        let d = crate::testutil::tmp_dir("settings-unread");
+        let path = d.join(FILE_NAME);
+        let old = b"# r\xe9glages\nexposure = 1\n";
+        std::fs::write(&path, old).unwrap();
+        let file = SettingsFile { roll: table("exposure = 0.5"), ..Default::default() };
+        assert!(file.save(&path).unwrap_err().to_string().starts_with("read "));
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        std::fs::remove_file(&path).unwrap();
+        file.save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "exposure = 0.5");
     }
 
     /// Over the file's settings of the roll, under the options given and the
