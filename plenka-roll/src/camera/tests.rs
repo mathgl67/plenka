@@ -188,6 +188,32 @@ fn a_refusal_does_not_end_the_session() {
     assert!(states >= 1);
 }
 
+/// Exposing, it answers that it is busy: what it holds is asked again, nothing is lost.
+#[test]
+fn a_busy_camera_does_not_end_the_session() {
+    use plenka_drivers::ptp::simulator::Camera;
+    // Its settings described, once the session has begun; a picture's name; the picture.
+    for (what, before) in [(0x1014, 4), (0x1008, 0), (0x1009, 0)] {
+        let d = crate::testutil::tmp_dir("camera-busy");
+        let (ask, asked) = std::sync::mpsc::channel();
+        ask.send(Do::Set(Dial::Aperture, 800)).unwrap();
+        ask.send(Do::Shoot).unwrap();
+        let (r, mut taken, mut states) = (Quiet(false.into()), 0, 0);
+        drive(Camera::with(|c| {
+            c.files = vec![("NEF", b"raw".to_vec())];
+            c.occupied = vec![(what, before, 3)];
+        }), &d, &asked, true, &r, &mut |t| match t {
+            Told::Taken(_) => {
+                taken += 1;
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Told::State(_) => states += 1,
+            _ => {}
+        }).unwrap_or_else(|e| panic!("{what:#x}: {e:#}"));
+        assert_eq!((taken, states >= 1), (1, true), "{what:#x}");
+    }
+}
+
 #[test]
 fn values_asked_find_the_camera_s() {
     let times = [1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 0xFFFF_FFFF];

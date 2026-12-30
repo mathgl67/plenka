@@ -71,9 +71,9 @@ impl<B: Bus> Nikon<B> {
     /// Write a setting, and keep what it was to put it back at the end.
     fn change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
         let Some(was) = self.ptp.other_than(what, property, to)? else { return Ok(()) };
-        self.ptp.ask(what, SET_VALUE, &[property.into()], Some(to))?;
-        self.before.keep(property, was);
-        Ok(())
+        let written = self.ptp.ask(what, SET_VALUE, &[property.into()], Some(to)).map(drop);
+        self.ptp.keep(&mut self.before, property, was, &written);
+        written
     }
 
     fn end(&mut self) -> Result<()> {
@@ -313,6 +313,20 @@ mod tests {
         c.settings().unwrap();
         c.end().unwrap();
         assert_eq!(c.ptp.bus.media, 0);
+    }
+
+    /// A setting changed without its answer coming back is put back at the end too; one refused is not.
+    #[test]
+    fn a_change_half_made_is_put_back() {
+        let mut c = Nikon::open(Camera::default()).unwrap();
+        c.ptp.ask("", SET_VALUE, &[property(Dial::Iso).into()], Some(&800u16.to_le_bytes())).unwrap();
+        for (of, was) in [(property(Dial::Iso), 100u16), (property(Dial::Aperture), 320)] {
+            let was = was.to_le_bytes().to_vec();
+            c.ptp.keep(&mut c.before, of, was, &Err(Error::Timeout));
+        }
+        assert_eq!(c.before.0, [(property(Dial::Iso), 100u16.to_le_bytes().to_vec())]);
+        c.end().unwrap();
+        assert_eq!(c.ptp.bus.settings[&property(Dial::Iso).into()], 100u16.to_le_bytes());
     }
 
     #[test]

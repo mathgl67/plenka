@@ -43,6 +43,13 @@ pub enum Error {
     Refused { what: &'static str, code: u16 },
 }
 
+impl Error {
+    /// Whether the same may be asked again a little later.
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Error::Refused { code: BUSY, .. })
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// A response's code in words.
@@ -272,6 +279,14 @@ impl<B: Bus> Ptp<B> {
             return Err(Error::Protocol(format!("{what}: a value of {} bytes", was.len())));
         }
         Ok((was != to).then_some(was))
+    }
+
+    /// Keep what `property` was, `written` being how its change went: one that failed on the
+    /// way may be made all the same.
+    fn keep(&mut self, before: &mut Before, property: u16, was: Vec<u8>, written: &Result<()>) {
+        if written.is_ok() || self.value(property).is_ok_and(|now| now != was) {
+            before.keep(property, was);
+        }
     }
 
     /// The next container: kind, code, transaction and what it holds.

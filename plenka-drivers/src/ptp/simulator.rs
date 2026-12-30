@@ -96,6 +96,9 @@ pub struct Camera {
     pub changed: bool,
     /// An operation refused, with which code.
     pub refuse: Option<(u16, u16)>,
+    /// Operations it is too busy for: which, how many more times it does them, then how many
+    /// times it does not.
+    pub occupied: Vec<(u16, u32, u32)>,
     pub wire: Wire,
     pictures: BTreeMap<u32, (String, Vec<u8>)>,
     events: Vec<(u16, u32)>,
@@ -156,11 +159,24 @@ impl Camera {
         self.events.push((0xC102, 0));
     }
 
+    /// Whether it is too busy for this one.
+    fn is_occupied(&mut self, code: u16) -> bool {
+        let Some((_, before, times)) = self.occupied.iter_mut().find(|o| o.0 == code) else { return false };
+        if *before > 0 {
+            *before -= 1;
+            return false;
+        }
+        let refused = *times > 0;
+        *times = times.saturating_sub(1);
+        refused
+    }
+
     fn answer(&mut self, code: u16, id: u32, p: &[u32]) {
         let mut data = None;
         let first = p.first().copied().unwrap_or(0);
         let reply = match code {
             _ if self.refuse.is_some_and(|(c, _)| c == code) => self.refuse.unwrap().1,
+            _ if self.is_occupied(code) => BUSY,
             0x1001 => {
                 let mut d = vec![100, 0, 10, 0, 0, 0, 100, 0];
                 d.extend(text("microsoft.com: 1.0"));
