@@ -264,7 +264,9 @@ fn convert_ready<M: std::borrow::Borrow<Measured>>(frames: &[RollFrame], measure
         // Read again, its lean and borders as measured.
         let d = load_pair(f, f.args.as_ref().unwrap_or(a), m.mask.as_deref(), Some(&m.known()), roll_an.picture(m), (has_dng(f), false), r).and_then(|Pair { frame, plain, .. }| {
             job.pixels(frame.img.width as usize * frame.img.height as usize);
-            if let Some(adapted) = &roll_an.adapted {
+            // Not where the frame keeps another analysis, or has its exposure.
+            let own = f.args.as_ref().is_some_and(|fa| fa.exposure.0.is_some() && !fa.exposure_of_roll);
+            if let Some(adapted) = roll_an.adapted.as_ref().filter(|_| !own && !roll_an.held.contains_key(&i)) {
                 report_adapted(&roll_an.analysis, &adapted[i], r);
             }
             finish(i, (frame, plain), roll_an.of_frame(i), roll_an.rotations[i])
