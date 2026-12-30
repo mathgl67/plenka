@@ -28,7 +28,7 @@ fn a_frame_gets_its_own_exposure() {
     go(&mut h, Step::Frame);
     h.run_steps(2);
     keep(&mut h, "Exposure");
-    let roll = h.state().work.analysis.as_ref().unwrap().analysis.exposure;
+    let roll = h.state().work.analysis.as_ref().unwrap().of_roll(1).exposure;
     let own = h.state().settings.frames[&2]["exposure"].as_float().unwrap();
     assert!((own - roll as f64).abs() < 0.01, "{own} {roll}");
     settle(&mut h);

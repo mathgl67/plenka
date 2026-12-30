@@ -25,7 +25,8 @@ s'il a une espace. Les clés et les valeurs sont celles de
 
 - ton : `exposure`, `contrast`, `black-point`, `white-point`, `black-clip`,
   `white-clip`, `curve`, `local`, `clarity`, `vignette`, `vignette-size`,
-  `shoulder`, `film-gamma`, `adapt` ;
+  `shoulder`, `film-gamma`, `frame-exposure`,
+  `adapt` ;
 - couleur : `balance`, `balance-shadows`, `balance-highlights`, `saturation`,
   `vibrance`, `preserve-hue`, `neutral-mids`, `slide-color`, `restore` ;
 - netteté et grain : `deblur`, `sharpen`, `sharpen-radius`,

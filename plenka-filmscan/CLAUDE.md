@@ -69,8 +69,12 @@ repository's `CLAUDE.md`.
     way: `render` applies tone with auto exposure and shoulder;
     `render_linear` feeds the DNG output.
   - `Collector::adapt` (`--adapt`) gives each frame bounded black/white
-    points and exposure around the roll's, measured against the median
-    frame.
+    points around the roll's, measured against the median frame.
+  - `Collector::exposure_on` (`--frame-exposure`): a frame's automatic
+    exposure metered on the roll's analysis; `AnalysisCache::around`
+    (plenka-roll) mixes it with the roll's, `settings::FRAME_EXPOSURE` is the
+    default. The base, contrasts and balance stay the roll's: measured on one
+    frame, they are often wrong.
   - Black and white points by hand (`--black-point`, `--white-point`,
     `BwParams::black_point`/`white_point`; `auto` by default, r,g,b for
     color): densities above the base (after the restoration's curves)

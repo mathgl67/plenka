@@ -24,7 +24,8 @@ keys and the values are those of [`plenka.toml`](settings-file.md), these only:
 
 - tone: `exposure`, `contrast`, `black-point`, `white-point`, `black-clip`,
   `white-clip`, `curve`, `local`, `clarity`, `vignette`, `vignette-size`,
-  `shoulder`, `film-gamma`, `adapt`;
+  `shoulder`, `film-gamma`, `frame-exposure`,
+  `adapt`;
 - color: `balance`, `balance-shadows`, `balance-highlights`, `saturation`,
   `vibrance`, `preserve-hue`, `neutral-mids`, `slide-color`, `restore`;
 - sharpness and grain: `deblur`, `sharpen`, `sharpen-radius`,

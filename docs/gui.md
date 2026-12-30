@@ -121,7 +121,7 @@ In this order; each step keeps the command line's outputs byte-identical.
    steps the interface calls: `measure_frame` (a frame's `Measured`:
    samples, infrared mask, borders, lean, side light, dirt; kept per
    frame), `analyse_roll` (a `RollAnalysis` from the measurements:
-   analysis, `--adapt`, picture size, rotations), `load_frame` with
+   analysis, `--frame-exposure`, `--adapt`, picture size, rotations), `load_frame` with
    `RollAnalysis::picture`, `render` (a `Rendered`: planes in memory,
    turned) and `write_positive`. Changing a frame's measurement or
    adding one only re-runs `analyse_roll`, which is fast

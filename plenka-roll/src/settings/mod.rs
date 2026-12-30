@@ -434,6 +434,10 @@ pub struct ConvertArgs {
     /// plenka.toml): blank, fogged. It is rendered on it all the same.
     #[arg(skip)]
     pub uncounted: bool,
+    /// The `exposure` of a frame's settings is the one given for the roll: the
+    /// frame has it with its own part (`--frame-exposure`).
+    #[arg(skip)]
+    pub exposure_of_roll: bool,
     /// The analysis the frame was set on (`reference` in plenka.toml), kept
     /// while the roll's moves.
     #[arg(skip)]
@@ -537,10 +541,16 @@ pub struct ConvertArgs {
     /// plenka.toml. Not on DNG
     #[arg(long, hide_short_help = true, value_name = "MASK", value_parser = parse_zone, help_heading = "Tone")]
     pub zone: Vec<plenka_filmscan::zone::Zone>,
+    /// 0..1: how far each frame's automatic exposure goes from the roll's (0:
+    /// a dark frame stays dark) to its own (1: every frame as light). An
+    /// exposure given for the roll moves all its frames by as much. Not with a
+    /// white point set by hand, nor --per-frame
+    #[arg(long, default_value_t = FRAME_EXPOSURE, value_parser = fraction_f32, help_heading = "Tone")]
+    pub frame_exposure: f32,
     /// 0..1: how far each frame of a roll departs from the roll's analysis
-    /// towards its own black and white points and exposure (at most 0.15
-    /// density, a small part of its color cast, 1 stop); the film base and
-    /// contrasts stay the roll's. 0: one setting for the roll
+    /// towards its own black and white points (at most 0.15 density, and a
+    /// small part of its color cast); the film base, contrasts and exposure
+    /// (--frame-exposure) stay the roll's. 0: one setting for the roll
     #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub adapt: f32,
     /// Analyse and render each frame on its own instead of the whole roll
@@ -945,6 +955,9 @@ pub struct Extra {
     pub format: OutFormat,
     pub long_edge: u32,
 }
+
+/// What `--frame-exposure` is by default, on negatives; slides have 0.
+pub const FRAME_EXPOSURE: f32 = 0.5;
 
 /// `--exposure`: `None` is automatic.
 #[derive(Debug, Clone, Copy)]

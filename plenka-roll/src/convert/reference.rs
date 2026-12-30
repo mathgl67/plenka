@@ -8,11 +8,12 @@
 //! the roll again.
 
 use super::bw_params;
-use crate::settings::{ConvertArgs, RollFilm};
+use crate::settings::{ConvertArgs, RollFilm, FRAME_EXPOSURE};
 use plenka_filmscan::negative::{Analysis, Tone};
 
 /// An analysis kept for one frame. As text, in one line:
 /// `key=1a2b3c4d base=0.4,0.3,0.2 black=… white=… contrast=… exposure=…`,
+/// `apart=` in place of `exposure=` where the roll's settings give one,
 /// `saturation=` and `curves=` for restored film; the numbers read back to
 /// the bit.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,7 +21,8 @@ pub struct Reference {
     /// [`key_of`] the settings it was made with.
     pub key: u32,
     /// Its exposure is the automatic one, or the roll's own where the
-    /// roll's settings give one (`exposed` false).
+    /// roll's settings give one (`exposed` false): then how far from it the
+    /// frame's is (`--frame-exposure`).
     analysis: Analysis,
     exposed: bool,
 }
@@ -32,10 +34,15 @@ pub fn key_of(a: &ConvertArgs) -> u32 {
     let p = bw_params(a);
     let base = a.base.as_ref().map(|b| &b.0);
     let film = if a.film == RollFilm::Slide { "slide" } else { "negative" };
-    let text = format!(
+    let mut text = format!(
         "{film} {:?} {:?} {:?} {:?} {:?} {:?} {base:?} {:?} {:?} {:?} {:?}",
         p.film_gamma, p.black_clip, p.white_clip, p.neutral_mids, p.restore, p.slide_color, p.black_point, p.white_point, a.black, a.adapt
     );
+    // Only where it is not the default: the frames held before it was a
+    // setting, or on another default, keep what they were set on.
+    if a.frame_exposure != if a.film == RollFilm::Slide { 0.0 } else { FRAME_EXPOSURE } {
+        text += &format!(" {:?}", a.frame_exposure);
+    }
     crc32fast::hash(text.as_bytes())
 }
 
@@ -43,19 +50,19 @@ pub fn key_of(a: &ConvertArgs) -> u32 {
 const MOST_KNOTS: usize = 64;
 
 impl Reference {
-    /// `analysis`, made with the settings of `key`; `exposed`: its exposure
-    /// is the automatic one.
-    pub fn new(key: u32, analysis: &Analysis, exposed: bool) -> Reference {
+    /// `analysis`, made with the settings of `key`; `given`: the
+    /// exposure the roll's settings give, if any, else it is the automatic one.
+    pub fn new(key: u32, analysis: &Analysis, given: Option<f32>) -> Reference {
         // What only the report tells is not kept.
-        let analysis = Analysis { mid_gammas: None, neutral_share: 0.0, exposure: if exposed { analysis.exposure } else { 0.0 }, ..analysis.clone() };
-        Reference { key, analysis, exposed }
+        let analysis = Analysis { mid_gammas: None, neutral_share: 0.0, exposure: analysis.exposure - given.unwrap_or(0.0), ..analysis.clone() };
+        Reference { key, analysis, exposed: given.is_none() }
     }
 
     /// The analysis to render with in place of `roll`, the roll's; none for
     /// a scan of other channels, or another kind of film.
     pub fn analysis(&self, roll: &Analysis) -> Option<Analysis> {
         let fits = self.analysis.bases.len() == roll.bases.len() && self.analysis.positive == roll.positive;
-        fits.then(|| Analysis { exposure: if self.exposed { self.analysis.exposure } else { roll.exposure }, ..self.analysis.clone() })
+        fits.then(|| Analysis { exposure: self.analysis.exposure + if self.exposed { 0.0 } else { roll.exposure }, ..self.analysis.clone() })
     }
 
     /// Whether it keeps the automatic exposure.
@@ -81,6 +88,8 @@ impl Reference {
         }
         if self.exposed {
             t += &format!(" exposure={}", a.exposure);
+        } else if a.exposure != 0.0 {
+            t += &format!(" apart={}", a.exposure);
         }
         if let Some(k) = &a.curves {
             let curves: Vec<String> = k.iter().map(|c| c.iter().map(|(x, y)| format!("{x}:{y}")).collect::<Vec<_>>().join(",")).collect();
@@ -127,6 +136,10 @@ impl Reference {
             }
         };
         let exposure = take("exposure").map(|s| number(s, -20.0, 20.0)).transpose()?;
+        let apart = take("apart").map(|s| number(s, -20.0, 20.0)).transpose()?;
+        if exposure.is_some() && apart.is_some() {
+            return Err("an exposure, or how far from the roll's: not both".into());
+        }
         let curves = match take("curves") {
             None => None,
             Some(t) => {
@@ -155,7 +168,7 @@ impl Reference {
         if let Some(k) = fields.keys().next() {
             return Err(format!("{k}: not known"));
         }
-        let analysis = Analysis { bases, ends, gammas, mid_gammas: None, neutral_share: 0.0, exposure: exposure.unwrap_or(0.0), positive: slide.is_some(), curves, saturation };
+        let analysis = Analysis { bases, ends, gammas, mid_gammas: None, neutral_share: 0.0, exposure: exposure.or(apart).unwrap_or(0.0), positive: slide.is_some(), curves, saturation };
         Ok(Reference { key, analysis, exposed: exposure.is_some() })
     }
 }
@@ -268,16 +281,16 @@ mod tests {
         let slide = Analysis { bases: vec![1.0; 3], ends: vec![(0.0, 0.0); 3], gammas: vec![1.0; 3], positive: true, ..color() };
         let gray = Analysis { bases: vec![0.5], ends: vec![(0.0002, 1.2)], gammas: vec![0.6], ..color() };
         for an in [color(), faded, slide, gray] {
-            for exposed in [true, false] {
-                let r = Reference::new(0x00ab_cdef, &an, exposed);
+            for given in [None, Some(an.exposure), Some(0.25)] {
+                let r = Reference::new(0x00ab_cdef, &an, given);
                 assert_eq!(Reference::parse(&r.text()).unwrap(), r, "{}", r.text());
                 let back = r.analysis(&Analysis { exposure: 0.5, ..an.clone() }).unwrap();
-                assert_eq!(back.exposure, if exposed { an.exposure } else { 0.5 });
+                assert_eq!(back.exposure, given.map_or(an.exposure, |x| 0.5 + (an.exposure - x)));
                 assert_eq!((back.bases, back.ends, back.gammas, back.curves), (an.bases.clone(), an.ends.clone(), an.gammas.clone(), an.curves.clone()));
             }
         }
         // Another kind of scan.
-        assert!(Reference::new(1, &color(), true).analysis(&Analysis { bases: vec![0.5], ..color() }).is_none());
+        assert!(Reference::new(1, &color(), None).analysis(&Analysis { bases: vec![0.5], ..color() }).is_none());
     }
 
     #[test]
@@ -296,6 +309,8 @@ mod tests {
             ("contrast=0.6", ""),
             ("exposure=1", "exposure=inf"),
             ("exposure=1", "exposure=1 exposure=2"),
+            ("exposure=1", "exposure=1 apart=0.1"),
+            ("exposure=1", "apart=inf"),
             ("exposure=1", "other=1"),
             ("exposure=1", "curves=0:0"),
             ("exposure=1", "curves=1:0,0:1"),
@@ -318,6 +333,7 @@ mod tests {
             ConvertArgs { film_gamma: 0.7, ..a.clone() },
             ConvertArgs { white_clip: 0.2, ..a.clone() },
             ConvertArgs { adapt: 0.5, ..a.clone() },
+            ConvertArgs { frame_exposure: 0.3, ..a.clone() },
             ConvertArgs { black: Some([0.001; 3]), ..a.clone() },
             ConvertArgs { film: RollFilm::Slide, ..a.clone() },
             ConvertArgs { white_point: crate::settings::PointArg(Some(vec![1.0])), ..a.clone() },

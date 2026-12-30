@@ -41,6 +41,7 @@ pub const KEYS: &[&str] = &[
     "slide-color",
     "restore",
     "film-gamma",
+    "frame-exposure",
     "adapt",
     "deblur",
     "sharpen",

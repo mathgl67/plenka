@@ -274,7 +274,7 @@ fn the_tone_ring_takes_exposure_and_contrast() {
     settle(&mut h);
     ring_rendered(&mut h);
     let value = |h: &Harness<'_, App>, frame: Option<usize>, key: &str| h.state().number(frame, key).unwrap().0;
-    let (e, c) = (value(&h, None, "exposure"), value(&h, None, "contrast"));
+    let (e, c) = (value(&h, Some(1), "exposure"), value(&h, None, "contrast"));
     assert!(!h.state().settings.roll.contains_key("exposure"), "automatic");
     h.get_by_role_and_label(Role::Button, "Lighter, more contrast").click();
     h.run_steps(2);

@@ -15,11 +15,14 @@ again at any time, and why the scans are the files to keep.
 
 ## One roll, one rendering
 
-The whole roll is analysed together: film base, color balance, contrast
-and exposure, like prints made at one enlarger setting. Frames of one
-scene then look alike, and a dark frame stays dark. `--per-frame` analyses
-each frame on its own instead (frames of different films, test strips),
-and `--adapt` lets each frame depart a little from the roll.
+The whole roll is analysed together: film base, color balance and contrast,
+like prints made at one enlarger setting. The exposure alone is shared: each
+frame goes half of the way from the roll's to its own, as a printer times each
+print. Frames of one scene then look alike, and a dark frame stays rather dark.
+`--frame-exposure` sets how far they go: 0, one exposure for the roll (a
+panorama, a bracketed series); 1, each frame as light as the others.
+`--per-frame` analyses each frame on its own instead (frames of different films,
+test strips).
 
 This is the main difference with a program that sets each picture on its
 own, where two frames of one scene may come out with two skies.
@@ -36,7 +39,8 @@ own, where two frames of one scene may come out with two skies.
    contrast: each channel is brought to the same scale, and the near-gray
    midtones are made neutral.
 4. **Exposure.** The roll is set so that its average falls on middle gray,
-   less on bright scenes so that they keep their detail.
+   less on bright scenes so that they keep their detail; then each frame goes
+   half of the way to where its own would.
 5. **Local tone**, **clarity**, **contrast** and **saturation** act on the
    scene's light; then the **vignette** and the [masks](masks.md), if any.
 6. **Shoulder.** The highlights roll off towards white instead of clipping,
@@ -51,7 +55,9 @@ positive, not a finished one: neutral, rather soft, with every tone kept.
 ## Why a frame stays dark
 
 A night shot analysed alone would come out gray. Among the roll, it stays
-what it was: a dark picture. When that is not what you want, open the frame
-and move its **Exposure**. For a roll of very uneven exposures, **Adapt
-frames** lets each frame depart a little; for film that is not one roll,
-**Each frame alone** analyses each by itself.
+nearer to what it was: a dark picture, only half as far from the others. When
+that is not what you want, open the frame and move its **Exposure**, or move
+**Even out** (`--frame-exposure`) for the whole roll: 0 leaves the dark frames
+dark, 1 makes every frame as light. The film base and the colors stay the
+roll's; for film that is not one roll, **Each frame alone** analyses each by
+itself.

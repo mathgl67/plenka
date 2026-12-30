@@ -67,7 +67,7 @@ apply to (color, B&W, scans with an infrared pass).
 | Group | Settings |
 |---|---|
 | **Essentials** | Exposure (auto or stops), Contrast, Black point and White point (negatives: auto, or set; see [the pipette](tone.md#black-and-white-points-the-pipette)), Saturation, Balance (R, G, B in stops) |
-| **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color) |
+| **Tone** | Curve (see [the curve](tone.md#the-curve)), Local tone, Clarity, Vignette and Vignette size (see [the vignette](tone.md#darker-corners-the-vignette)), Shoulder, Keep hue (color), Even out |
 | **Color** | Shadows and Highlights (a balance of their own), Vibrance, Slide colors (slides), Faded colors |
 | **Film** | Film, Frame size, Film gamma, Film base |
 | **Geometry** | Rotate, Angle, Mirror, Crop, Ratio, Straighten |

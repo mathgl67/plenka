@@ -286,7 +286,7 @@ impl PrintTool {
 
 /// `args` with the exposure and the contrast of `s`.
 pub(super) fn with(args: &ConvertArgs, s: Settings) -> ConvertArgs {
-    ConvertArgs { exposure: ExposureArg(Some(s.exposure)), contrast: s.contrast, ..args.clone() }
+    ConvertArgs { exposure: ExposureArg(Some(s.exposure)), exposure_of_roll: false, contrast: s.contrast, ..args.clone() }
 }
 
 /// What strips show, sides 0 to 1 of the picture: print `k`'s band of the
@@ -340,7 +340,7 @@ impl App {
         let bw = an.ends.len() == 1;
         // On color, the contrast is not the tool's: that of the frame.
         let contrast = if bw { res.roll.contrast } else { fa.contrast };
-        let roll = ConvertArgs { exposure: res.roll.exposure, ..fa.clone() };
+        let roll = ConvertArgs { exposure: res.roll.exposure, exposure_of_roll: true, ..fa.clone() };
         let an = own_analysis(an, &roll);
         let base = Settings { exposure: an.exposure, contrast };
         let print = Print::new(&an, &bw_params(fa).tone, fa.local, base)?;

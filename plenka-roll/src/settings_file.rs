@@ -92,7 +92,7 @@ pub const TONE: &[&str] = &[
 /// What slides default to, where negatives have other defaults: a slide
 /// has its own contrast and highlight roll-off already, and its colors are
 /// the film's once the scanner's are corrected.
-const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85"), ("slide-color", "1")];
+const SLIDE_DEFAULTS: &[(&str, &str)] = &[("local", "0"), ("shoulder", "0.85"), ("slide-color", "1"), ("frame-exposure", "0")];
 
 /// The options a frame may set on its own: how it is loaded and rendered.
 pub const PER_FRAME: &[&str] = &[
@@ -436,6 +436,7 @@ impl SettingsFile {
             (f.frame_size, f.film) = (frame_size, film);
             let on = |key: &str| t.get(key).and_then(toml::Value::as_bool).unwrap_or(false);
             (f.reject, f.uncounted) = (on(REJECT), on(UNCOUNTED));
+            f.exposure_of_roll = f.exposure.0.is_some() && !t.contains_key("exposure");
             // Checked with the table's keys.
             f.reference = t.get(REFERENCE).and_then(|v| reference_of(v).ok()).map(std::sync::Arc::new);
             frames.insert(n, f);
@@ -723,6 +724,7 @@ exposure = 1.2   # the sky
         // Frame 7: its own, the roll's for the rest.
         let f7 = &r.frames[&7];
         assert_eq!((f7.exposure.0, f7.local, f7.contrast, f7.dust), (Some(1.2), 0.7, -0.2, false));
+        assert!(!f7.exposure_of_roll);
         assert!(matches!(f7.rotate[..], [RotateEntry::At(Rotate::Angle(180))]));
         assert_eq!(r.frames.len(), 1);
         // Without a file, the command line's options alone.

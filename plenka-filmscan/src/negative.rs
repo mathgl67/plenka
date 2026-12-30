@@ -562,18 +562,18 @@ impl Collector {
     /// The roll's analysis `roll` adapted to each frame (in the order
     /// added), by `strength` 0..1. The film's base and contrasts stay the
     /// roll's. Each frame is measured on its own (black and white points,
-    /// auto exposure), and its difference from the roll's typical frame
+    /// after the roll's curves), and its difference from the roll's typical frame
     /// (the median of the frames) moves the roll's settings, within limits:
     /// - the tonal part of the end points (their mean over the channels) by
     ///   `strength`, at most [`ADAPT_TONE`] density;
     /// - the color cast (each channel apart from that mean) by half as
-    ///   much, at most [`ADAPT_CAST`]: a sunset stays orange;
-    /// - the exposure by `strength`, at most [`ADAPT_STOPS`].
+    ///   much, at most [`ADAPT_CAST`]: a sunset stays orange.
     ///
     /// Measured against the typical frame, not the whole roll: a frame's
     /// white point is always below the roll's, the brightest of all frames.
     ///
-    /// Slides have their exposure alone.
+    /// The exposure stays the roll's: see [`Self::exposure_on`]. Slides have
+    /// no end points: only the curves of restored ones are their own.
     pub fn adapt(&self, roll: &Analysis, p: &BwParams, strength: f32) -> Vec<Analysis> {
         let s = strength.clamp(0.0, 1.0);
         let ch = self.channels;
@@ -585,62 +585,49 @@ impl Collector {
             v.sort_by(|a, b| a.total_cmp(b));
             v[v.len() / 2]
         };
-        let shift = |own: f32, typical: f32| match p.tone.exposure {
-            Some(_) => roll.exposure,
-            None if hand_white(p) => roll.exposure,
-            None => roll.exposure + (s * (own - typical)).clamp(-ADAPT_STOPS, ADAPT_STOPS),
-        };
         if roll.positive {
             // Restored slides: each faded in its own way (light, storage),
             // so each gets curves half its own, half the roll's.
-            let frames: Vec<Analysis> = match &roll.curves {
+            return match &roll.curves {
                 Some(k) => {
                     let reference = k.iter().position(|c| c.is_empty()).unwrap_or(1);
                     let whole = self.percentiles(0..self.samples[0].len(), reference, |t, _| light_density(t));
                     let r = p.restore.clamp(0.0, 1.0);
                     self.ranges
                         .iter()
-                        .enumerate()
-                        .map(|(f, range)| {
+                        .map(|range| {
                             let own = self.percentiles(range.clone(), reference, |t, _| light_density(t));
                             let mixed: Vec<Vec<f32>> = own.iter().zip(&whole).map(|(o, w)| o.iter().zip(w).map(|(o, w)| RESTORE_OWN * o + (1.0 - RESTORE_OWN) * w).collect()).collect();
-                            let mut a = Analysis { curves: Some(fade_curves(&mixed, reference, r)), saturation: r * RESTORE_SATURATION * fading(&mixed), ..roll.clone() };
-                            a.exposure = slide_stops(&p.tone, &self.slide_luminances(p, f..f + 1, |c, t| a.slide_scene(c, t)));
-                            a
+                            Analysis { curves: Some(fade_curves(&mixed, reference, r)), saturation: r * RESTORE_SATURATION * fading(&mixed), ..roll.clone() }
                         })
                         .collect()
                 }
-                None => (0..self.frames()).map(|f| Analysis { exposure: slide_stops(&p.tone, &self.slide_luminances(p, f..f + 1, |_, t| t)), ..roll.clone() }).collect(),
+                None => vec![roll.clone(); self.ranges.len()],
             };
-            let typical = median(frames.iter().map(|a| a.exposure).collect());
-            return frames.into_iter().map(|a| Analysis { exposure: shift(a.exposure, typical), ..a }).collect();
         }
-        // Each frame alone: end points, exposure with them.
-        let own: Vec<(Vec<(f32, f32)>, f32)> = self
+        // Each frame alone.
+        let own: Vec<Vec<(f32, f32)>> = self
             .ranges
             .iter()
             .map(|r| {
                 let samples: Vec<Vec<f32>> = (0..ch).map(|c| self.samples[c][r.clone()].to_vec()).collect();
                 let dens: Vec<Vec<f32>> = (0..ch).map(|c| samples[c].iter().map(|&t| density(t, roll.bases[c])).collect()).collect();
                 let curved: Vec<Vec<f32>> = (0..ch).map(|c| dens[c].iter().map(|&d| roll.curved(c, d)).collect()).collect();
-                let ends = ends_of(&curved, &samples, p);
-                let a = Analysis { ends: ends.clone(), ..roll.clone() };
-                (ends, exposure_stops(&p.tone, &a.luminance(&dens)))
+                ends_of(&curved, &samples, p)
             })
             .collect();
         let mean = |e: &[(f32, f32)], f: fn(&(f32, f32)) -> f32| e.iter().map(f).sum::<f32>() / ch as f32;
         // Per end (black, white): the typical frame's tone, and its cast per
         // channel.
         let typical = |f: fn(&(f32, f32)) -> f32| -> (f32, Vec<f32>) {
-            let tone = median(own.iter().map(|(e, _)| mean(e, f)).collect());
-            let cast = (0..ch).map(|c| median(own.iter().map(|(e, _)| f(&e[c]) - mean(e, f)).collect())).collect();
+            let tone = median(own.iter().map(|e| mean(e, f)).collect());
+            let cast = (0..ch).map(|c| median(own.iter().map(|e| f(&e[c]) - mean(e, f)).collect())).collect();
             (tone, cast)
         };
         let (tb, cb) = typical(|e| e.0);
         let (tw, cw) = typical(|e| e.1);
-        let e_typical = median(own.iter().map(|o| o.1).collect());
         own.iter()
-            .map(|(e, exposure)| {
+            .map(|e| {
                 let end = |c: usize, f: fn(&(f32, f32)) -> f32, t: f32, cast: &[f32]| {
                     let tone = (s * (mean(e, f) - t)).clamp(-ADAPT_TONE, ADAPT_TONE);
                     let cast = (0.5 * s * (f(&e[c]) - mean(e, f) - cast[c])).clamp(-ADAPT_CAST, ADAPT_CAST);
@@ -654,17 +641,28 @@ impl Collector {
                         (b, w.max(b + 0.01))
                     })
                     .collect();
-                Analysis { ends, exposure: shift(*exposure, e_typical), ..roll.clone() }
+                Analysis { ends, ..roll.clone() }
             })
             .collect()
+    }
+
+    /// The automatic exposure of everything added, rendered with `a` (its
+    /// base, ends, contrasts, curves): one frame's, on its roll's analysis.
+    pub fn exposure_on(&self, a: &Analysis, p: &BwParams) -> f32 {
+        let tone = Tone { exposure: None, ..p.tone };
+        if a.positive {
+            let restored = a.curves.is_some();
+            return slide_stops(&tone, &self.slide_luminances(p, 0..self.frames(), |c, t| if restored { a.slide_scene(c, t) } else { t }));
+        }
+        let dens: Vec<Vec<f32>> = (0..self.channels).map(|c| self.samples[c].par_iter().map(|&t| density(t, a.bases[c])).collect()).collect();
+        exposure_stops(&tone, &a.luminance(&dens))
     }
 }
 
 /// Limits of [`Collector::adapt`]: end points' tonal shift (density),
-/// color cast (density per channel), exposure (stops).
+/// color cast (density per channel).
 pub const ADAPT_TONE: f32 = 0.15;
 pub const ADAPT_CAST: f32 = 0.05;
-pub const ADAPT_STOPS: f32 = 1.0;
 
 /// Percentiles where a faded layer's densities are matched to the
 /// reference layer's (see [`fade_curves`]).
@@ -1234,13 +1232,15 @@ mod tests {
         // Never darkened; a given exposure is kept.
         assert_eq!(slide_stops(&p.tone, &[1.0; 10]), 0.0);
         assert_eq!(slide_stops(&Tone { exposure: Some(-1.0), ..p.tone }, &red), -1.0);
-        // A darker frame, adapted: brighter than the roll, its balance kept.
+        // A darker frame: its own exposure is brighter than the roll's.
         let dark: Vec<f32> = red.iter().map(|v| v / 1.5).collect();
         col.add(&[&red, &red, &blue], w, h);
         col.add(&[&dark, &dark, &dark], w, h);
         let roll = col.analyze(&p, None);
-        let own = col.adapt(&roll, &p, 1.0);
-        assert!(own[2].exposure > own[0].exposure + 0.4 && own[0].exposure == roll.exposure);
+        assert_eq!(col.adapt(&roll, &p, 1.0), vec![roll.clone(); 3]);
+        let mut alone = Collector::new(&[0.0; 3], 0.0);
+        alone.add(&[&dark, &dark, &dark], w, h);
+        assert!(alone.exposure_on(&roll, &p) > roll.exposure + 0.4);
     }
 
     /// Densities that a restored layer's curve carries past [`MAX_D`] count
@@ -1532,18 +1532,38 @@ mod tests {
             assert!((f.exposure - roll.exposure).abs() < 1e-6 && f.ends == roll.ends);
         }
         // The dark frame is brightened: its white point comes down to its
-        // brightest highlight (within the limit), its exposure does not
-        // drop; the film's base and contrast stay.
+        // brightest highlight (within the limit); the exposure, the film's
+        // base and contrast stay.
         let dark = &a[3];
         let lower = roll.ends[0].1 - dark.ends[0].1;
         assert!(lower > 0.05 && lower <= ADAPT_TONE + 1e-6, "{lower}");
-        assert!(dark.exposure >= roll.exposure && dark.exposure <= roll.exposure + ADAPT_STOPS + 1e-6);
+        assert_eq!(dark.exposure, roll.exposure);
         assert_eq!((dark.bases.clone(), dark.gammas.clone()), (roll.bases.clone(), roll.gammas.clone()));
         let mid = |a: &Analysis| a.linear(0, 0.5) * 2f32.powf(a.exposure);
         assert!(mid(dark) > mid(&roll) * 1.2, "{} {}", mid(dark), mid(&roll));
-        // Half the strength, half the way.
-        let half = &col.adapt(&roll, &p, 0.5)[3];
-        assert!(mid(half) > mid(&roll) && mid(half) < mid(dark));
+        // Less strength, less of the way (from a sixth, the limit is reached).
+        let less = &col.adapt(&roll, &p, 0.1)[3];
+        assert!(mid(less) > mid(&roll) && mid(less) < mid(dark));
+    }
+
+    #[test]
+    fn a_frame_is_metered_on_the_rolls_analysis() {
+        let of = |shifts: &[f32]| {
+            let mut col = Collector::new(&[0.0], 0.0);
+            for &shift in shifts {
+                let f = negative_of(move |t| (t + shift).max(0.0) * 0.9).0;
+                col.add(&[&f.data], f.width, f.height);
+            }
+            col
+        };
+        let p = BwParams::default();
+        let roll = of(&[0.0, 0.0, -0.75]).analyze(&p, None);
+        // Everything the roll holds: its own exposure, one given or not.
+        assert_eq!(of(&[0.0, 0.0, -0.75]).exposure_on(&roll, &p), roll.exposure);
+        let given = BwParams { tone: Tone { exposure: Some(3.0), ..p.tone }, ..p.clone() };
+        assert_eq!(of(&[0.0, 0.0, -0.75]).exposure_on(&roll, &given), roll.exposure);
+        // The dark frame asks for more light than the others.
+        assert!(of(&[-0.75]).exposure_on(&roll, &p) > roll.exposure + 0.3 && of(&[0.0]).exposure_on(&roll, &p) <= roll.exposure);
     }
 
     fn auto_exposure(img: &Gray, scene: &[f32]) -> (f32, Vec<f32>) {
