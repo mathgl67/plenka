@@ -43,6 +43,25 @@ fn without_a_roll_a_new_one_is_scanned() {
     assert!(!h.state().scan.args("x").unwrap().ice && h.state().scan.ice);
 }
 
+/// In the smallest window, the Scan button is in sight whatever is over it, and why a scan
+/// failed with it.
+#[test]
+fn the_scan_button_stays_in_sight() {
+    let tmp = plenka_roll::testutil::tmp_dir("gui-scan-foot");
+    let mut h = Harness::builder().with_size(egui::vec2(960.0, 600.0)).build_eframe(|cc| App::new(cc, None));
+    // No roll yet: nothing to scan into.
+    h.run_steps(2);
+    assert!(h.query_by_role_and_label(Role::Button, "Scan the frames").is_none());
+    h.state_mut().scan.set_folder(Some(&tmp));
+    h.state_mut().dir = Some(tmp.to_path_buf());
+    h.state_mut().scan.status = Some(Err("the lamp is off".into()));
+    h.run_steps(4);
+    let seen = |h: &Harness<'_, App>, r: egui::Rect| h.ctx.content_rect().contains_rect(r);
+    let scan = h.get(By::new().role(Role::Button).label("Scan the frames")).rect();
+    let why = h.get_by_label_contains("the lamp is off").rect();
+    assert!(seen(&h, scan) && seen(&h, why) && why.top() >= scan.bottom(), "{scan} {why}");
+}
+
 /// The start screen's **New roll…**: a name, the folder it goes in, kept for
 /// the next one; Escape gives up.
 #[test]

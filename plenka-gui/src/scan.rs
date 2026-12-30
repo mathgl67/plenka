@@ -985,6 +985,17 @@ impl ScanScreen {
         if let Some(takes) = self.takes() {
             ui.label(takes).on_hover_text(tr!("The size on the disk, the infrared pass with it"));
         }
+    }
+
+    /// Whether the panel has a [`ScanScreen::foot`]: a scanner, and a roll.
+    pub fn has_foot(&self) -> bool {
+        !self.camera.chosen && self.folder.is_some()
+    }
+
+    /// Under the panel, always in sight however long it is: the Scan button, what
+    /// the scan is doing and how it ended.
+    pub fn foot(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
+        let ctx = ui.ctx().clone();
         let text = match self.areas.len() {
             0 => tr!("Scan the frames").to_string(),
             1 => tr!("Scan 1 frame").to_string(),
@@ -992,7 +1003,7 @@ impl ScanScreen {
         };
         let ready = self.ready();
         let hover = keymap::hint(tr!("Each frame at the resolution set, into the roll's folder"), Act::Scan);
-        let scan = if now == 5 {
+        let scan = if self.step() == 5 {
             crate::widgets::primary_button(ui, ready, &text, true)
         } else {
             ui.add_enabled_ui(ready, |ui| ui.add_sized(action_size(ui), egui::Button::new(text))).inner

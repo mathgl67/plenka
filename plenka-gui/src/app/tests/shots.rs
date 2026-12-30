@@ -570,6 +570,9 @@ fn shots() {
     let scan = &mut h.state_mut().scan;
     scan.device = None;
     scan.receive(crate::work::Msg::Scanners(Ok(Vec::new())), &ctx).ok().unwrap();
+    h.set_size(egui::vec2(960.0, 600.0));
+    settle(&mut h);
+    shot(&mut h, "scan-small");
     // The smallest window, then the first start.
     h.state_mut().screen = Screen::Roll;
     h.set_size(egui::vec2(960.0, 600.0));
