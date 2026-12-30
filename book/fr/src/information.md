@@ -26,7 +26,7 @@ d'après le rouleau ouvert avant celui-ci. Vos rouleaux précédents aident pour
 reste : sous **Appareil**, **Objectifs**,
 **Film**, **Filtres**, **Format**, **Auteur**, **Révélateur**, **Dilution** et
 **Labo**, une liste montre ce qu'ils avaient, le dernier rouleau en premier.
-Cliquez une ligne, ou prenez-la avec <kbd>↓</kbd> puis <kbd>Entrée</kbd> ; tapez
+Cliquez sur une ligne, ou prenez-la avec <kbd>↓</kbd> puis <kbd>Entrée</kbd> ; tapez
 quelques lettres pour raccourcir la liste, ou autre chose pour l'ignorer. Un nom
 mal écrit quitte la liste une fois corrigé dans son rouleau.
 

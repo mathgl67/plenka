@@ -28,7 +28,7 @@ S'il reste quelque chose, ou si du détail est pris pour de la poussière :
 
 ### Voir ce qui est réparé
 
-**Poussières** (<kbd>D</kbd>), dans la vue agrandie, couvre en magenta tout ce que
+**Poussières** (<kbd>D</kbd>), dans la vue en grand, couvre en magenta tout ce que
 le nettoyage infrarouge répare, la fine marge autour de chaque défaut comprise.
 Changez **Seuil infrarouge** : les marques suivent, une fois la vue mesurée à
 nouveau. Un poil sans marque demande un seuil plus bas, des branches ou des

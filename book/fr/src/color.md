@@ -4,7 +4,7 @@
 
 **Variantes** (<kbd>G</kbd>) montre la vue au milieu, entourée de six
 variantes : plus rouge, plus jaune, plus vert, plus cyan, plus bleu, plus
-magenta. Cliquez celle qui convient : sa couleur devient celle de la vue,
+magenta. Cliquez sur celle qui convient : sa couleur devient celle de la vue,
 et les variantes recommencent autour d'elle. Cliquez jusqu'à ce que le milieu
 soit juste.
 
@@ -25,8 +25,8 @@ verte, `--balance 0.1,0,-0.1` réchauffe.
 
 ## Quelque chose qui devrait être gris
 
-Cliquez la pipette près de **Balance** (ou <kbd>I</kbd> : sur un négatif, la
-troisième, après le noir et le blanc ; sur une diapositive, la seule), puis ce
+Cliquez sur la pipette près de **Balance** (ou <kbd>I</kbd> : sur un négatif, la
+troisième, après le noir et le blanc ; sur une diapositive, la seule), puis sur ce
 qui doit être gris dans l'image : une route, une pierre, un nuage, une charte
 grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour tout le
 rouleau quand la pipette est prise sur la [planche](light-table.md), qui revient ensuite, ou pour la

@@ -15,7 +15,7 @@ est numérisé en diapositives, et **Film** dans les réglages de l'interface)
 n'inverse pas : le contraste de la diapositive est gardé, les couleurs du
 scanner sont [corrigées](#les-couleurs-du-scanner), et une seule exposition
 est réglée pour tout le rouleau. Le ton local est
-alors désactivé et l'épaule des hautes lumières à 0.85, sauf si vous les
+alors désactivé et l'épaule des hautes lumières à 0,85, sauf si vous les
 réglez ; la base et le gamma du film, les tons moyens neutres et les
 options d'écrêtage ne font rien.
 

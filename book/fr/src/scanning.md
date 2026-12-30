@@ -42,7 +42,7 @@ un préfixe continue avec lui.
 | Option | Défaut | |
 |---|---|---|
 | `--film bw\|color\|slide` | bw | le film : les négatifs ont des intervalles clairs entre les vues, les diapositives sombres. Les négatifs couleur sont exposés par canal pour le masque orange |
-| `-r`, `--resolution` | 2400 | dpi des vues. Vers 2400 dpi, une vue 645 prend environ 2 min 20 s avec l'infrarouge |
+| `-r`, `--resolution` | 2400 | dpi des vues. À 2400 dpi environ, une vue 645 prend environ 2 min 20 s avec l'infrarouge |
 | `--ice` | | Digital ICE : une passe infrarouge par vue, dont la conversion se sert pour retirer poussières et rayures. Film couleur et diapositives seulement |
 | `--ir-depth 8\|16` | 8 | bits de la passe infrarouge (8 comme Epson Scan, 16 comme VueScan) ; sur le V850 les deux donnent le même masque |
 | `--samples N` | 1 | chaque ligne lue N fois et moyennée : le bruit du scanner divisé par √N, N fois plus lent. Le grain domine d'ordinaire, le gain est donc faible sauf dans les zones très denses |

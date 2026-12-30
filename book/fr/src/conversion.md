@@ -17,8 +17,8 @@ fichiers à garder.
 ## Un rouleau, un rendu
 
 Le rouleau entier est analysé ensemble : base du film, balance des couleurs et
-contraste, comme des tirages faits au même réglage d'agrandisseur. Seule
-l'exposition est partagée : chaque vue fait la moitié du chemin de celle du
+contraste, comme des tirages faits au même réglage d'agrandisseur. L'exposition
+fait exception : chaque vue fait la moitié du chemin de celle du
 rouleau vers la sienne, comme un tireur choisit le temps de pose de chaque
 tirage. Les vues d'une même scène se ressemblent alors, et une vue sombre reste
 plutôt sombre. `--frame-exposure` règle ce chemin : 0, une seule exposition pour

@@ -97,7 +97,7 @@ suivant. Le niveau du noir du porte-film et le format vont dans
 Le rouleau s'ouvre sur la planche avec la première vue, et chaque
 vue suivante y apparaît dès qu'elle est numérisée, son aperçu converti
 pendant que la numérisation continue. **Numériser**, dans la colonne de gauche,
-montre l'avancement à toute étape, et son panneau a **Arrêter le scan**. Arrêtée, les vues numérisées restent,
+montre l'avancement à toute étape, et son panneau a **Arrêter le scan**. Après un arrêt, les vues numérisées restent,
 et **Numériser** reprend avec le reste.
 
 Tant qu'elles ne sont pas numérisées, les autres vues du lot comptent dans
@@ -115,7 +115,7 @@ commencer.
 Le lot suivant ne demande que le clavier : <kbd>Ctrl</kbd>+<kbd>P</kbd>
 montre cet écran depuis le rouleau, pressé à nouveau il fait l'aperçu du
 porte-film ; <kbd>Ctrl</kbd>+<kbd>Entrée</kbd>
-les numérise.
+numérise les vues trouvées.
 
 Un lot en cours continue dans son rouleau si un autre est ouvert entre-temps ;
 le lot suivant va dans le rouleau ouvert.

@@ -3,7 +3,7 @@
 plenka parle à un scanner comme le fait le programme d'Epson. Pour un
 modèle qu'il ne connaît pas encore, c'est un enregistrement de ce que le
 programme d'Epson dit au scanner pendant qu'il numérise qui permet à
-plenka de l'apprendre. La Perfection V600 a été ajoutée ainsi.
+plenka de l'apprendre. Le Perfection V600 a été ajouté ainsi.
 
 Si votre scanner est déjà dans la liste de [Tester votre
 scanner](testing.md), suivez plutôt cette page-là : elle est plus courte.
@@ -170,7 +170,7 @@ rm all.pcapng
 ```
 
 Sous Linux, un transfert est gardé jusqu'à 245 760 octets, quelles que
-soient les options : c'est la limite du système. Cela a suffi pour la
+soient les options : c'est la limite du système. Cela a suffi pour le
 V600 ; USBPcap, sous Windows, les garde entiers.
 
 ## 6. Quoi enregistrer
@@ -252,7 +252,7 @@ le même dossier : elles sont comparées à ce que lit plenka.
 
 ## 9. Un programme Windows sur un ordinateur Linux
 
-C'est ainsi que la V600 a été enregistrée. Si le programme d'Epson
+C'est ainsi que le V600 a été enregistré. Si le programme d'Epson
 n'existe que pour Windows et que vous êtes sous Linux, Windows peut
 tourner dans une machine virtuelle (virt-manager avec KVM), le scanner
 lui étant confié : dans les réglages de la machine virtuelle, **Ajouter

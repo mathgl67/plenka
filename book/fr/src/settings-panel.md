@@ -45,7 +45,7 @@ Un petit trait sur le rail d'un curseur montre où est la valeur par défaut. Av
 rails de l'exposition et de l'angle parcourent ce qui sert le plus ; tapez le
 nombre, ou glissez-le, pour aller au-delà.
 
-Chaque groupe est une section : cliquez son titre pour la replier, plenka s'en
+Chaque groupe est une section : cliquez sur son titre pour la replier, plenka s'en
 souvient ; la flèche ronde du titre, présente quand quelque chose y est modifié,
 remet tout le groupe. **Plus…** montre les réglages rarement utiles d'un
 groupe, avec un point quand l'un d'eux est modifié. **Modifiés seulement** ne
@@ -72,7 +72,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur), Égaliser les vues |
 | **Couleur** | Ombres et Hautes lumières (une balance à elles), Vibrance, Couleurs des diapositives, Couleurs délavées |
 | **Film** | Film, Format de vue, Gamma du film, Base du film |
-| **Géométrie** | Rotation, Angle, Miroir, Recadrage, Proportions, Redresser |
+| **Géométrie** | Rotation, Angle, Miroir, Recadrer, Proportions, Redresser |
 | **Détail** | Déflouter, Netteté, Grain, Bruit couleur |
 | **Nettoyage** | Poussières (N&B, et couleur sans infrarouge), Infrarouge mm, Seuil infrarouge |
 
