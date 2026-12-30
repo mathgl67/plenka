@@ -128,7 +128,8 @@ jobs:
       - name: Flatpak and its SDK
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends flatpak flatpak-builder
+          sudo apt-get install -yq --no-install-recommends flatpak flatpak-builder \
+            elfutils appstream appstream-compose librsvg2-common
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08 \
             org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08
