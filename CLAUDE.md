@@ -143,6 +143,11 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   `magick -background none -density 384 assets/logo.svg -resize 824x824
   -gravity center -extent 1024x1024 -depth 8 PNG32:icon.png`, then Pillow's
   `Image.open("icon.png").save("macos/plenka.icns")`.
+- **Flatpak** (`flatpak/`): `build.sh` makes `target/flatpak/plenka.flatpak`
+  (`flatpak-builder`, without network: `cargo-sources.py` lists `Cargo.lock`'s crates).
+  Not in `release.yml` yet. A release's version and date go in the metainfo's
+  `releases`. In the sandbox (`plenka_roll::sandbox`), the trash and the sleep go through
+  portals, and the configuration folder is `~/.var/app/<id>/config/plenka`.
 - **Nightly:** `gh workflow run release.yml` on main replaces the public
   `nightly` prerelease (`plenka_roll::VERSION` then has the commit).
 - **CI** (`.github/workflows/ci.yml`): build and tests on Linux, macOS

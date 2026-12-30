@@ -39,12 +39,14 @@ fn main() -> eframe::Result {
     // The work leaves a core to the interface.
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new().num_threads(cores.saturating_sub(1).max(1)).build_global();
+    // Wayland finds the window's icon by the menu entry of this name.
+    let app_id = plenka_roll::sandbox::flatpak_id().unwrap_or_else(|| "plenka".into());
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1400.0, 900.0])
             .with_min_inner_size(app::preferences::SMALLEST)
             .with_title("plenka")
-            .with_app_id("plenka")
+            .with_app_id(app_id)
             .with_icon(icon()),
         ..Default::default()
     };

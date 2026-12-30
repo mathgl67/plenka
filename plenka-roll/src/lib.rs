@@ -57,6 +57,7 @@ pub mod recipes;
 pub mod renumber;
 pub mod roll;
 mod room;
+pub mod sandbox;
 pub mod scanning;
 pub mod settings;
 pub mod settings_file;
