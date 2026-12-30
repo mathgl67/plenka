@@ -1391,6 +1391,8 @@
 "{} (colors past sRGB's are lost)" = "{} (les couleurs au-delà de sRGB sont perdues)"
 "1 picture" = "1 image"
 "{} pictures" = "{} images"
+"1 left out" = "1 laissée de côté"
+"{} left out" = "{} laissées de côté"
 "This roll is one of positives: import negatives into a new one" = "Ce rouleau est fait de positifs : importez des négatifs dans un nouveau"
 "This roll is one of negatives: import positives into a new one" = "Ce rouleau est fait de négatifs : importez des positifs dans un nouveau"
 "Imported: {}" = "Importé : {}"

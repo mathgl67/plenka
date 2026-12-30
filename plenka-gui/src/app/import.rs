@@ -416,6 +416,12 @@ impl App {
                 ui.weak(tr!("looking at the pictures"));
             } else if !i.rows.is_empty() {
                 ui.weak(pictures(i.rows.len()));
+                // Those out of sight in the list too, and why the button counts fewer.
+                let left = i.rows.iter().filter(|r| matches!(r.verdict, Some(Err(_)))).count();
+                if left > 0 {
+                    let text = if left == 1 { tr!("1 left out").to_string() } else { tr!("{} left out", left) };
+                    ui.colored_label(ui.visuals().warn_fg_color, text);
+                }
             }
         });
         ui.add_space(look::TIGHT);
