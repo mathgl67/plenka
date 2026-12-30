@@ -214,6 +214,24 @@ fn a_busy_camera_does_not_end_the_session() {
     }
 }
 
+/// What is changed on the camera itself is shown: its state is asked again now and then, not at
+/// each round, which would slow its live view.
+#[test]
+fn the_state_is_asked_again_now_and_then() {
+    struct For(Instant, Duration);
+    impl Report for For {
+        fn event(&self, _: crate::progress::Event<'_>) {}
+        fn cancelled(&self) -> bool {
+            self.0.elapsed() > self.1
+        }
+    }
+    let d = crate::testutil::tmp_dir("camera-state");
+    let (_ask, asked) = std::sync::mpsc::channel();
+    let mut states = 0;
+    drive(plenka_drivers::ptp::simulator::Camera::default(), &d, &asked, true, &For(Instant::now(), Duration::from_millis(2500)), &mut |t| states += usize::from(matches!(t, Told::State(_)))).unwrap();
+    assert_eq!(states, 2);
+}
+
 #[test]
 fn values_asked_find_the_camera_s() {
     let times = [1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 0xFFFF_FFFF];
