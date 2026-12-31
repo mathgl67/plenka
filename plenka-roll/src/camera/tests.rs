@@ -89,7 +89,7 @@ fn the_camera_plugged_in() {
     let r = Quiet(false.into());
     let (began, mut views, mut step, mut left, mut now_on) = (Instant::now(), 0, 0, 5, State::default());
     // The speed it proposes set after each test, until one is well exposed.
-    let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (3.0, Do::Test)];
+    let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (2.7, Do::Compare), (3.0, Do::Test)];
     drive(connect().unwrap(), &out, &asked, false, &r, &mut |t| {
         let now = began.elapsed().as_secs_f64();
         if let Some((_, what)) = plan.get(step).filter(|p| now > p.0) {
@@ -123,10 +123,11 @@ fn the_camera_plugged_in() {
             Told::Exposed(e) => println!("{now:.1} s: {e:?}"),
             Told::Searching => println!("{now:.1} s: searching"),
             Told::Searched(f) => println!("{now:.1} s: {f:?}"),
+            Told::Compared(c) => println!("{now:.1} s: {c:?}"),
             Told::AtTheEnd => println!("{now:.1} s: end of travel"),
             Told::Trouble(e) => println!("{now:.1} s: {e}"),
         }
-        if left == 0 || now > 60.0 {
+        if left == 0 || now > 120.0 {
             r.0.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }).unwrap();
@@ -395,4 +396,38 @@ fn a_live_view_gone_ends_the_search_alone() {
     }).unwrap();
     assert!(trouble.len() == 1 && trouble[0].starts_with("focusing"), "{trouble:?}");
     assert_eq!(found, [Found::Lost]);
+}
+
+/// A film further on its right, seen by the camera: the side is told, then the focus found again.
+#[test]
+fn the_sides_of_the_film_are_compared() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    /// Stripes sharpest at 700 on the left, 900 in the middle, 1100 on the right.
+    fn leaning(place: i16) -> Vec<u8> {
+        const W: usize = 240;
+        const H: usize = 160;
+        let rgb: Vec<u8> = (0..W * H).flat_map(|i| {
+            let best = 700.0 + 400.0 * (i % W) as f64 / W as f64;
+            let near = 1.0 / (1.0 + ((f64::from(place) - best) / 200.0).powi(2));
+            [if (i % W / 4).is_multiple_of(2) { 120.0 + 60.0 * near } else { 110.0 - 60.0 * near } as u8; 3]
+        }).collect();
+        let mut out = Vec::new();
+        jpeg_encoder::Encoder::new(&mut out, 95).encode(&rgb, W as u16, H as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+        out
+    }
+    let d = crate::testutil::tmp_dir("camera-sides");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Search).unwrap();
+    ask.send(Do::Compare).unwrap();
+    drop(ask);
+    let (mut told, mut found) = (Vec::new(), Vec::new());
+    drive(FujiCamera::with(|c| c.view = Some(leaning)), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        Told::Compared(c) => told.push(c),
+        Told::Searched(f) => found.push(f),
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    let [Compared::Sides(t)] = told[..] else { panic!("{told:?}") };
+    assert!(t.across.unwrap() > 2.0 && t.down.unwrap().abs() < 0.5, "{t:?}");
+    assert_eq!(found, [Found::Sharp; 2]);
 }

@@ -14,7 +14,7 @@ use crate::widgets::{self, segmented, Segment};
 use crate::work::Slot;
 use eframe::egui;
 use plenka_drivers::ptp::{Choices, Dial};
-use plenka_roll::camera::{step, Do, Exposed, Found, Levels, State, Told, Verdict, STOPS, WELL};
+use plenka_roll::camera::{step, Compared, Do, Exposed, Found, Levels, State, Tilt, Told, Verdict, STOPS, WELL};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
@@ -42,6 +42,9 @@ pub struct Tether {
     sharp: f32,
     best: f32,
     focus: Focus,
+    /// The film's sides are being compared; how they were, until the focus is searched again.
+    comparing: bool,
+    compared: Option<Compared>,
     /// How the last picture was exposed.
     levels: Option<Levels>,
     /// The exposure being searched: the pictures it took.
@@ -87,7 +90,7 @@ const CHANGED: f32 = 0.08;
 
 impl Tether {
     pub fn new(ask: Sender<Do>, slot: Slot, positive: bool) -> Tether {
-        Tether { ask, slot, state: None, wanted: Vec::new(), by: THIRD, open: [true; 2], texture: None, sharp: 0.0, best: 0.0, focus: Focus::Unknown, levels: None, aiming: None, aimed: None, magnify: None, positive, shooting: false, note: None, last: Last::default() }
+        Tether { ask, slot, state: None, wanted: Vec::new(), by: THIRD, open: [true; 2], texture: None, sharp: 0.0, best: 0.0, focus: Focus::Unknown, comparing: false, compared: None, levels: None, aiming: None, aimed: None, magnify: None, positive, shooting: false, note: None, last: Last::default() }
     }
 
     fn ask(&mut self, what: Do) {
@@ -225,8 +228,11 @@ impl ScanScreen {
                     Found::Lost => Focus::Lost,
                     Found::Stopped => Focus::Unknown,
                 };
-                t.open[0] = found != Found::Sharp;
+                t.comparing = false;
+                // What the comparison says is to be read.
+                t.open[0] = found != Found::Sharp || t.compared.is_some();
             }
+            Told::Compared(c) => (t.comparing, t.compared) = (false, Some(c)),
             Told::AtTheEnd => t.note = Some(tr!("The lens is at the end of its travel").into()),
             Told::Trouble(e) => {
                 t.wanted.clear();
@@ -263,7 +269,7 @@ impl ScanScreen {
         if state.auto_iso {
             crate::app::notice::warning(ui, tr!("Its automatic ISO is on: turn it off on the camera, or each frame is exposed differently"));
         }
-        let (told, mark) = focused(t.focus);
+        let (told, mark) = focused(t);
         if part(ui, 1, tr!("Focus"), told, mark, &mut t.open[0]) {
             focus(ui, t);
         }
@@ -436,8 +442,9 @@ fn part(ui: &mut egui::Ui, n: usize, title: &str, told: &str, mark: Mark, open: 
 }
 
 /// Whether the film is sharp, in short.
-fn focused(focus: Focus) -> (&'static str, Mark) {
-    match focus {
+fn focused(t: &Tether) -> (&'static str, Mark) {
+    match t.focus {
+        Focus::Sharp(..) | Focus::Changed if matches!(t.compared, Some(Compared::Sides(s)) if leans(s)) => (tr!("Film not parallel"), Mark::Wrong),
         Focus::Searching => (tr!("focusing"), Mark::ToDo),
         Focus::Sharp(..) => (tr!("Sharp"), Mark::Right),
         Focus::Unknown => (tr!("Not checked"), Mark::ToDo),
@@ -450,7 +457,7 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
     match t.focus {
         Focus::Searching => drop(ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(tr!("focusing: do not touch the stand"));
+            ui.label(if t.comparing { tr!("comparing the sides: do not touch the stand") } else { tr!("focusing: do not touch the stand") });
         })),
         Focus::Nothing => drop(crate::app::notice::warning(ui, tr!("Nothing to focus on in the middle: put a detail of the film there"))),
         Focus::Lost => drop(crate::app::notice::warning(ui, tr!("Not sharp: the search failed, try again"))),
@@ -459,9 +466,16 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
     }
     let free = t.free();
     if wide(ui, free, tr!("Focus")).on_hover_text(tr!("The lens is moved to both sides of the sharpest place, then left there: on the film's grain, in the middle of the picture. About 20 seconds")).clicked() {
-        t.focus = Focus::Searching;
+        (t.focus, t.compared) = (Focus::Searching, None);
         t.ask(Do::Search);
     }
+    let sharp = matches!(t.focus, Focus::Sharp(..) | Focus::Changed);
+    let hover = tr!("Whether the film is parallel to the sensor, to set the stand up: the lens goes through the focus, and where each side is sharpest is compared. Put a frame with detail up to its edges. About 40 seconds");
+    if wide(ui, free && sharp, tr!("Check the parallelism")).on_hover_text(hover).on_disabled_hover_text(tr!("Focus first")).clicked() {
+        (t.focus, t.comparing, t.compared) = (Focus::Searching, true, None);
+        t.ask(Do::Compare);
+    }
+    sides(ui, t.compared);
     egui::CollapsingHeader::new(tr!("By hand")).id_salt("camera-by-hand").show(ui, |ui| {
         ui.add_enabled_ui(free, |ui| ui.horizontal(|ui| {
             ui.label(tr!("Nearer"));
@@ -481,6 +495,40 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
             (t.sharp, t.best) = (0.0, 0.0);
         }
     });
+}
+
+/// Whether a side is further than allowed.
+fn leans(t: Tilt) -> bool {
+    [t.across, t.down].iter().flatten().any(|v| v.abs() > 1.0)
+}
+
+/// How the film's sides compare, a line each way: what is to be moved on the stand.
+fn sides(ui: &mut egui::Ui, compared: Option<Compared>) {
+    let t = match compared {
+        Some(Compared::Sides(t)) => t,
+        Some(Compared::Nothing) => return drop(crate::app::notice::warning(ui, tr!("Too little detail on the sides to compare them: put another frame there"))),
+        Some(Compared::Stopped) | None => return,
+    };
+    let times = |v: f32| format!("{:.1}", v.abs());
+    let across = t.across.map(|v| match v {
+        v if v > 1.0 => (tr!("The right is further from the camera than the left: {} times what is allowed", times(v)), true),
+        v if v < -1.0 => (tr!("The left is further from the camera than the right: {} times what is allowed", times(v)), true),
+        _ => (tr!("Left and right: parallel").into(), false),
+    });
+    let down = t.down.map(|v| match v {
+        v if v > 1.0 => (tr!("The bottom is further from the camera than the top: {} times what is allowed", times(v)), true),
+        v if v < -1.0 => (tr!("The top is further from the camera than the bottom: {} times what is allowed", times(v)), true),
+        _ => (tr!("Top and bottom: parallel").into(), false),
+    });
+    for line in [across.unwrap_or_else(|| (tr!("Left and right: too little detail to tell").into(), false)), down.unwrap_or_else(|| (tr!("Top and bottom: too little detail to tell").into(), false))] {
+        match line {
+            (told, true) => drop(crate::app::notice::warning(ui, told)),
+            (told, false) => drop(ui.label(told)),
+        }
+    }
+    if leans(t) {
+        ui.label(egui::RichText::new(tr!("The sides are those of the live view. Move the film or the camera, then check again")).weak());
+    }
 }
 
 /// A button across the panel, beside the screen's main one.

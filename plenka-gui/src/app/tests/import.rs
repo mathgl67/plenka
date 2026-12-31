@@ -449,6 +449,40 @@ fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
     wait(&mut h, "the end", |a| !a.scan.watching());
 }
 
+/// The film's sides compared, once it is sharp: which is further is told, and read again until
+/// the focus is searched.
+#[test]
+fn the_parallelism_is_checked() {
+    use plenka_roll::camera::{Compared, Found, Tilt, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-parallel");
+    let mut h = driving(&d);
+    assert!(h.get_by_label("Check the parallelism").accesskit_node().is_disabled(), "not focused");
+    let sides = |across, down| Told::Compared(Compared::Sides(Tilt { across, down }));
+    for (told, says) in [
+        (sides(Some(3.21), Some(0.2)), ["The right is further from the camera than the left: 3.2 times", "Top and bottom: parallel"]),
+        (sides(Some(-1.5), None), ["The left is further from the camera than the right: 1.5 times", "Top and bottom: too little detail"]),
+        (sides(None, Some(2.0)), ["Left and right: too little detail", "The bottom is further from the camera than the top"]),
+        (sides(Some(0.0), Some(-2.0)), ["Left and right: parallel", "The top is further from the camera than the bottom"]),
+    ] {
+        h.state_mut().scan.camera_told(told);
+        h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
+        until(&mut h, "Focus: Film not parallel");
+        for s in says {
+            until(&mut h, s);
+        }
+    }
+    h.state_mut().scan.camera_told(sides(Some(0.3), Some(-0.9)));
+    until(&mut h, "Focus: Sharp");
+    h.state_mut().scan.camera_told(Told::Compared(Compared::Nothing));
+    until(&mut h, "Too little detail on the sides");
+    // Asked of the simulator, then given up.
+    click(&mut h, "Check the parallelism");
+    until(&mut h, "comparing the sides");
+    assert!(h.query_by_label_contains("Too little detail").is_none());
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
 /// The exposure set by itself: the dials wait meanwhile; how it ended is told, and folds the part
 /// when all is well.
 #[test]

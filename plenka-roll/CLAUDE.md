@@ -226,7 +226,9 @@ a library (the GUI is to use it too).
   own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
   picture without keeping it. `camera/aim.rs`: `Search`, the speed searched by such pictures
   (`Do::Expose`, `Aiming`): 5 at most, one of them brighter to tell the bare light from the film. `camera/focus.rs`: `search`, the lens moved to both sides of the
-  sharpest place, ending always by the same way (its motor has play).
+  sharpest place, ending always by the same way (its motor has play). `camera/tilt.rs`: `compare`
+  (`Do::Compare`), whether the film is parallel to the sensor: the lens goes through the focus, and the places
+  where facing sides are sharpest are compared, never how sharp they are, which depends on the picture.
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;
   `apply` renames the scans and moves `[frames.N]` and `rotate`, in two steps

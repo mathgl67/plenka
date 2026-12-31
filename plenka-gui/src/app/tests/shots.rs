@@ -747,6 +747,10 @@ fn pictures_of_the_camera() {
     h.state_mut().scan.camera_told(Told::Levels { levels: super::import::levels(-2.1, false), test: true });
     h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
     shoot(&mut h, &out, "camera-driven");
+    use plenka_roll::camera::{Compared, Tilt};
+    h.state_mut().scan.camera_told(Told::Compared(Compared::Sides(Tilt { across: Some(3.2), down: Some(-0.4) })));
+    h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
+    shoot(&mut h, &out, "camera-not-parallel");
     h.state_mut().scan.camera_told(Told::Exposed(plenka_roll::camera::Exposed::Dark(1.5)));
     shoot(&mut h, &out, "camera-too-dark");
     // Ready: both parts folded, a frame taken.

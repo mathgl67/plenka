@@ -144,6 +144,13 @@ their title opens them again.
    with a Fujifilm, plenka goes through the lens' whole travel, some 10 seconds more.
    **By hand** has arrows that move the lens, nearer or further, and the **sharpness** bar,
    highest where it is sharpest; a click on it begins again.
+
+   **Check the parallelism**, once it is sharp, is for setting the stand up: a film that is not
+   parallel to the sensor has a blurred side, whatever the focus. Put a frame with detail up to
+   its edges, then wait some 40 seconds. plenka looks where the lens has to be for each side to
+   be sharpest, and says which is further from the camera, by how many times what is allowed.
+   Move the film or the camera, and check again, until both ways are **parallel**. Close the
+   aperture to the one you will use: it allows more. The lens has to have a focus motor.
 2. **Exposure**: choose the aperture and the ISO, put a part of the film with its clear edge
    under the lens, then **Set the exposure**. plenka searches the shutter speed by a few
    pictures, 5 at most, which do not join the roll. If no speed suits, it says whether to

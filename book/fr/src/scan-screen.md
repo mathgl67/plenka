@@ -155,6 +155,15 @@ un clic sur leur titre les rouvre.
    l'objectif, une dizaine de secondes de plus. **À la main** a des flèches qui déplacent
    l'objectif, plus près ou plus loin, et la barre de **netteté**, au plus haut là où c'est le
    plus net ; un clic dessus recommence.
+
+   **Vérifier le parallélisme**, une fois le film net, sert à régler le banc : un film qui n'est
+   pas parallèle au capteur a un côté flou, quelle que soit la mise au point. Placez une vue
+   détaillée jusqu'aux bords, puis attendez une quarantaine de secondes. plenka cherche où
+   l'objectif doit être pour que chaque côté soit le plus net, et dit lequel est plus loin de
+   l'appareil, de combien de fois l'écart admis. Bougez le film ou l'appareil, et vérifiez de
+   nouveau, jusqu'à ce que les deux sens soient **parallèles**. Fermez le diaphragme à
+   l'ouverture que vous utiliserez : elle en admet plus. L'objectif doit avoir un moteur de
+   mise au point.
 2. **Exposition** : choisissez l'ouverture et l'ISO, placez sous l'objectif un morceau du film
    avec son bord clair, puis **Régler l'exposition**. plenka cherche la vitesse par quelques
    images, 5 au plus, qui ne rejoignent pas le rouleau. Si aucune vitesse ne convient, il dit

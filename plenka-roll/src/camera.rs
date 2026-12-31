@@ -18,12 +18,14 @@ use std::time::{Duration, Instant};
 mod aim;
 mod exposure;
 mod focus;
+mod tilt;
 mod trial;
 mod view;
 
 pub use aim::Exposed;
 pub use exposure::{step, Levels, Verdict, AIM, PARTS, STOPS, WELL};
 pub use focus::Found;
+pub use tilt::{Compared, Tilt};
 pub use trial::{parse_time, trial, Trial};
 pub use view::Seen;
 use view::Print;
@@ -41,6 +43,9 @@ pub enum Do {
     Focus(i32),
     /// The sharpest focus searched, on what the middle of the picture shows.
     Search,
+    /// The film's sides compared, whether it is parallel to the sensor ([`Told::Compared`]);
+    /// then the focus searched, the lens having moved.
+    Compare,
     Magnify(Option<u32>),
     /// The live view as the film's positive.
     Positive(bool),
@@ -82,6 +87,8 @@ pub enum Told {
     /// The focus is being searched.
     Searching,
     Searched(Found),
+    /// The film's sides are compared; the focus is searched next.
+    Compared(Compared),
     /// The lens is at the end of its travel.
     AtTheEnd,
     /// Something was refused; the camera goes on.
@@ -259,6 +266,20 @@ impl Session<'_> {
                 (self.tell)(Told::Searching);
                 let found = refused(find_focus(self.camera, self.wide, &mut self.print, self.r, self.tell), self.tell)?;
                 (self.tell)(Told::Searched(found.unwrap_or(Found::Lost)));
+            }
+            Do::Compare => {
+                (self.tell)(Told::Searching);
+                let compared = refused(compare_sides(self.camera, &mut self.print, self.r, self.tell), self.tell)?;
+                (self.tell)(Told::Compared(compared.unwrap_or(Compared::Stopped)));
+                // Refused, the search would be too.
+                let found = match compared {
+                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, self.wide, &mut self.print, self.r, self.tell), self.tell)?.unwrap_or(Found::Lost),
+                    _ => {
+                        refused(self.camera.magnify(self.wide), self.tell)?;
+                        Found::Stopped
+                    }
+                };
+                (self.tell)(Told::Searched(found));
             }
             Do::Magnify(to) => {
                 self.wide = to;
@@ -469,40 +490,69 @@ fn keep(camera: &mut dyn Tethered, number: u32, path: &Path, data: &[u8]) -> Res
     }
 }
 
-/// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
-/// is magnified again.
-fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+/// The lens moved by `steps`, then what is seen: how sharp its middle is and its parts, over a
+/// few views, shown meanwhile, and whether the lens was stopped by the end of its travel.
+/// `whole`: only the views of the whole picture. None: stopped by `r`.
+fn look(camera: &mut dyn Tethered, steps: i32, whole: bool, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Option<(f32, tilt::Parts, bool)>, Error> {
     /// The live view follows the lens after this; then so many are looked at. The tests'
     /// has no lens to wait for.
     const SETTLES: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 150 });
     const NEXT: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 35 });
     const VIEWS: usize = 4;
+    if r.cancelled() {
+        return Ok(None);
+    }
+    let end = !camera.move_focus(steps)?;
+    std::thread::sleep(SETTLES);
+    let (mut middle, mut parts, mut n) = (0.0, [0.0; 9], 0);
+    for _ in 0..3 * VIEWS {
+        std::thread::sleep(NEXT);
+        if let Some(s) = camera.seen()?.and_then(|v| print.of(&v)) {
+            if !whole || s.shown == s.whole {
+                middle += s.sharpness;
+                parts.iter_mut().zip(s.parts).for_each(|(sum, v)| *sum += v);
+                n += 1;
+            }
+            tell(Told::Seen(s));
+        }
+        if n == VIEWS {
+            break;
+        }
+    }
+    if n == 0 {
+        // The search alone fails: the session goes on.
+        return Err(Error::Refused { what: "focusing", code: LIVE_VIEW_OFF });
+    }
+    Ok(Some((middle / n as f32, parts.map(|v| v / n as f32), end)))
+}
+
+/// Compare the film's sides on the whole picture, the live view shown meanwhile. The lens is
+/// left near its best, the whole picture shown.
+fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Compared, Error> {
+    camera.magnify(None)?;
+    let mut failed = None;
+    let compared = tilt::compare(&mut |steps| match look(camera, steps, true, print, r, tell) {
+        Ok(v) => Ok(v.map(|(_, parts, end)| (parts, end))),
+        Err(e) => {
+            failed = Some(e);
+            bail!("the comparison failed")
+        }
+    });
+    compared.map_err(|e| failed.unwrap_or_else(|| Error::Protocol(e.to_string())))
+}
+
+/// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
+/// is magnified again.
+fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
     const PIXELS: u32 = 640;
     camera.magnify(Some(PIXELS))?;
     let mut failed = None;
     let at_the_end = std::cell::Cell::new(false);
     let mut go = |camera: &mut dyn Tethered, steps: i32| -> std::result::Result<Option<f32>, Error> {
-        if r.cancelled() {
-            return Ok(None);
-        }
-        at_the_end.set(!camera.move_focus(steps)?);
-        std::thread::sleep(SETTLES);
-        let mut all = Vec::new();
-        for _ in 0..3 * VIEWS {
-            std::thread::sleep(NEXT);
-            if let Some(s) = camera.seen()?.and_then(|v| print.of(&v)) {
-                all.push(s.sharpness);
-                tell(Told::Seen(s));
-            }
-            if all.len() == VIEWS {
-                break;
-            }
-        }
-        if all.is_empty() {
-            // The search alone fails: the session goes on.
-            return Err(Error::Refused { what: "focusing", code: LIVE_VIEW_OFF });
-        }
-        Ok(Some(all.iter().sum::<f32>() / all.len() as f32))
+        Ok(look(camera, steps, false, print, r, tell)?.map(|(middle, _, end)| {
+            at_the_end.set(end);
+            middle
+        }))
     };
     let mut go = |camera: &mut dyn Tethered, steps: i32| go(camera, steps).map_err(|e| {
         failed = Some(e);
