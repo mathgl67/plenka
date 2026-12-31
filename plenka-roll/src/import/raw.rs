@@ -473,6 +473,7 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     let blocks = counts.len() * (w / p.side);
     // Nothing but light past the sensor's most: the film is there too.
     let white = f64::from(film) < 0.05 * blocks as f64;
+    let light = (blocks as f64 - f64::from(film)) > OVER * blocks as f64;
     let top = n.iter().filter_map(|n| {
         let mut over = 0;
         (0..BINS).rev().find(|&k| {
@@ -482,7 +483,7 @@ pub fn levels(d: &[u8]) -> Result<Levels> {
     }).max().unwrap_or(BINS - 1);
     let clear = (top + 1) as f32 / PARTS as f32 - STOPS as f32;
     let most = n.iter().flatten().copied().max().unwrap_or(0).max(1) as f32;
-    Ok(Levels { exposure: raw.exposure, spread: n.map(|n| n.iter().map(|&n| n as f32 / most).collect()), clear, burnt: white || clear >= 0.0 || full.film >= super::BURNT })
+    Ok(Levels { exposure: raw.exposure, spread: n.map(|n| n.iter().map(|&n| n as f32 / most).collect()), clear, burnt: white || clear >= 0.0 || full.film >= super::BURNT, light })
 }
 
 fn full(v: &[f32], w: usize, p: &Mosaic) -> Full {

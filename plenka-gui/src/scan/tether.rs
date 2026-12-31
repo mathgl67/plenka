@@ -14,7 +14,7 @@ use crate::widgets::{self, segmented, Segment};
 use crate::work::Slot;
 use eframe::egui;
 use plenka_drivers::ptp::{Choices, Dial};
-use plenka_roll::camera::{step, Do, Found, Levels, State, Told, Verdict, STOPS, WELL};
+use plenka_roll::camera::{step, Do, Exposed, Found, Levels, State, Told, Verdict, STOPS, WELL};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
@@ -44,6 +44,10 @@ pub struct Tether {
     focus: Focus,
     /// How the last picture was exposed.
     levels: Option<Levels>,
+    /// The exposure being searched: the pictures it took.
+    aiming: Option<usize>,
+    /// How that search ended, until something is changed.
+    aimed: Option<Exposed>,
     magnify: Option<u32>,
     pub positive: bool,
     pub shooting: bool,
@@ -83,7 +87,7 @@ const CHANGED: f32 = 0.08;
 
 impl Tether {
     pub fn new(ask: Sender<Do>, slot: Slot, positive: bool) -> Tether {
-        Tether { ask, slot, state: None, wanted: Vec::new(), by: THIRD, open: [true; 2], texture: None, sharp: 0.0, best: 0.0, focus: Focus::Unknown, levels: None, magnify: None, positive, shooting: false, note: None, last: Last::default() }
+        Tether { ask, slot, state: None, wanted: Vec::new(), by: THIRD, open: [true; 2], texture: None, sharp: 0.0, best: 0.0, focus: Focus::Unknown, levels: None, aiming: None, aimed: None, magnify: None, positive, shooting: false, note: None, last: Last::default() }
     }
 
     fn ask(&mut self, what: Do) {
@@ -95,6 +99,7 @@ impl Tether {
     fn set(&mut self, dial: Dial, to: u32) {
         self.wanted.retain(|w| w.0 != dial);
         self.wanted.push((dial, to));
+        self.aimed = None;
         self.ask(Do::Set(dial, to));
     }
 
@@ -111,7 +116,7 @@ impl Tether {
 
     /// Whether the camera has nothing else under way.
     fn free(&self) -> bool {
-        self.state.is_some() && !self.shooting && self.focus != Focus::Searching
+        self.state.is_some() && !self.shooting && self.focus != Focus::Searching && self.aiming.is_none()
     }
 
     fn magnify(&mut self, wide: Option<u32>) {
@@ -178,6 +183,10 @@ impl ScanScreen {
     fn release(&mut self, what: Do) {
         if let Some(t) = self.camera.tether.as_mut().filter(|t| t.free()) {
             t.shooting = true;
+            if what != Do::Shoot {
+                t.aimed = None;
+            }
+            t.aiming = (what == Do::Expose).then_some(1);
             t.ask(what);
         }
     }
@@ -190,13 +199,21 @@ impl ScanScreen {
                 t.state = Some(s);
             }
             Told::Shooting(on) => t.shooting = on,
+            Told::Exposed(how) => {
+                (t.aiming, t.aimed) = (None, Some(how));
+                t.open[1] = how != Exposed::Right;
+            }
             Told::Levels { levels, test } => {
                 let verdict = levels.verdict(0.0);
                 if !test {
                     t.last.verdict = Some(verdict);
                 }
                 // Never folded by a dial: its buttons would go away under the pointer.
-                t.open[1] = verdict != Verdict::Right;
+                match &mut t.aiming {
+                    // Its end says it.
+                    Some(n) if test => *n += 1,
+                    _ => t.open[1] = verdict != Verdict::Right,
+                }
                 t.levels = Some(levels);
             }
             Told::Searching => t.focus = Focus::Searching,
@@ -252,8 +269,8 @@ impl ScanScreen {
         }
         let (told, mark) = exposed(t, &state);
         if part(ui, 2, tr!("Exposure"), &told, mark, &mut t.open[1]) {
-            if exposure(ui, t, &state) {
-                self.release(Do::Test);
+            if let Some(what) = exposure(ui, t, &state) {
+                self.release(what);
             }
         } else {
             let all: Vec<String> = state.dials.iter().map(|(d, c)| if *d == Dial::Iso { format!("ISO {}", d.told(c.now)) } else { d.told(c.now) }).collect();
@@ -484,31 +501,57 @@ fn in_short(v: Verdict) -> (String, Mark) {
 
 /// How the last picture was exposed, or would be with the settings changed since, in short.
 fn exposed(t: &Tether, state: &State) -> (String, Mark) {
+    if t.aiming.is_some() {
+        return (tr!("being set").into(), Mark::ToDo);
+    }
     t.levels.as_ref().map_or_else(|| (tr!("Not measured yet").into(), Mark::ToDo), |l| in_short(l.verdict(l.shift(state))))
 }
 
-/// The exposure's part; whether a test is asked.
-fn exposure(ui: &mut egui::Ui, t: &mut Tether, state: &State) -> bool {
+/// The exposure's part; the pictures it asks for.
+fn exposure(ui: &mut egui::Ui, t: &mut Tether, state: &State) -> Option<Do> {
     let free = t.free();
     let mut better = None;
     if let Some(l) = &t.levels {
         let shift = l.shift(state);
         spread(ui, l, shift);
         match l.verdict(shift) {
+            _ if t.aiming.is_some() => {}
             Verdict::Burnt => drop(crate::app::notice::warning(ui, tr!("Overexposed: the film's clearest parts are lost"))),
             Verdict::Unknown => drop(ui.label(egui::RichText::new(tr!("It was overexposed: test the new settings")).weak())),
             _ => {}
         }
         better = l.better(state);
     } else {
-        ui.label(egui::RichText::new(tr!("Put a part of the film with its clear edge under the lens, then test: the settings are then kept for the whole roll")).weak());
+        ui.label(egui::RichText::new(tr!("Put a part of the film with its clear edge under the lens, then set the exposure: it is then kept for the whole roll")).weak());
     }
-    if let Some(v) = better
+    match t.aimed {
+        Some(Exposed::Dark(by)) => drop(crate::app::notice::warning(ui, tr!("Too dark by {} EV at the slowest speed: open the aperture, raise the ISO or the light, then set it again", format!("{by:.1}")))),
+        Some(Exposed::Bright) => drop(crate::app::notice::warning(ui, tr!("Still too bright: close the aperture, lower the ISO or the light, then set it again"))),
+        _ => {}
+    }
+    let mut what = None;
+    if let Some(n) = t.aiming {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(tr!("setting the exposure: picture {}", n));
+            if widgets::at_the_end(ui, tr!("Stop"), tr!("The shutter speed is put back")) {
+                t.ask(Do::Enough);
+            }
+        });
+    } else {
+        let can = free && state.dials.iter().any(|(d, c)| *d == Dial::Shutter && c.free);
+        if wide(ui, can, tr!("Set the exposure")).on_hover_text(tr!("The shutter speed that suits the film is searched by a few pictures, 5 at most, which do not join the roll. Aperture and ISO are not changed")).clicked() {
+            what = Some(Do::Expose);
+        }
+    }
+    if let Some(v) = better.filter(|_| t.aiming.is_none() && t.aimed.is_none())
         && wide(ui, free, &tr!("Set the shutter to {}", Dial::Shutter.told(v))).clicked()
     {
         t.set(Dial::Shutter, v);
     }
-    let test = wide(ui, free, tr!("Test the exposure")).on_hover_text(tr!("A picture is taken and measured, then dropped: it does not join the roll")).clicked();
+    if t.aiming.is_none() && wide(ui, free, tr!("Test without changing anything")).on_hover_text(tr!("A picture is taken and measured, then dropped: it does not join the roll")).clicked() {
+        what = Some(Do::Test);
+    }
     ui.add_space(look::GAP);
     ui.horizontal(|ui| {
         name_cell(ui, tr!("Step"));
@@ -517,7 +560,7 @@ fn exposure(ui: &mut egui::Ui, t: &mut Tether, state: &State) -> bool {
     for (dial, c) in &state.dials {
         dial_row(ui, t, *dial, c);
     }
-    test
+    what
 }
 
 /// The names of the rows, all as wide.

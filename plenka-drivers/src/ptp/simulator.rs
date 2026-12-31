@@ -86,6 +86,8 @@ pub struct Camera {
     /// What it gives for each picture, and in its live view: extensions and files, a JPEG.
     pub files: Vec<(&'static str, Vec<u8>)>,
     pub view: Vec<u8>,
+    /// Its raw file for a shutter speed, instead of `files`.
+    pub lit: Option<fn(u32) -> Vec<u8>>,
     /// The settings written, by their numbers; those of the start are in `value`.
     pub settings: BTreeMap<u32, Vec<u8>>,
     pub controlled: bool,
@@ -153,7 +155,8 @@ impl Camera {
             return;
         }
         let raw_only = self.value(0x5004) == [4];
-        let files = if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
+        let speed = u32::from_le_bytes(self.value(0xD100).try_into().unwrap());
+        let files = if let Some(lit) = self.lit { vec![("NEF", lit(speed))] } else if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
         for (ext, bytes) in files.into_iter().filter(|f| !(raw_only && f.0 == "JPG")) {
             self.taken += 1;
             let n = self.taken + if ext == "NEF" { 0x0F00_0000 } else { 0x2F00_0000 };

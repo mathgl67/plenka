@@ -403,7 +403,7 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
 pub(super) fn levels(clear: f32, burnt: bool) -> plenka_roll::camera::Levels {
     let hill = |top: f32| (0..64).map(|k| (1.0 - ((k as f32 / 8.0 - 8.0 - top + 1.5) / 1.5).powi(2)).max(0.0)).collect();
     let exposure = Some(plenka_roll::tiff::Exposure { time: (1, 40), aperture: (32, 10), iso: 100 });
-    plenka_roll::camera::Levels { exposure, spread: [hill(clear), hill(clear - 0.6), hill(clear - 1.3)], clear, burnt }
+    plenka_roll::camera::Levels { exposure, spread: [hill(clear), hill(clear - 0.6), hill(clear - 1.3)], clear, burnt, light: true }
 }
 
 /// The exposure and the focus, in words: what the last picture and the search told.
@@ -442,9 +442,40 @@ fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
     // By a dial, never folded: its buttons stay under the pointer.
     assert!(h.query_by_label("Shutter, more light").is_some());
     // A test that cannot be measured is told, and joins nothing.
-    click(&mut h, "Test the exposure");
+    click(&mut h, "Test without changing anything");
     until(&mut h, "cannot be measured");
     assert!(h.state().frames.is_empty());
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
+/// The exposure set by itself: the dials wait meanwhile; how it ended is told, and folds the part
+/// when all is well.
+#[test]
+fn the_exposure_is_set_by_a_button() {
+    use plenka_roll::camera::{Exposed, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-expose");
+    let mut h = driving(&d);
+    // Its pictures are none: given up, the panel is free again.
+    h.get_by_label("Set the exposure").click();
+    h.step();
+    until(&mut h, "setting the exposure: picture 1");
+    assert!(h.get_by_label("Shutter, less light").accesskit_node().is_disabled());
+    assert!(h.query_by_label("Test without changing anything").is_none());
+    until(&mut h, "cannot be measured");
+    until(&mut h, "Test without changing anything");
+    assert!(h.state().frames.is_empty());
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Dark(2.0)));
+    until(&mut h, "Too dark by 2.0 EV");
+    h.get_by_label("ISO, more light").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Too dark").is_none(), "what it asked for is being done");
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Bright));
+    until(&mut h, "Still too bright");
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(-0.6, false), test: true });
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Right));
+    h.run_steps(3);
+    assert!(h.query_by_label("Set the exposure").is_none(), "folded");
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());
 }

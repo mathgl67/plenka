@@ -120,6 +120,7 @@ fn the_camera_plugged_in() {
                     _ => left = 0,
                 }
             }
+            Told::Exposed(e) => println!("{now:.1} s: {e:?}"),
             Told::Searching => println!("{now:.1} s: searching"),
             Told::Searched(f) => println!("{now:.1} s: {f:?}"),
             Told::AtTheEnd => println!("{now:.1} s: end of travel"),
@@ -155,6 +156,72 @@ fn a_test_does_not_join_the_roll() {
     }).unwrap();
     assert_eq!((taken, std::fs::read_dir(&*d).unwrap().count()), (1, 1));
     assert!(trouble.len() == 1 && trouble[0].contains("cannot be measured"), "{trouble:?}");
+}
+
+/// A picture for the shutter speed `v`: film whose base is at `level` for 1 s, in a light three
+/// times brighter.
+fn film(v: u32, level: f32) -> Vec<u8> {
+    use crate::import::tests::{dng_of, sensor};
+    let t = Dial::Shutter.number(v).unwrap() as f32 * level;
+    dng_of(400, 200, &sensor(400, 200, |x, y| {
+        let v = if y < 40 { 3.0 * t } else if x < 200 { t } else { t / 16.0 };
+        [v * 0.5, v, v * 0.9]
+    }), Some((v >> 16, v & 0xFFFF)), |_| ())
+}
+
+/// What a search of the exposure told, on a camera whose pictures are `lit`: its end, the speed
+/// then, how many pictures it took and the last levels told. `stop`: given up at the first.
+fn exposed(name: &str, lit: fn(u32) -> Vec<u8>, stop: bool) -> (Exposed, u32, usize, Option<Levels>, Vec<String>) {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir(name);
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Expose).unwrap();
+    let r = Quiet(false.into());
+    let (mut end, mut speed, mut shot, mut last, mut trouble) = (None, 0, 0, None, Vec::new());
+    drive(Camera::with(|c| c.lit = Some(lit)), &d, &asked, true, &r, &mut |t| match t {
+        Told::State(s) => {
+            speed = s.dials[1].1.now;
+            if end.is_some() {
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        Told::Shooting(true) => {
+            shot += 1;
+            if stop {
+                ask.send(Do::Enough).unwrap();
+            }
+        }
+        Told::Levels { levels, .. } => last = Some(levels),
+        // Its state is told again within two seconds.
+        Told::Exposed(e) => end = Some(e),
+        Told::Taken(p) => panic!("{} kept", p.display()),
+        Told::Trouble(e) => trouble.push(e),
+        _ => {}
+    }).unwrap();
+    assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 0);
+    (end.unwrap(), speed, shot, last, trouble)
+}
+
+#[test]
+fn the_exposure_is_searched() {
+    // Its speeds: 1/60, 1/40 (its own), 0.4 and 1 s. Right at 0.4 s, where the light is lost.
+    let (how, speed, shot, last, trouble) = exposed("camera-expose", |v| film(v, 1.6), false);
+    assert_eq!((how, speed, trouble), (Exposed::Right, 10 << 16 | 25, vec![]));
+    assert!((2..=5).contains(&shot), "{shot}");
+    let l = last.unwrap();
+    assert!(!l.burnt && l.light, "{}", l.clear);
+    // Darker than the slowest speed can do; brighter than the fastest.
+    assert!(matches!(exposed("camera-dark-film", |v| film(v, 0.06), false), (Exposed::Dark(_), s, ..) if s == 1 << 16 | 1));
+    assert!(matches!(exposed("camera-bright-film", |v| film(v, 900.0), false), (Exposed::Bright, s, ..) if s == 1 << 16 | 60));
+}
+
+#[test]
+fn a_search_of_the_exposure_given_up_leaves_the_speed() {
+    let (how, speed, shot, _, trouble) = exposed("camera-enough", |v| film(v, 1.6), true);
+    assert_eq!((how, speed, shot, trouble), (Exposed::Stopped, 1 << 16 | 40, 1, vec![]));
+    // Pictures that cannot be measured.
+    let (how, speed, shot, _, trouble) = exposed("camera-unread", |_| b"not one".to_vec(), false);
+    assert_eq!((how, speed, shot, trouble.len()), (Exposed::Stopped, 1 << 16 | 40, 1, 1));
 }
 
 #[test]

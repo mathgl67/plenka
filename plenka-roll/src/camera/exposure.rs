@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Whether the film is well exposed: by a picture's raw values, since the live view does not
-//! follow the shutter speed. The film's clearest parts (its base, for a negative) are to be
+//! Whether the film is well exposed: by a picture's raw values: the live view tells it
+//! roughly at best. The film's clearest parts (its base, for a negative) are to be
 //! just under what the sensor holds.
 
 use super::{nearest, State};
@@ -25,6 +25,8 @@ pub struct Levels {
     pub clear: f32,
     /// Film saturates the sensor: how much too bright it is cannot be told.
     pub burnt: bool,
+    /// Bare light was seen around the film, and left out: `clear` is the film's for sure.
+    pub light: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,7 +50,7 @@ const LESS: f32 = -2.0;
 const CHANGED: f32 = 0.1;
 
 /// The light that `value` of `dial` gives, stops; only its differences mean something.
-fn light(dial: Dial, value: u32) -> Option<f64> {
+pub(super) fn light(dial: Dial, value: u32) -> Option<f64> {
     let stops = dial.number(value)?.log2() * if dial == Dial::Aperture { -2.0 } else { 1.0 };
     Some(stops).filter(|s| s.is_finite())
 }
@@ -144,7 +146,7 @@ mod tests {
     #[test]
     fn a_picture_judges_the_settings_that_follow() {
         let quarter = 1 << 16 | 4;
-        let mut l = Levels { exposure: Some(Exposure { time: (1, 4), aperture: (8, 1), iso: 100 }), spread: Default::default(), clear: -2.6, burnt: false };
+        let mut l = Levels { exposure: Some(Exposure { time: (1, 4), aperture: (8, 1), iso: 100 }), spread: Default::default(), clear: -2.6, burnt: false, light: false };
         let now = state(800, quarter, 100);
         assert_eq!(l.shift(&now), 0.0);
         assert!(matches!(l.verdict(0.0), Verdict::Under(by) if (by - 2.0).abs() < 1e-3));

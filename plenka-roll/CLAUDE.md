@@ -224,7 +224,8 @@ a library (the GUI is to use it too).
   `plenka dev camera` (`--probe`: whether the live view and the meter follow the exposure).
   `camera/exposure.rs`: `step`, a dial's next value by stops of light; `Levels`, a picture's raw values (`raw::levels`, on a thread of its
   own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
-  picture without keeping it. `camera/focus.rs`: `search`, the lens moved to both sides of the
+  picture without keeping it. `camera/aim.rs`: `Search`, the speed searched by such pictures
+  (`Do::Expose`, `Aiming`): 5 at most, one of them brighter to tell the bare light from the film. `camera/focus.rs`: `search`, the lens moved to both sides of the
   sharpest place, ending always by the same way (its motor has play).
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's
   **Renumber…**): `Renumbering`, always a permutation, so `inverse` undoes it;

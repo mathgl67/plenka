@@ -122,7 +122,7 @@ photograph: see
 
 ### By USB: a Nikon or a Fujifilm driven by plenka
 
-Turn the camera on, plug its USB cable in and put its dial on **M**. Choose the film and its
+Turn the camera on and plug its USB cable in. Choose the film and its
 **format**, then **Connect the camera**. No memory card is needed: the pictures go through the
 camera's memory, and a card in it is neither written nor erased.
 
@@ -131,25 +131,43 @@ auto**, and its automatic power off disabled. It keeps in its own memory each pi
 plenka deletes there those it took itself, once they are written on the computer and read
 again, never another one, never on the card.
 
-- **Aperture**, **Shutter**, **ISO**: as the lens and the camera have them.
-- **Live view**: the film, inverted if **As a positive** is ticked, to frame it. **3x**, **6x**
-  and **1:1** magnify its middle, a click on it too. Its brightness does not follow the shutter
-  speed: it does not show the exposure.
-- **Exposure**: **Test the exposure** takes a picture, measures its raw values and drops it.
-  plenka then says whether the film is well exposed, or by how much it is not, and proposes
-  the shutter speed. The film's clearest parts, on the right of the graph, are to end in the
-  lit band; the graph moves with the settings. If they were lost, test again after the
-  change. Each picture of the roll is measured too. Do it on a part where the film's clear
-  edge is seen, before the first frame, then keep the same settings for the whole roll.
-- **Focus**: the button **Focus** moves the lens to both sides of the sharpest place, on the
-  grain in the middle of the picture, and leaves it there: **Sharp** is then said, about 20
-  seconds later. Do not touch the stand meanwhile. The arrows move the lens by hand, nearer or
-  further; the **sharpness** bar is highest where it is sharpest, a click on it begins again.
-  When nothing is sharp nearby, a Nikon focuses first by itself; with a Fujifilm, plenka goes
-  through the lens' whole travel, some 10 seconds more.
-- **Take the picture** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or the camera's own button: the
-  frame joins the roll while the live view goes on. It is taken without focusing again.
-- **Disconnect** gives the camera its own settings back.
+plenka puts the camera on **M** and turns its automatic ISO off for the session, and says so; if
+it cannot, it warns you. On a Fujifilm, put the lens' aperture ring on **A**, so that plenka
+sets the aperture.
+
+What is done once for the roll is in two parts, which fold once they are right; a click on
+their title opens them again.
+
+1. **Focus** moves the lens to both sides of the sharpest place, on the grain in the middle of
+   the picture, and leaves it there: **Sharp** is then said, about 20 seconds later. Do not
+   touch the stand meanwhile. When nothing is sharp nearby, a Nikon focuses first by itself;
+   with a Fujifilm, plenka goes through the lens' whole travel, some 10 seconds more.
+   **By hand** has arrows that move the lens, nearer or further, and the **sharpness** bar,
+   highest where it is sharpest; a click on it begins again.
+2. **Exposure**: choose the aperture and the ISO, put a part of the film with its clear edge
+   under the lens, then **Set the exposure**. plenka searches the shutter speed by a few
+   pictures, 5 at most, which do not join the roll. If no speed suits, it says whether to
+   change the aperture, the ISO or the light. Then keep the same settings for the whole roll:
+   plenka does not change them by itself.
+
+To set the exposure by hand:
+
+- **Aperture**, **Shutter**, **ISO** have the values of the lens and the camera. **+** always
+  gives more light and **-** less, by a third of a stop or a stop (**Step**).
+- **Test without changing anything** takes a picture, measures its raw values and drops it.
+  plenka says by how much the film is not well exposed, and proposes a shutter speed. The
+  film's clearest parts, on the right of the graph, are to end in the lit band; the graph
+  moves with the settings. If they were lost, test again after the change.
+
+Over the live view, **3x**, **6x** and **1:1** magnify its middle, a click on it too, and **As a
+positive** inverts the film, to frame it. The live view does not tell whether the film is
+well exposed: only a picture does.
+
+Then, for each frame, **Take frame …** (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), or the camera's own
+button: the frame joins the roll while the live view goes on. It is taken without focusing
+again. The last one is shown above the button, with its exposure, measured each time.
+
+**Disconnect** gives the camera its own settings back.
 
 If the camera is said to be in use, another program has it: `gphoto2`, or the desktop's file
 manager; eject it there.

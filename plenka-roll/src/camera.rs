@@ -15,11 +15,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
+mod aim;
 mod exposure;
 mod focus;
 mod trial;
 mod view;
 
+pub use aim::Exposed;
 pub use exposure::{step, Levels, Verdict, AIM, PARTS, STOPS, WELL};
 pub use focus::Found;
 pub use trial::{parse_time, trial, Trial};
@@ -45,6 +47,11 @@ pub enum Do {
     Shoot,
     /// A picture taken for its [`Levels`] alone, then dropped.
     Test,
+    /// The shutter speed searched that exposes the film well, by such pictures; then
+    /// [`Told::Exposed`].
+    Expose,
+    /// That search given up.
+    Enough,
 }
 
 /// The camera as it is now.
@@ -70,6 +77,8 @@ pub enum Told {
     Taken(PathBuf),
     /// How the last picture is exposed; `test`: one taken for that alone.
     Levels { levels: Levels, test: bool },
+    /// The exposure's search is over.
+    Exposed(Exposed),
     /// The focus is being searched.
     Searching,
     Searched(Found),
@@ -136,7 +145,7 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     let was = setting(&camera.settings()?, "mode");
     camera.take_control()?;
     let (measured, levels) = std::sync::mpsc::channel();
-    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured };
+    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured, shutter: None, aiming: None };
     s.state()?;
     // Without live view (its battery low, too warm), it still takes pictures.
     s.live = refused(s.camera.live_view(true), s.tell)?.is_some();
@@ -158,12 +167,21 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
         }
         while let Ok((test, l)) = levels.try_recv() {
             match l {
-                Ok(levels) => (s.tell)(Told::Levels { levels, test }),
-                Err(e) if test => (s.tell)(Told::Trouble(format!("the picture cannot be measured: {e:#}"))),
+                Ok(levels) => {
+                    (s.tell)(Told::Levels { levels: levels.clone(), test });
+                    if test {
+                        s.aim(&levels)?;
+                    }
+                }
+                Err(e) if test => {
+                    (s.tell)(Told::Trouble(format!("the picture cannot be measured: {e:#}")));
+                    s.give_up();
+                }
                 // Its import tells what is wrong with it.
                 Err(_) => {}
             }
         }
+        s.put_back()?;
         if s.changed || told.elapsed() > STATE {
             s.state()?;
             told = Instant::now();
@@ -204,6 +222,20 @@ struct Session<'a> {
     waiting: VecDeque<Waiting>,
     /// Pictures are measured apart: the live view goes on.
     measured: Sender<(bool, Result<Levels>)>,
+    /// The speeds, as last told.
+    shutter: Option<Choices>,
+    aiming: Option<Aiming>,
+}
+
+/// The exposure being searched.
+struct Aiming {
+    search: aim::Search,
+    /// The speeds, on the one of the last picture.
+    shutter: Choices,
+    /// The speed of before.
+    from: u32,
+    /// Given up: the speed is put back once no picture is to come.
+    over: bool,
 }
 
 impl Session<'_> {
@@ -233,22 +265,83 @@ impl Session<'_> {
                 refused(self.camera.magnify(to), self.tell)?;
             }
             Do::Positive(on) => self.print.positive = on,
-            Do::Shoot | Do::Test if self.since.is_none() => {
-                (self.tell)(Told::Shooting(true));
-                // Those of its button before it are not the test.
-                let shot = match what {
-                    Do::Test => self.camera.arrived().and_then(|before| {
-                        self.wait_for(before);
-                        self.camera.shoot()
-                    }),
-                    _ => self.camera.shoot(),
-                };
-                self.since = refused(shot, self.tell)?.map(|()| (Instant::now(), what == Do::Test));
-                if self.since.is_none() {
-                    (self.tell)(Told::Shooting(false));
-                }
-            }
+            // The search's own pictures come first.
+            Do::Shoot | Do::Test if self.since.is_none() && self.aiming.is_none() => self.release(what == Do::Test)?,
             Do::Shoot | Do::Test => {}
+            Do::Expose if self.since.is_none() && self.aiming.is_none() => match self.shutter.clone().filter(|c| c.free) {
+                Some(shutter) => {
+                    self.aiming = Some(Aiming { search: aim::Search::default(), from: shutter.now, shutter, over: false });
+                    self.release(true)?;
+                }
+                None => (self.tell)(Told::Exposed(Exposed::Stopped)),
+            },
+            Do::Expose => {}
+            Do::Enough => self.give_up(),
+        }
+        Ok(())
+    }
+
+    /// The shutter released, for a test or not.
+    fn release(&mut self, test: bool) -> Result<()> {
+        (self.tell)(Told::Shooting(true));
+        // Those of its button before it are not the test.
+        let shot = if test {
+            self.camera.arrived().and_then(|before| {
+                self.wait_for(before);
+                self.camera.shoot()
+            })
+        } else {
+            self.camera.shoot()
+        };
+        self.since = refused(shot, self.tell)?.map(|()| (Instant::now(), test));
+        if self.since.is_none() {
+            (self.tell)(Told::Shooting(false));
+            if test {
+                self.give_up();
+            }
+        }
+        Ok(())
+    }
+
+    /// The exposure's search goes on after the picture measured `l`, if there is one.
+    fn aim(&mut self, l: &Levels) -> Result<()> {
+        let Some(a) = self.aiming.as_mut().filter(|a| !a.over) else { return Ok(()) };
+        let next = a.search.next(l, &a.shutter);
+        let (aim::Next::Test(v) | aim::Next::End(v, _)) = next;
+        if v != a.shutter.now {
+            if refused(self.camera.set(Dial::Shutter, v), self.tell)?.is_none() {
+                self.give_up();
+                return Ok(());
+            }
+            a.shutter.now = v;
+            self.changed = true;
+        }
+        let aim::Next::End(_, how) = next else { return self.release(true) };
+        self.state()?;
+        if let Some(levels) = self.aiming.take().and_then(|a| a.search.judged_on()) {
+            (self.tell)(Told::Levels { levels, test: true });
+        }
+        (self.tell)(Told::Exposed(how));
+        Ok(())
+    }
+
+    fn give_up(&mut self) {
+        if let Some(a) = &mut self.aiming {
+            a.over = true;
+        }
+    }
+
+    /// After a search given up, the speed of before.
+    fn put_back(&mut self) -> Result<()> {
+        if self.expects() {
+            return Ok(());
+        }
+        if let Some(a) = self.aiming.take_if(|a| a.over) {
+            if a.from != a.shutter.now {
+                refused(self.camera.set(Dial::Shutter, a.from), self.tell)?;
+                self.changed = true;
+            }
+            (self.tell)(Told::Exposed(Exposed::Stopped));
         }
         Ok(())
     }
@@ -277,8 +370,11 @@ impl Session<'_> {
                 // Told once only, its number is kept: asked again the next time.
                 Err(e) if e.is_busy() && w.since.elapsed() < COMES => return Ok(()),
                 Err(e) => {
-                    let asked = w.asked;
+                    let (asked, test) = (w.asked, w.test);
                     self.waiting.pop_front();
+                    if test {
+                        self.give_up();
+                    }
                     refused::<()>(Err(e), self.tell)?;
                     if asked {
                         (self.tell)(Told::Shooting(false));
@@ -287,7 +383,9 @@ impl Session<'_> {
             }
         }
         if self.since.is_some_and(|(s, _)| s.elapsed() > COMES) {
-            self.since = None;
+            if self.since.take().is_some_and(|s| s.1) {
+                self.give_up();
+            }
             (self.tell)(Told::Shooting(false));
             (self.tell)(Told::Trouble("the camera released, but no picture came".into()));
         }
@@ -322,6 +420,7 @@ impl Session<'_> {
             s => {
                 self.changed = false;
                 if let Some(s) = refused(s, self.tell)? {
+                    self.shutter = s.dials.iter().find(|(d, _)| *d == Dial::Shutter).map(|(_, c)| c.clone());
                     (self.tell)(Told::State(State { was: self.was.clone(), ..s }));
                 }
             }
