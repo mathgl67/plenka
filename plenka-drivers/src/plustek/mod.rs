@@ -96,6 +96,11 @@ impl OpticFilm {
         }
     }
 
+    /// The resolutions it scans at without infrared, finest last.
+    pub fn resolutions(self) -> &'static [u32] {
+        self.passes(false)
+    }
+
     /// The passes made, with infrared or not, finest last.
     fn passes(self, ice: bool) -> &'static [u32] {
         match (self, ice) {

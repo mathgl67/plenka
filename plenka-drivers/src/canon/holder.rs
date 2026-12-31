@@ -10,6 +10,7 @@
 //! picture at the top. The scanner's lines run towards the first picture:
 //! an image is turned by half a turn ([`super::image`]).
 
+use crate::scanner::Pictures;
 use crate::{Error, Result};
 
 /// Units per inch, and the best resolution.
@@ -46,6 +47,16 @@ fn top(position: u16) -> f64 {
 /// The holder's height.
 pub fn height() -> u32 {
     top(POSITIONS[5]).round() as u32 + SEEN
+}
+
+/// What is read of the opaque holder: the median of a preview's (0.00058).
+const BLACK: f32 = 0.0006;
+
+/// The six pictures, each the whole of what is seen of it.
+pub fn pictures() -> Pictures {
+    let inches = |units: f64| units / DPI as f64;
+    let areas = POSITIONS.iter().map(|&p| (0.0, inches(top(p)), inches(WIDTH as f64), inches(SEEN as f64))).collect();
+    Pictures { areas, black: [BLACK; 3] }
 }
 
 /// A window to scan: the carriage's position, and the place in the picture

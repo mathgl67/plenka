@@ -40,6 +40,10 @@ batch starts at.
 | **Film on** | **Holder**, or **Glass** for 8x10 and other sheets laid on the glass (focused on the glass, no infrared cleaning) |
 | **Format** | the film's frame format (`135`, `half`, `645`, `6x7`, `4x5`…) or `auto`: see [frame sizes](scan-rolls.md#frames-that-touch-blank-frames) |
 
+Only what the scanner can do is offered: without a glass for film (V600,
+OpticFilm, FS4000US), **Film on** is not shown, nor **Multisampling** below,
+and **Resolution** lists the scanner's own (OpticFilm, FS4000US).
+
 ## 3. Preview
 
 | | |
@@ -52,6 +56,9 @@ says what the scanner is doing, and for how long.
 
 If you then choose another film, place or format, the preview is dimmed and
 marked **Out of date**: make it again.
+
+**Without a preview** (FS4000US only) goes without: the holder's pictures are always at
+the same places, to tick in the next step.
 
 **Turn the preview** (<kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd>) shows it turned by
 quarters, to see the pictures upright. It is on the screen only: the frames are

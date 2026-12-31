@@ -11,6 +11,7 @@ use crate::v600::{at_resolution, on_8_bits, on_gray};
 use anyhow::{Context, Result};
 use plenka_drivers::canon::{self, Canon, Wire};
 use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
+use plenka_drivers::scanner::Pictures;
 use plenka_drivers::Scanner;
 
 /// A picture where the scanner can scan one, to check a request before the
@@ -62,6 +63,10 @@ impl<W: Wire> Scanner for Fs4000<W> {
     /// scanned.
     fn windows(&self) -> Option<f32> {
         Some(0.95)
+    }
+
+    fn pictures(&self) -> Option<Pictures> {
+        Some(canon::holder::pictures())
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
@@ -154,6 +159,37 @@ mod tests {
         for color in [ColorFormat::Gray16, ColorFormat::Gray8, ColorFormat::Rgb24, ColorFormat::Rgb48] {
             let i = s.scan_image(&ScanRequest { color, ..frame_request(&a, A_FRAME) }, &mut |_, _| true).unwrap().unwrap();
             assert_eq!((i.color, i.data.len() as u32), (color, i.width * i.height * color.bytes_per_pixel()));
+        }
+    }
+
+    /// Without a preview: the pictures asked, whole, in the holder's order.
+    #[test]
+    fn a_strip_not_previewed() {
+        use crate::library::Library;
+        use crate::scanning::scan_frames_with;
+        use crate::settings_file::Layer;
+        let d = tmp_dir("canon-pictures");
+        let rec = Recorder::default();
+        let world = World::new(negatives);
+        let run = |o: &[&str], film: &str| {
+            let a = scan_frames_args(&[&["--film", film, "-r", "250", "-o", &format!("{}/", d.display())], o].concat()).unwrap();
+            scan_frames_with(&mut open(Sim(world.clone())).unwrap(), &a, &Layer::default(), None, &Library::default(), &rec).map_err(|e| format!("{e:#}"))
+        };
+        run(&["--pictures", "5,1-2"], "color").unwrap();
+        assert!(!d.join("preview.tiff").exists() && !d.join("04.tiff").exists());
+        for (n, i) in [(1, 0), (2, 1), (3, 4)] {
+            let path = d.join(format!("0{n}.tiff"));
+            let scan = crate::tiff::read(&path).unwrap();
+            assert_eq!((scan.width, scan.height), (250, 368));
+            let top = crate::tiff::read_meta(&path).unwrap().position_mm.unwrap().1;
+            assert!((top - 38.02 * i as f64).abs() < 0.2, "{top}");
+        }
+        assert!(run(&["--pictures", "7"], "color").unwrap_err().contains("the holder has 6 pictures, not 7"));
+        // Each window is the scanner's own, whole.
+        let p = canon::holder::pictures();
+        for (area, at) in p.areas.iter().zip(canon::holder::POSITIONS) {
+            let w = canon::holder::Window::of(*area).unwrap();
+            assert_eq!((w.position, w.x, w.width), (at, 0, canon::holder::WIDTH));
         }
     }
 

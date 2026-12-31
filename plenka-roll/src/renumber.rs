@@ -301,7 +301,7 @@ pub type Moves = BTreeMap<u32, u32>;
 
 /// Frame numbers as `--frames` gives them: from, to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ranges(Vec<(u32, u32)>);
+pub struct Ranges(pub(crate) Vec<(u32, u32)>);
 
 impl Ranges {
     /// These numbers alone.

@@ -112,6 +112,10 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
 >
 > Then push the holder in again.
 
+- No preview is needed: **Without a preview** on the Scan screen (`--pictures 1-6`)
+  takes the six pictures at their places, whole; untick those not to scan. The
+  holder then only moves forward: better if it slips. After a preview, eject
+  the holder and push it in again before the scan: the frames found are kept.
 - It reads 500, 1000, 2000 and 4000 dpi; any other resolution is read at the
   next one and reduced.
 - Do not touch the holder while it scans: moved between a picture and its

@@ -558,7 +558,7 @@ fn shots() {
     h.state_mut().scan.film = film;
     // Two scanners of a model, then the one chosen switched off.
     let id = |port: &str| format!("04b8:0151@{port}");
-    let two = ["1.4", "2"].map(|p| plenka_roll::device::Connected { id: id(p), name: "Perfection V850 Pro".into() });
+    let two = ["1.4", "2"].map(|p| plenka_roll::device::Connected { id: id(p), name: "Perfection V850 Pro".into(), can: plenka_roll::device::Can::ALL });
     let ctx = h.ctx.clone();
     for (n, port, name) in [(2, "2", "scan-two-scanners"), (1, "2", "scan-scanner-gone")] {
         let scan = &mut h.state_mut().scan;
@@ -567,8 +567,16 @@ fn shots() {
         h.run_steps(2);
         shot(&mut h, name);
     }
+    // A holder scanned without a preview.
+    let canon = plenka_roll::device::Connected { id: "04a9:3042@3".into(), name: "Canon CanoScan FS4000US".into(), can: plenka_roll::device::Can { glass: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ..plenka_roll::device::Can::ALL } };
     let scan = &mut h.state_mut().scan;
     scan.device = None;
+    scan.receive(crate::work::Msg::Scanners(Ok(vec![canon])), &ctx).ok().unwrap();
+    h.run_steps(2);
+    h.get_by_label("Without a preview").click();
+    h.run_steps(3);
+    shot(&mut h, "scan-pictures");
+    let scan = &mut h.state_mut().scan;
     scan.receive(crate::work::Msg::Scanners(Ok(Vec::new())), &ctx).ok().unwrap();
     h.set_size(egui::vec2(960.0, 600.0));
     settle(&mut h);

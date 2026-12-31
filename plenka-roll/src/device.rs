@@ -45,6 +45,36 @@ pub fn scanner_lines() -> Result<Vec<String>> {
 pub struct Connected {
     pub id: String,
     pub name: String,
+    pub can: Can,
+}
+
+/// What a scanner can do with film: the choices offered for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Can {
+    /// Film laid on a glass, not only in a holder.
+    pub glass: bool,
+    pub infrared: bool,
+    /// Each line read several times.
+    pub samples: bool,
+    /// The resolutions it scans at, finest last; empty: any.
+    pub resolutions: &'static [u32],
+    /// The pictures of its holder are at known places: no preview needed.
+    pub pictures: bool,
+}
+
+impl Can {
+    /// What is offered before the scanner is known.
+    pub const ALL: Can = Can { glass: true, infrared: true, samples: true, resolutions: &[], pictures: false };
+
+    fn of(m: &plenka_drivers::Model) -> Can {
+        let esci = m.command_set == CommandSet::Esci;
+        let resolutions = match m.command_set {
+            CommandSet::Canon => &plenka_drivers::canon::holder::RESOLUTIONS,
+            CommandSet::OpticFilm => plustek::of(m).map_or(&[][..], |f| f.resolutions()),
+            _ => &[],
+        };
+        Can { glass: esci, infrared: m.has_ice, samples: esci, resolutions, pictures: m.command_set == CommandSet::Canon }
+    }
 }
 
 /// The scanners plugged in that plenka knows, the one taken by default first.
@@ -53,7 +83,10 @@ pub fn connected() -> Result<Vec<Connected>> {
 }
 
 fn known(found: &[Place]) -> Vec<Connected> {
-    by_default(found).into_iter().filter_map(|i| Some(Connected { id: found[i].id(), name: found[i].model?.name.to_string() })).collect()
+    by_default(found).into_iter().filter_map(|i| {
+        let model = found[i].model?;
+        Some(Connected { id: found[i].id(), name: model.name.to_string(), can: Can::of(model) })
+    }).collect()
 }
 
 /// What tells a scanner from the others.
@@ -620,6 +653,7 @@ mod tests {
         let rec = crate::progress::tests::Recorder::default();
         let found = [at(0x013a, &[3]), at(0x0151, &[1, 4]), at(0x0001, &[5])];
         assert_eq!(known(&found).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["04b8:0151@1.4", "04b8:013a@3"]);
+        assert_eq!(known(&found).iter().map(|c| (c.can.glass, c.can.infrared, c.can.samples)).collect::<Vec<_>>(), [(true, true, true), (false, true, false)]);
         assert_eq!(pick(&found, None, &rec).unwrap(), 1);
         let said = rec.lines.take();
         assert!(said.len() == 2 && said[0].starts_with("Using ") && said[0].contains("04b8:0151@1.4") && said[1].contains("04b8:013a@3"), "{said:?}");

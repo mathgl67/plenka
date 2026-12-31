@@ -47,6 +47,7 @@ a folder whose scans have a prefix goes on with it.
 | `--samples N` | 1 | each line read N times and averaged: the scanner's own noise cut by √N, N times slower. Grain usually dominates, so the gain is small except in very dense areas |
 | `--source holder\|glass` | holder | film in the holders, or laid on the glass (8x10 and other sheets): see [Film on the glass](scan-rolls.md#film-on-the-glass) |
 | `--preview-resolution` | 100 | the preview's dpi, a multiple of 100 up to 800, to see the frames better; frames are still found on it reduced to 100 dpi |
+| `--pictures 1-6` | | these pictures of the holder (or `1,3-5`), without a preview: only for a scanner with its pictures at known places, the [FS4000US](scanners.md#the-canon-canoscan-fs4000us) |
 | `--frame-size` | | the film's frame format: see [Frames that touch](scan-rolls.md#frames-that-touch-blank-frames) |
 | `--preset <name>` | | the settings of a [preset](presets.md), over the roll's and under the options given; repeat for several, the last one wins (with `--convert`) |
 | `--margin` | 1 | mm kept around each frame; negative crops inside (`--margin -1`) |

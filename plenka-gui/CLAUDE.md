@@ -330,7 +330,9 @@ repository's `CLAUDE.md`.
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
   batch under way keeps its `running` prefix) through an `Opener` (`work::usb_scanner`, or a scripted scanner in the tests:
   `a_roll_scanned_from_the_interface`); `scanner_row`: which scanner, shown when
-  there are several (`Lister`, none in the tests); the frames go to the preview's (`on`);
+  there are several (`Lister`, none in the tests); `can`: what it can do
+  (`device::Can`), the only choices offered and sent, the others kept for another scanner;
+  `without_preview`: the holder's pictures at their known places (FS4000US), a drawing in the preview's place; the frames go to the preview's (`on`);
   areas edited by hand in mm
   of the scanner's axes, on the preview turned (`turned`, in `Choices`, on the screen
   only: `rects::to_shown`, `to_scan`); `takes`: size

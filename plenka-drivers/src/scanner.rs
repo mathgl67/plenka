@@ -8,6 +8,16 @@ use crate::esci::{Esci, PassTimes};
 use crate::transport::Transport;
 use crate::Result;
 
+/// Pictures at places known beforehand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pictures {
+    /// Left, top, width and height in the holder, inches, in the order the
+    /// holder goes through the scanner.
+    pub areas: Vec<(f64, f64, f64, f64)>,
+    /// What the scanner reads of its opaque holder, of full scale.
+    pub black: [f32; 3],
+}
+
 /// An open scanner that can scan.
 pub trait Scanner {
     /// Whether it can do this scan, with its infrared pass or not, as far
@@ -19,6 +29,12 @@ pub trait Scanner {
     /// Whether its holder has a window for each frame, opaque bars between
     /// them, and the light of a window without film (of full scale).
     fn windows(&self) -> Option<f32> {
+        None
+    }
+
+    /// The pictures of its holder, where they always are: scanned without a
+    /// preview.
+    fn pictures(&self) -> Option<Pictures> {
         None
     }
 

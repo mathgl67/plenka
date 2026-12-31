@@ -410,6 +410,27 @@ impl Preview {
     }
 }
 
+/// The pictures of the holder of `s`, mm, and its black level: scanned
+/// without a preview.
+fn pictures(s: &dyn Scanner) -> Result<(Vec<AreaMm>, [f32; 3])> {
+    let p = s.pictures().context("--pictures: this scanner's holder does not have its pictures at known places; leave it out")?;
+    Ok((in_mm(&p), p.black))
+}
+
+/// The places of `p`, mm.
+pub fn in_mm(p: &plenka_drivers::scanner::Pictures) -> Vec<AreaMm> {
+    p.areas.iter().map(|&(l, t, w, h)| (l * 25.4, t * 25.4, w * 25.4, h * 25.4)).collect()
+}
+
+/// Those of `all` that `which` names, in the holder's order: it never moves
+/// back.
+fn chosen(which: &crate::renumber::Ranges, all: &[AreaMm]) -> Result<Vec<AreaMm>> {
+    if let Some((_, most)) = which.0.iter().find(|(_, to)| *to as usize > all.len()) {
+        bail!("--pictures: the holder has {} pictures, not {most}", all.len());
+    }
+    Ok(all.iter().zip(1..).filter(|(_, n)| which.0.iter().any(|(from, to)| (from..=to).contains(&n))).map(|(&a, _)| a).collect())
+}
+
 /// Scan the preview of a batch (`batch`: the suffix of its files, empty
 /// for the first), write it with its annotated copy, and find the frames.
 pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &str, r: &dyn Report) -> Result<Preview> {
@@ -671,19 +692,31 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
     };
     let batch = if first > 1 { format!("-{first:02}") } else { String::new() };
     let frame_path = |n: u32| roll_file(prefix, &format!("{n:02}.tiff"));
-    let preview = preview(s, a, prefix, &batch, r)?;
-    if preview.detection.frames.is_empty() {
-        bail!("no frames found; check {}", preview.annotated.display());
-    }
+    let (areas, black) = match &a.pictures {
+        Some(which) => {
+            let all = pictures(s)?;
+            let areas = chosen(which, &all.0)?;
+            for (l, t, w, h) in &areas {
+                r.line(format!("picture: --area {l:.1},{t:.1},{w:.1},{h:.1}"));
+            }
+            (areas, (detect.film != FilmArg::Bw).then_some(all.1))
+        }
+        None => {
+            let preview = preview(s, a, prefix, &batch, r)?;
+            if preview.detection.frames.is_empty() {
+                bail!("no frames found; check {}", preview.annotated.display());
+            }
+            (preview.areas_mm(), preview.black)
+        }
+    };
     let mut conv = a.convert_args.clone();
     conv.frame_size = detect.frame_size;
     conv.film = detect.film.roll();
-    conv.black = conv.black.or(preview.black);
+    conv.black = conv.black.or(black);
     if a.dry_run {
         return Ok(Vec::new());
     }
     let mut scan_conv = conv.clone();
-    let areas = preview.areas_mm();
     check_areas(s, a, &areas)?;
     // A scan is never overwritten: a second batch must say where it goes.
     if let Some(p) = (0..areas.len() as u32).find_map(|i| earlier_file(&frame_path(first + i))) {

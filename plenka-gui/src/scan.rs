@@ -15,9 +15,11 @@ use crate::icons::{self, Icon};
 use crate::rects::{canvas, shown_size, to_scan, to_shown, turned_image, zoom_label, Editor, Placed, Zoom};
 use crate::work::{self, HolderPreview, Lister, Msg, Opener, Orient, ToApp};
 use eframe::egui;
+use plenka_drivers::canon::holder;
 use plenka_filmscan::frames::Fit;
-use plenka_roll::device::Connected;
+use plenka_roll::device::{Can, Connected};
 use plenka_roll::import::ImportArgs;
+use plenka_roll::scanning;
 use plenka_roll::settings::ScanFramesArgs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +40,11 @@ const MIN_MM: f64 = 5.0;
 /// The usual ones; any other in `RESOLUTION_DPI` can be typed.
 pub const RESOLUTIONS: &[u32] = &[800, 1200, 1600, 2400, 3200, 4800, 6400];
 pub const RESOLUTION_DPI: std::ops::RangeInclusive<u32> = 100..=6400;
+/// Those offered for a scanner: its own, the usual ones where it takes any.
+fn resolutions(can: Can) -> Vec<u32> {
+    let own = if can.resolutions.is_empty() { RESOLUTIONS } else { can.resolutions };
+    own.iter().copied().filter(|r| RESOLUTION_DPI.contains(r)).collect()
+}
 pub const PREVIEW_RESOLUTIONS: &[u32] = &[100, 200, 300, 400];
 /// The detection's margin and shortest frame offered, mm.
 const MARGIN_MM: std::ops::RangeInclusive<f64> = -3.0..=5.0;
@@ -96,8 +103,8 @@ struct Shown {
     key: Key,
     /// The scanner chosen then (`ScanScreen::on`: the one it was made on).
     chosen: Option<String>,
-    /// Its file.
-    path: PathBuf,
+    /// Its file; None: a drawing of the holder's pictures, no preview made.
+    path: Option<PathBuf>,
 }
 
 /// What the scans took, for the time the next ones will: by scanner and
@@ -233,7 +240,7 @@ pub struct ScanScreen {
     /// When the batch under way began its first frame.
     began: Option<Instant>,
     /// What the scan makes, in words, and what for (`takes`).
-    made: Option<(Choices, Vec<AreaMm>, i18n::Lang, String)>,
+    made: Option<(Choices, Can, Vec<AreaMm>, i18n::Lang, String)>,
     /// The batch under way: `<folder>/<name>`, and its first frame's
     /// number (its own, should another roll be opened meanwhile).
     running: Option<(String, u32)>,
@@ -432,17 +439,17 @@ impl ScanScreen {
 
     /// The scan's settings, as `plenka scan-frames` takes them.
     pub(crate) fn args(&self, prefix: &str) -> anyhow::Result<ScanFramesArgs> {
-        let resolution = self.resolution.to_string();
-        let samples = self.samples.to_string();
+        let resolution = self.resolution_read().to_string();
+        let samples = self.samples_read().to_string();
         let preview = self.preview_resolution.to_string();
         let (margin, min_frame) = (format!("--margin={}", self.margin), self.min_frame.to_string());
         let mut o = vec!["--min-frame", &min_frame, &margin, "-r", &resolution, "--preview-resolution", &preview, "--samples", &samples, "-o", prefix];
         o.extend(self.film.options());
-        if self.glass {
+        if self.on_glass() {
             o.push("--source");
             o.push("glass");
         }
-        if self.ice && self.film != Film::Bw && !self.glass {
+        if self.ice && self.can_infrared() {
             o.push("--ice");
         }
         if self.frame_size != "auto" {
@@ -455,8 +462,40 @@ impl ScanScreen {
         Ok(a)
     }
 
+    /// What the scanner to be used can do: the one chosen, else the first
+    /// found. The choices it does not have are kept for another.
+    fn can(&self) -> Can {
+        self.used(self.connected.as_deref().unwrap_or_default()).map_or(Can::ALL, |c| c.can)
+    }
+
+    fn used<'a>(&self, all: &'a [Connected]) -> Option<&'a Connected> {
+        all.iter().find(|c| Some(&c.id) == self.device.as_ref()).or(all.first())
+    }
+
+    fn on_glass(&self) -> bool {
+        self.glass && self.can().glass
+    }
+
+    fn can_infrared(&self) -> bool {
+        self.film != Film::Bw && !self.on_glass() && self.can().infrared
+    }
+
+    /// The resolution scanned at: a usual one the scanner does not have is
+    /// its nearest; one typed is kept.
+    fn resolution_read(&self) -> u32 {
+        let offered = resolutions(self.can());
+        if self.custom_resolution || offered.contains(&self.resolution) || !RESOLUTIONS.contains(&self.resolution) {
+            return self.resolution;
+        }
+        offered.into_iter().min_by_key(|r| r.abs_diff(self.resolution)).unwrap_or(self.resolution)
+    }
+
+    fn samples_read(&self) -> u32 {
+        if self.can().samples { self.samples } else { 1 }
+    }
+
     fn key(&self) -> Key {
-        (self.film, self.glass, self.frame_size.clone())
+        (self.film, self.on_glass(), self.frame_size.clone())
     }
 
     /// Take a message of the scan's; give back the others.
@@ -485,7 +524,7 @@ impl ScanScreen {
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
                         let texture = ctx.load_texture("holder-preview", image, egui::TextureOptions::LINEAR);
-                        self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path });
+                        self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path: Some(path) });
                         self.status = areas.is_empty().then(|| Ok(tr!("no frames found: draw them on the preview").to_string()));
                         (self.areas, self.black, self.selected, self.zoom) = (areas, black, None, Zoom::default());
                     }
@@ -557,11 +596,11 @@ impl ScanScreen {
         Ok(None)
     }
 
-    /// The batch under way, as its preview shows it.
+    /// The batch under way, as its preview shows it; None without a preview.
     pub(crate) fn batch_seen(&self) -> Option<Batch> {
         let ((prefix, first), shown) = (self.running.as_ref()?, self.shown.as_ref()?);
         let frames = self.areas.iter().zip(*first..).map(|(&area, n)| (plenka_roll::files::roll_file(prefix, &format!("{n:02}.tiff")), area)).collect();
-        Some(Batch { preview: shown.path.clone(), frames })
+        Some(Batch { preview: shown.path.clone()?, frames })
     }
 
     fn job_report(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) -> ToApp {
@@ -594,6 +633,42 @@ impl ScanScreen {
         }
     }
 
+    /// Whether the holder's pictures are drawn, not previewed.
+    fn drawn(&self) -> bool {
+        self.shown.as_ref().is_some_and(|s| s.path.is_none())
+    }
+
+    /// Take the holder's pictures where they always are, without a preview.
+    fn without_preview(&mut self, ctx: &egui::Context) {
+        let all = self.connected.as_deref().unwrap_or_default();
+        let Some(one) = self.used(all).filter(|c| c.can.pictures).cloned() else { return };
+        self.areas = scanning::in_mm(&holder::pictures());
+        let size_mm = (holder::WIDTH as f64 / holder::DPI as f64 * 25.4, holder::height() as f64 / holder::DPI as f64 * 25.4);
+        let texture = ctx.load_texture("holder-preview", drawing(&self.areas, size_mm), egui::TextureOptions::LINEAR);
+        self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path: None });
+        (self.ejects, self.scanner, self.on) = (true, Some(one.name), Some(one.id));
+        (self.fits, self.black, self.selected, self.zoom, self.status) = (Vec::new(), None, None, Zoom::default(), None);
+    }
+
+    /// Which of the holder's pictures are scanned, ticked.
+    fn pictures_row(&mut self, ui: &mut egui::Ui, idle: bool) {
+        ui.label(tr!("Pictures of the holder"));
+        ui.add_enabled_ui(idle, |ui| ui.horizontal_wrapped(|ui| {
+            for (i, area) in scanning::in_mm(&holder::pictures()).into_iter().enumerate() {
+                let mut on = self.areas.contains(&area);
+                if crate::widgets::checkbox(ui, &mut on, (i + 1).to_string()).changed() {
+                    self.areas.retain(|a| *a != area);
+                    if on {
+                        self.areas.push(area);
+                    }
+                    // The holder never moves back.
+                    self.areas.sort_by(|a, b| a.1.total_cmp(&b.1));
+                    self.selected = None;
+                }
+            }
+        }));
+    }
+
     /// Scan the frames.
     pub fn scan(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
         // As it is now.
@@ -603,6 +678,9 @@ impl ScanScreen {
             Ok(mut a) => {
                 // The preview's, or none: the frames are placed on that one.
                 a.device.device = self.on.clone();
+                if self.drawn() {
+                    self.black = (self.film != Film::Bw).then(|| holder::pictures().black);
+                }
                 self.running = Some((prefix.clone(), first));
                 self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0, written: 0 });
                 self.status = None;
@@ -621,7 +699,8 @@ impl ScanScreen {
     /// Whether the preview was made for another film, place or format, or on
     /// another scanner.
     fn stale(&self) -> bool {
-        self.other_scanner() || self.shown.as_ref().is_some_and(|s| s.key != self.key())
+        // Nothing was detected on a drawing.
+        self.other_scanner() || self.shown.as_ref().is_some_and(|s| s.path.is_some() && s.key != self.key())
     }
 
     /// Whether another scanner was chosen since the preview.
@@ -631,8 +710,8 @@ impl ScanScreen {
 
     /// The scanner and the settings the time of a scan depends on.
     fn pace_of(&self) -> Option<String> {
-        let ice = self.ice && self.film != Film::Bw && !self.glass;
-        Some(format!("{}, {} dpi, {}, {}x{}", self.scanner.as_ref()?, self.resolution, if self.film == Film::Bw { "gray" } else { "color" }, self.samples, if ice { ", infrared" } else { "" }))
+        let ice = self.ice && self.can_infrared();
+        Some(format!("{}, {} dpi, {}, {}x{}", self.scanner.as_ref()?, self.resolution_read(), if self.film == Film::Bw { "gray" } else { "color" }, self.samples_read(), if ice { ", infrared" } else { "" }))
     }
 
     /// The batch's first `done` frames are scanned: how long they took.
@@ -655,7 +734,7 @@ impl ScanScreen {
         };
         // Reading the options as the command line does is not for every frame drawn.
         let choices = self.choices();
-        if !self.made.as_ref().is_some_and(|(c, a, l, _)| *c == choices && *a == areas && *l == i18n::lang()) {
+        if !self.made.as_ref().is_some_and(|(c, can, a, l, _)| *c == choices && *can == self.can() && *a == areas && *l == i18n::lang()) {
             let args = self.args("x").ok()?;
             let all: Vec<_> = areas.iter().map(|&a| plenka_roll::scanning::frame_makes(&args, a)).collect();
             let (w, h, bytes) = all.iter().copied().max_by_key(|m| m.2)?;
@@ -664,9 +743,9 @@ impl ScanScreen {
                 1 => tr!("About {} x {} px a frame, {}", w, h, each),
                 _ => tr!("About {} x {} px a frame, {}; {} in all", w, h, each, size(all.iter().map(|m| m.2).sum())),
             };
-            self.made = Some((choices, areas, i18n::lang(), text));
+            self.made = Some((choices, self.can(), areas, i18n::lang(), text));
         }
-        let (_, areas, _, text) = self.made.as_ref()?;
+        let (_, _, areas, _, text) = self.made.as_ref()?;
         let pace = self.pace_of().and_then(|of| self.paces.get(&of)).filter(|_| found);
         Some(match pace {
             Some(p) => format!("{text}\n{}", tr!("Time, by the last scans like this one: {}", lasting(p * areas.iter().map(|a| a.3).sum::<f64>()))),
@@ -698,7 +777,7 @@ impl ScanScreen {
         } else if self.stale() {
             Some(tr!("the film, its place or the format changed: preview again"))
         } else if self.areas.is_empty() {
-            Some(tr!("no frames: draw them on the preview"))
+            Some(if self.drawn() { tr!("no picture ticked") } else { tr!("no frames: draw them on the preview") })
         } else {
             None
         }
@@ -763,7 +842,7 @@ impl ScanScreen {
                 }
             }).response.labelled_by(combo_label.id);
             ui.end_row();
-            if !self.camera.chosen {
+            if !self.camera.chosen && self.can().glass {
                 let combo_label = ui.label(tr!("Film on"));
                 egui::ComboBox::from_id_salt("source")
                     .selected_text(if self.glass { tr!("Glass") } else { tr!("Holder") })
@@ -804,41 +883,46 @@ impl ScanScreen {
         egui::Grid::new("scan-quality").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let combo_label = ui.label(tr!("Resolution"));
             ui.horizontal(|ui| {
-                let custom = self.custom_resolution || !RESOLUTIONS.contains(&self.resolution);
-                let shown = if custom { tr!("Custom…").to_string() } else { format!("{} dpi", self.resolution) };
+                let offered = resolutions(self.can());
+                let most = self.can().resolutions.iter().copied().max().unwrap_or(u32::MAX).min(*RESOLUTION_DPI.end());
+                let now = self.resolution_read();
+                let custom = self.custom_resolution || !offered.contains(&now);
+                let shown = if custom { tr!("Custom…").to_string() } else { format!("{now} dpi") };
                 egui::ComboBox::from_id_salt("resolution").selected_text(shown).show_ui(ui, |ui| {
-                    for &r in RESOLUTIONS {
-                        if ui.selectable_label(!custom && self.resolution == r, format!("{r} dpi")).clicked() {
+                    for r in offered {
+                        if ui.selectable_label(!custom && now == r, format!("{r} dpi")).clicked() {
                             (self.resolution, self.custom_resolution) = (r, false);
                         }
                     }
                     if ui.selectable_label(custom, tr!("Custom…")).clicked() {
-                        self.custom_resolution = true;
+                        (self.resolution, self.custom_resolution) = (now, true);
                     }
                 }).response.labelled_by(combo_label.id);
                 if custom {
                     // Not while typing: "3" on the way to 3000 is no choice.
-                    ui.add(egui::DragValue::new(&mut self.resolution).range(RESOLUTION_DPI).speed(10).suffix(" dpi").update_while_editing(false))
+                    ui.add(egui::DragValue::new(&mut self.resolution).range(*RESOLUTION_DPI.start()..=most).speed(10).suffix(" dpi").update_while_editing(false))
                         .labelled_by(combo_label.id)
                         .on_hover_text(tr!("Any other resolution: type it here"));
                 }
             });
             ui.end_row();
-            let combo_label = ui.label(tr!("Multisampling"));
-            egui::ComboBox::from_id_salt("samples")
-                .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
-                .show_ui(ui, |ui| {
-                    for n in 1..=4u32 {
-                        ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
-                    }
-                })
-                .response
-                .labelled_by(combo_label.id)
-                .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
-            ui.end_row();
+            if self.can().samples {
+                let combo_label = ui.label(tr!("Multisampling"));
+                egui::ComboBox::from_id_salt("samples")
+                    .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
+                    .show_ui(ui, |ui| {
+                        for n in 1..=4u32 {
+                            ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
+                        }
+                    })
+                    .response
+                    .labelled_by(combo_label.id)
+                    .on_hover_text(tr!("Each line read several times and averaged: less noise in the shadows, as many times slower"));
+                ui.end_row();
+            }
             ui.label("");
             // Off where it cannot be, the choice kept for the next color film.
-            let can = self.film != Film::Bw && !self.glass;
+            let can = self.can_infrared();
             let mut ice = self.ice && can;
             let check = ui.add_enabled_ui(can, |ui| crate::widgets::checkbox(ui, &mut ice, tr!("Infrared cleaning"))).inner;
             if check.changed() {
@@ -896,6 +980,13 @@ impl ScanScreen {
                 (false, _) => tr!("{} frames", n),
             });
         }
+        if self.drawn() {
+            self.pictures_row(ui, idle);
+            if let Some(why) = self.not_ready() {
+                ui.label(why);
+            }
+            return;
+        }
         egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
             ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
         });
@@ -939,7 +1030,8 @@ impl ScanScreen {
             self.camera_controls(ui);
             return;
         }
-        ui.label(egui::RichText::new(tr!("Film in the holder or on the glass, the scanner plugged in and free.")).weak());
+        let ready = if self.can().glass { tr!("Film in the holder or on the glass, the scanner plugged in and free.") } else { tr!("Film in the holder, the scanner plugged in and free.") };
+        ui.label(egui::RichText::new(ready).weak());
         let idle = !self.busy();
         self.scanner_row(ui, tx, idle);
         let now = self.step();
@@ -964,7 +1056,7 @@ impl ScanScreen {
             self.preview_grid(ui);
             self.detection(ui);
         });
-        let what = if self.glass { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
+        let what = if self.on_glass() { tr!("Scan the glass at {} dpi and find the frames", self.preview_resolution) } else { tr!("Scan the holder at {} dpi and find the frames", self.preview_resolution) };
         let hover = keymap::hint(what, Act::Preview);
         // In the accent while it is what to do.
         let preview = if now == 3 {
@@ -975,7 +1067,13 @@ impl ScanScreen {
         if preview.on_hover_text(hover).clicked() {
             self.preview(tx, &ctx);
         }
-        if self.previewed() {
+        if self.can().pictures {
+            let hover = tr!("The holder's pictures are always at the same places: scan them at once, whole. The film holder never moves back, which can make it slip");
+            if ui.add_enabled(idle, egui::Button::new(tr!("Without a preview"))).on_hover_text(hover).clicked() {
+                self.without_preview(&ctx);
+            }
+        }
+        if self.previewed() && !self.drawn() {
             self.turn_row(ui);
         }
         step_heading(ui, 4, tr!("Frames"), now);
@@ -1120,8 +1218,8 @@ impl ScanScreen {
         let size = shown.texture.resolution_vec2();
         let size = if turned.quarters % 2 == 1 { size.yx() } else { size };
         let texture = shown.texture.id();
-        // An outdated preview is looked at, not edited.
-        let idle = !self.busy() && !stale;
+        // An outdated preview is looked at, not edited; a drawing by its ticks.
+        let idle = !self.busy() && !stale && !self.drawn();
         let (area, img, scale, resp) = canvas(ui, &mut self.zoom, size, None, (crate::rects::SCAN_FILL, None), &|_, _, _| idle);
         let painter = ui.painter_at(area);
         painter.add(turned_image(texture, img, turned, egui::Color32::from_gray(if stale { 90 } else { 255 })));
@@ -1197,6 +1295,21 @@ impl ScanScreen {
         }
         zoom_label(&painter, area, scale);
     }
+}
+
+/// The holder of `size_mm` with its pictures' windows, for one not previewed.
+fn drawing(windows: &[AreaMm], size_mm: (f64, f64)) -> egui::ColorImage {
+    /// Pixels in a mm.
+    const FINE: f64 = 4.0;
+    let size = [size_mm.0, size_mm.1].map(|v| (v * FINE).round() as usize);
+    let mut pixels = vec![egui::Color32::from_gray(20); size[0] * size[1]];
+    for &(l, t, w, h) in windows {
+        let [x0, x1, y0, y1] = [l + 0.5, l + w - 0.5, t + 0.5, t + h - 0.5].map(|v| (v * FINE).round() as usize);
+        for row in pixels.chunks_mut(size[0]).take(y1).skip(y0) {
+            row[x0..x1].fill(egui::Color32::from_gray(70));
+        }
+    }
+    egui::ColorImage::new(size, pixels)
 }
 
 /// What the preview is doing, and for how long.
@@ -1494,7 +1607,7 @@ mod tests {
     }
 
     fn two() -> Vec<Connected> {
-        ["04b8:0151@1.4", "04b8:0151@2"].map(|id| Connected { id: id.into(), name: "V850".into() }).to_vec()
+        ["04b8:0151@1.4", "04b8:0151@2"].map(|id| Connected { id: id.into(), name: "V850".into(), can: Can::ALL }).to_vec()
     }
 
     /// The frames are scanned on the preview's scanner, whatever is found
@@ -1561,6 +1674,88 @@ mod tests {
         assert_eq!(s.connected.as_deref(), Some(&two()[..]));
     }
 
+    /// Nothing is offered that the scanner refuses; what was chosen stays for
+    /// another scanner.
+    #[test]
+    fn only_what_the_scanner_can_do() {
+        use egui_kittest::{kittest::{By, Queryable}, Harness};
+        use egui::accesskit::Role;
+        let can = Can { glass: false, infrared: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true };
+        assert_eq!(resolutions(can), [500, 1000, 2000, 4000]);
+        assert_eq!(resolutions(Can::ALL), RESOLUTIONS);
+        let mut s = ScanScreen::new(work::usb_scanner());
+        (s.glass, s.samples, s.ice) = (true, 3, true);
+        s.connected = Some([two(), vec![Connected { id: "04a9:3042@3".into(), name: "FS4000US".into(), can }]].concat());
+        let a = s.args("x").unwrap();
+        assert!(a.source == FilmSourceArg::Glass && a.samples == 3);
+        s.device = Some("04a9:3042@3".into());
+        let a = s.args("x").unwrap();
+        assert!(a.source == FilmSourceArg::Holder && a.samples == 1 && !a.ice);
+        assert_eq!((s.resolution, s.resolution_read()), (2400, 2000));
+        s.custom_resolution = true;
+        assert_eq!(s.resolution_read(), 2400, "one typed is kept");
+        s.custom_resolution = false;
+        assert!(s.choices().glass && s.choices().samples == 3 && s.choices().ice);
+        let mut h = Harness::new_ui_state(|ui, s: &mut ScanScreen| {
+            s.film_grid(ui);
+            s.quality_grid(ui);
+        }, s);
+        for (device, shown) in [(Some("04a9:3042@3"), false), (None, true)] {
+            h.state_mut().device = device.map(str::to_string);
+            h.run_steps(3);
+            assert_eq!(h.query_by_label("Film on").is_some(), shown);
+            assert_eq!(h.query_by_label("Multisampling").is_some(), shown);
+        }
+        h.state_mut().device = Some("04a9:3042@3".into());
+        h.run_steps(3);
+        h.get(By::new().role(Role::ComboBox).label("Resolution")).click();
+        h.run_steps(3);
+        assert!(h.query_by_label("1000 dpi").is_some() && h.query_by_label("1200 dpi").is_none());
+        h.get_by_label("4000 dpi").click();
+        h.run_steps(3);
+        assert_eq!(h.state().args("x").unwrap().resolution, 4000);
+    }
+
+    /// The six pictures at once, one left out by its tick; a preview made on
+    /// another scanner is asked there.
+    #[test]
+    fn a_holder_not_previewed() {
+        use egui_kittest::{kittest::{By, Queryable}, Harness};
+        use egui::accesskit::Role;
+        let can = Can { pictures: true, ..Can::ALL };
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.set_folder(Some(Path::new("roll")));
+        s.lister = Arc::new(|| anyhow::bail!("not asked"));
+        s.connected = Some([vec![Connected { id: "04a9:3042@3".into(), name: "FS4000US".into(), can }], two()].concat());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut h = Harness::builder().with_size(egui::vec2(420.0, 1400.0)).build_ui_state(move |ui, s: &mut ScanScreen| s.controls(ui, &tx), s);
+        h.run_steps(3);
+        assert!(!h.state().ready());
+        h.get_by_label("Without a preview").click();
+        h.run_steps(3);
+        assert!(h.state().ready() && h.state().step() == 5);
+        assert_eq!((h.state().areas.len(), h.state().on.as_deref()), (6, Some("04a9:3042@3")));
+        let tick = |h: &mut Harness<ScanScreen>, n: &str| {
+            h.get(By::new().role(Role::CheckBox).label(n)).click();
+            h.run_steps(3);
+        };
+        let all = h.state().areas.clone();
+        tick(&mut h, "2");
+        assert_eq!(h.state().areas, [&all[..1], &all[2..]].concat());
+        tick(&mut h, "2");
+        assert_eq!(h.state().areas, all, "in the holder's order");
+        // Another film changes nothing to where they are.
+        h.state_mut().film = Film::Bw;
+        assert!(h.state().ready() && h.state().batch_seen().is_none());
+        for n in ["1", "2", "3", "4", "5", "6"] {
+            tick(&mut h, n);
+        }
+        assert_eq!(h.state().not_ready(), Some(tr!("no picture ticked")));
+        h.state_mut().device = Some("04b8:0151@2".into());
+        h.run_steps(3);
+        assert!(!h.state().ready() && h.query_by_label("Without a preview").is_none());
+    }
+
     /// The scanner is asked only when there is a choice.
     #[test]
     fn the_scanner_s_row() {
@@ -1588,7 +1783,7 @@ mod tests {
         };
         // One taken in the list, with its port when another is of its model.
         let mut s = ScanScreen::new(work::usb_scanner());
-        s.connected = Some([two(), vec![Connected { id: "04b8:013a@3".into(), name: "V600".into() }]].concat());
+        s.connected = Some([two(), vec![Connected { id: "04b8:013a@3".into(), name: "V600".into(), can: Can::ALL }]].concat());
         let (tx, _rx) = std::sync::mpsc::channel();
         let mut h = Harness::new_ui_state(move |ui, s: &mut ScanScreen| s.controls(ui, &tx), s);
         for (name, id) in [("V850, port 2", Some("04b8:0151@2")), ("V600", Some("04b8:013a@3")), ("The first found (V850, port 1.4)", None)] {

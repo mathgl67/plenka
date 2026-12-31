@@ -42,6 +42,10 @@ la vue par laquelle ce lot commence.
 | **Film sur** | **Porte-film**, ou **Vitre** pour les 8x10 et autres plan-films posés sur la vitre (mise au point sur la vitre, sans nettoyage infrarouge) |
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
 
+Seul ce que le scanner sait faire est proposé : sans vitre pour les films (V600,
+OpticFilm, FS4000US), **Film sur** n'est pas affiché, ni **Échantillons** plus bas,
+et **Résolution** donne celles du scanner (OpticFilm, FS4000US).
+
 ## 3. Aperçu
 
 | | |
@@ -54,6 +58,9 @@ Pendant ce temps, il dit ce que fait le scanner, et depuis combien de temps.
 
 Un autre film, une autre place ou un autre format choisi ensuite : l'aperçu est
 assombri, **Périmé**, et il est à refaire.
+
+**Sans aperçu** (FS4000US seulement) s'en passe : les images du porte-film sont toujours
+aux mêmes places, à cocher à l'étape suivante.
 
 **Tourner l'aperçu** (<kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd>) le montre tourné par
 quarts de tour, pour voir les images à l'endroit. À l'écran seulement : les vues
