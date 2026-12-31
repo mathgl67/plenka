@@ -36,7 +36,7 @@ enum Command {
         #[command(flatten)]
         device: DeviceArgs,
     },
-    /// Give back the film holder a Plustek OpticFilm 135 or 135i drew in
+    /// Give back the film holder a Plustek OpticFilm 135 or 135i, or a Canon FS4000US, drew in
     Eject {
         #[command(flatten)]
         device: DeviceArgs,

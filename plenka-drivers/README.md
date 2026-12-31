@@ -14,6 +14,8 @@ Plustek: the OpticFilm 135, 135i and 8200i, ported from
 [OptiScan 135](https://github.com/sasha-nordiclab/optiscan135) (MIT);
 checked against its recordings, not yet tried on a scanner.
 
+Canon: the CanoScan FS4000US (USB), from USB captures; tried on a scanner.
+
 The `mock` feature makes the scripted transport public, to test code
 that drives a scanner without one.
 

@@ -376,7 +376,7 @@ mod tests {
         let model = |set: CommandSet| plenka_drivers::MODELS.iter().find(|m| m.command_set == set);
         let esci = [CommandSet::Esci, CommandSet::Esci2];
         assert!(model(CommandSet::Esci).is_some() && speaks(model(CommandSet::Esci), &esci).is_ok() && speaks(None, &esci).is_ok());
-        for set in [CommandSet::HostBase, CommandSet::OpticFilm] {
+        for set in [CommandSet::HostBase, CommandSet::OpticFilm, CommandSet::Canon] {
             assert!(speaks(model(set), &esci[..1]).is_err());
             assert!(speaks(model(set), &esci).unwrap_err().to_string().contains("does not have"));
         }

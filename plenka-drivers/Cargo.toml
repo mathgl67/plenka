@@ -1,6 +1,6 @@
 [package]
 name = "plenka-drivers"
-description = "Open-source drivers for film scanners: Epson (ESC/I, ESC/I-2, V600) and Plustek OpticFilm"
+description = "Open-source drivers for film scanners: Epson (ESC/I, ESC/I-2, V600), Plustek OpticFilm and Canon FS4000US"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

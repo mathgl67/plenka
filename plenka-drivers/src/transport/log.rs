@@ -6,6 +6,7 @@
 //! message is told by its length and its last byte).
 
 use super::{Drain, Transport};
+use crate::canon::Wire;
 use crate::plustek::Bus;
 use crate::Result;
 use std::collections::VecDeque;
@@ -171,6 +172,35 @@ impl<T: Bus> Bus for Logged<T> {
 
     fn now(&self) -> Duration {
         self.inner.now()
+    }
+}
+
+impl<T: Wire> Wire for Logged<T> {
+    fn send(&mut self, op: u8, data: &[u8]) -> Result<()> {
+        self.log.push(format!("> {op:02x} {}", super::hex(data)));
+        self.inner.send(op, data).inspect_err(|e| self.log.push(format!("> error: {e}")))
+    }
+
+    fn ask(&mut self, op: u8, page: u8, len: usize) -> Result<Vec<u8>> {
+        let r = self.inner.ask(op, page, len);
+        self.log.push(match &r {
+            Ok(d) => format!("< {op:02x} {page:02x} {}", super::hex(d)),
+            Err(e) => format!("< {op:02x} {page:02x} error: {e}"),
+        });
+        r
+    }
+
+    fn read(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+        let r = self.inner.read(len, into);
+        self.log.push(match &r {
+            Ok(()) => format!("< {len} bytes"),
+            Err(e) => format!("< error, {len} bytes asked: {e}"),
+        });
+        r
+    }
+
+    fn sleep(&mut self, time: Duration) {
+        self.inner.sleep(time)
     }
 }
 

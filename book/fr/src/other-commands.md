@@ -126,7 +126,7 @@ et réglages.
 | `plenka list` | les scanners branchés, avec ce que prend `-d` (et, sous Windows, leur pilote) |
 | `plenka models` | les modèles que plenka connaît |
 | `plenka info` | interroge le scanner : identité, capacités, état |
-| `plenka eject` | rend le porte-film qu'un OpticFilm 135 ou 135i a entraîné |
+| `plenka eject` | rend le porte-film qu'un OpticFilm 135 ou 135i, ou un FS4000US, a entraîné |
 
 `-d VID:PID` (`--device`) choisit un scanner quand plusieurs sont branchés (`info`, `eject`,
 `scan`, `scan-frames`, `dev`). Deux du même modèle se distinguent par leur port USB, comme

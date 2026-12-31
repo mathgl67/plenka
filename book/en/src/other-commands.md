@@ -119,7 +119,7 @@ settings.
 | `plenka list` | the connected scanners, with what `-d` takes (and, on Windows, their driver) |
 | `plenka models` | the models plenka knows |
 | `plenka info` | queries the scanner: identity, capabilities, status |
-| `plenka eject` | gives back the film holder an OpticFilm 135 or 135i drew in |
+| `plenka eject` | gives back the film holder an OpticFilm 135 or 135i, or an FS4000US, drew in |
 
 `-d VID:PID` (`--device`) picks a scanner when several are connected (`info`, `eject`, `scan`,
 `scan-frames`, `dev`). Two of the same model are told apart by their USB port, as `plenka list`

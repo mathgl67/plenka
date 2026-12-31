@@ -21,7 +21,7 @@ fn exif_dates() {
 /// The Make tag is the scanner's own maker.
 #[test]
 fn the_maker_of_the_scanner() {
-    for (scanner, make) in [("Epson Perfection V850 Pro", "Epson"), ("Plustek OpticFilm 8200i", "Plustek"), ("Perfection V850", "Epson"), ("Nikon D750", "Nikon")] {
+    for (scanner, make) in [("Epson Perfection V850 Pro", "Epson"), ("Plustek OpticFilm 8200i", "Plustek"), ("Perfection V850", "Epson"), ("Nikon D750", "Nikon"), ("Canon CanoScan FS4000US", "Canon")] {
         let mut buf = Vec::new();
         write_scan(&mut buf, &image(ColorFormat::Gray8, 5, 3), &ScanMeta { scanner: Some(scanner.into()), ..Default::default() }, Compression::None).unwrap();
         let text = String::from_utf8_lossy(&buf);

@@ -16,7 +16,7 @@ pub struct FoundScanner {
 }
 
 /// List every Epson USB device, with its model profile when known, and the
-/// Plustek scanners known.
+/// Plustek and Canon scanners known.
 pub fn find_scanners() -> crate::Result<Vec<FoundScanner>> {
     let devices = nusb::list_devices().wait()?;
     Ok(devices

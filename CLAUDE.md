@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 plenka (formerly escil) is a Rust film-scanning tool, written without
-SANE; its drivers support Epson scanners and, experimentally, Plustek's OpticFilm 135, 135i and 8200i. Development targets the Perfection V850 Pro (USB 04b8:0151,
+SANE; its drivers support Epson scanners and, experimentally, Plustek's OpticFilm 135, 135i and 8200i, and Canon's FS4000US. Development targets the Perfection V850 Pro (USB 04b8:0151,
 the same scanner as the V800). The protocol code is ported from the
 LGPL-2.1 Epson Scan 2 sources, so the project is LGPL-2.1-or-later.
 - The Epson Scan 2 tarball is in `src/`, unpacked in

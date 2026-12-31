@@ -17,6 +17,7 @@ porte-films.
 | Plustek OpticFilm 135 | `07b3:1422` | expérimental, jamais essayé par plenka sur un scanner : voir [les scanners OpticFilm](#les-scanners-opticfilm-de-plustek) ; sans infrarouge |
 | Plustek OpticFilm 135i | `07b3:1436` | de même ; avec infrarouge |
 | Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | de même ; avec infrarouge, une vue à la fois |
+| Canon CanoScan FS4000US | `04a9:3042` | expérimental : un négatif couleur numérisé en USB avec son infrarouge : voir [ses particularités](#le-canon-canoscan-fs4000us) |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous en avez un, un retour est le bienvenu : [Tester votre
@@ -94,3 +95,31 @@ puis faites l'aperçu et numérisez cette vue ; déplacez le porte-film et
 refaites l'aperçu pour la suivante.
 
 L'OpticFilm 8300i n'est pas pris en charge.
+
+## Le Canon CanoScan FS4000US
+
+plenka le commande en USB, pas en SCSI, avec le porte-film pour une bande de
+six vues : poussez-le avant l'aperçu, le scanner l'entraîne. **Éjecter le
+porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
+
+> [!WARNING]
+> Sur un vieux scanner, le porte-film peut glisser en revenant des dernières
+> vues vers les premières : plenka dit que le scanner l'a perdu, ou les vues
+> sont décalées. VueScan a le même souci. Débranchez le scanner, puis :
+>
+> - regardez les deux ressorts métalliques en haut du rail : ils appuient le
+>   porte-film sur la roue dentée qui le déplace. S'ils sont détendus,
+>   retendez-les doucement ;
+> - retirez les fibres enroulées autour de cette roue.
+>
+> Poussez ensuite de nouveau le porte-film.
+
+- Il lit à 500, 1000, 2000 et 4000 dpi ; toute autre résolution est lue à la
+  suivante, puis réduite. 1000 et 4000 dpi ne sont pas encore essayés.
+- Il voit une vue à la fois : une vue panoramique à cheval sur deux fenêtres
+  ne peut pas être numérisée d'un seul tenant.
+- Son USB est lent : comptez une minute et demie pour l'aperçu, et à 2000 dpi
+  quatre minutes par vue avec son infrarouge. À 4000 dpi, l'image est quatre
+  fois plus grosse, et vient d'autant plus lentement.
+- Les diapositives et le noir et blanc ne sont pas encore essayés, et le
+  porte-diapositives n'est pas pris en charge.

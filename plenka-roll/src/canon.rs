@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! Canon's FS4000US for the rest of plenka: scanned at the resolutions of
+//! its driver, reduced here to what is asked.
+
+use crate::settings::AreaMm;
+use crate::v600::{at_resolution, on_8_bits, on_gray};
+use anyhow::{Context, Result};
+use plenka_drivers::canon::{self, Canon, Wire};
+use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
+use plenka_drivers::Scanner;
+
+/// A picture where the scanner can scan one, to check a request before the
+/// frames are found.
+pub const A_FRAME: AreaMm = (0.5, 0.5, 24.0, 36.0);
+
+/// The scan made for `req`: in color on 16 bits, whatever is asked.
+fn native(req: &ScanRequest) -> plenka_drivers::Result<ScanRequest> {
+    Ok(ScanRequest { resolution: canon::native(req.resolution)?, color: ColorFormat::Rgb48, ..req.clone() })
+}
+
+/// `img`, in color on 16 bits, as `req` asks for it.
+fn as_asked(img: Image, req: &ScanRequest) -> Image {
+    let img = if req.color.samples_per_pixel() == 1 { on_gray(img) } else { img };
+    let img = at_resolution(img, req.resolution);
+    if req.color.bits_per_sample() == 8 { Image { color: req.color, ..on_8_bits(img) } } else { img }
+}
+
+/// Whether the scanner can do `req`, with infrared or not; nothing is sent.
+pub fn check(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
+    canon::check(&native(req)?, ice)
+}
+
+/// An FS4000US that takes the resolutions the other scanners do.
+pub struct Fs4000<W: Wire>(pub Canon<W>);
+
+impl<W: Wire> Scanner for Fs4000<W> {
+    fn check(&self, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
+        check(req, ice)
+    }
+
+    /// Its holder has a window for each picture. One without film is over the
+    /// scale as color negatives are exposed; not as slides are, where it is
+    /// scanned.
+    fn windows(&self) -> Option<f32> {
+        Some(0.95)
+    }
+
+    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
+        Ok(self.0.scan_image(&native(req)?, progress)?.map(|i| as_asked(i, req)))
+    }
+
+    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
+        let images = self.0.scan_ice(&native(req)?, ir_color, lite, progress)?;
+        Ok(images.map(|(rgb, ir)| {
+            let ir = at_resolution(ir, req.resolution);
+            (as_asked(rgb, req), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir })
+        }))
+    }
+}
+
+/// The scanner behind `wire`, ready to scan the holder in it.
+pub fn open<W: Wire>(wire: W) -> Result<Fs4000<W>> {
+    let mut s = Canon::new(wire).context("the scanner does not answer: switch it off and on")?;
+    s.prepare()?;
+    Ok(Fs4000(s))
+}
+
+/// Give the holder back (`plenka eject`), in words.
+pub fn eject<W: Wire>(wire: W) -> Result<&'static str> {
+    Ok(crate::plustek::EJECTED[!Canon::new(wire)?.eject()? as usize])
+}
+
+/// What the scanner says of itself (`plenka info`): nothing moves.
+pub fn info<W: Wire>(wire: W) -> Result<String> {
+    let mut s = Canon::new(wire)?;
+    let (name, state) = (s.name()?, s.state()?);
+    let holder = match (state.holder, state.frames) {
+        (0, _) => "none".to_string(),
+        (1, 6) => "a strip of 6 pictures".to_string(),
+        (kind, n) => format!("type {kind}, {n} pictures, not known yet"),
+    };
+    Ok(format!("{name}\nfilm holder: {holder}\ncarriage at {}, focus {}\n", state.position, state.focus))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progress::tests::Recorder;
+    use crate::scanning::{check_areas, frame_request, preview, scan_batch, scan_frames_args};
+    use crate::testutil::tmp_dir;
+    use plenka_drivers::canon::simulator::{Sim, World};
+
+    /// Negatives in the holder's six windows, opaque around them.
+    fn negatives(x: f64, y: f64, c: usize) -> f64 {
+        let along = (y * 25.4) % 38.03;
+        if !(0.05..0.95).contains(&x) || !(0.3..37.0).contains(&along) {
+            return 0.0;
+        }
+        if c == 3 { 0.1 } else { 0.3 + 0.15 * (x * 9.0).sin() * (y * 7.0).cos() }
+    }
+
+    #[test]
+    fn a_strip_previewed_and_scanned() {
+        let d = tmp_dir("canon-roll");
+        let prefix = format!("{}/", d.display());
+        let world = World::new(negatives);
+        let rec = Recorder::default();
+        let mut s = open(Sim(world.clone())).unwrap();
+        let a = scan_frames_args(&["--film", "color", "-r", "250", "--ice", "-o", &prefix]).unwrap();
+        let areas = preview(&mut s, &a, &prefix, "", &rec).unwrap().areas_mm();
+        assert_eq!(areas.len(), 6, "{areas:?}");
+        for (i, a) in areas.iter().enumerate() {
+            let middle = a.1 + a.3 / 2.0;
+            assert!((middle - (38.03 * i as f64 + 18.65)).abs() < 0.8, "frame {i} at {middle}");
+        }
+        check_areas(&s, &a, &areas).unwrap();
+        let frames: Vec<_> = areas[..2].iter().enumerate().map(|(i, &area)| (area, d.join(format!("{:02}.tiff", i + 1)))).collect();
+        scan_batch(&mut s, &a, &frames, None, &a.convert_args, &rec, &mut |_| {}).unwrap();
+        let scan = crate::tiff::read(&d.join("02.tiff")).unwrap();
+        assert_eq!((scan.resolution, scan.color), (250, ColorFormat::Rgb48));
+        assert!(d.join("02-ir.tiff").exists());
+        let (_, ir) = s.scan_ice(&frame_request(&a, A_FRAME), ColorFormat::Gray8, false, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((ir.color, ir.data.len() as u32), (ColorFormat::Gray8, ir.width * ir.height));
+        // Read in color on 16 bits whatever is asked.
+        for color in [ColorFormat::Gray16, ColorFormat::Gray8, ColorFormat::Rgb24, ColorFormat::Rgb48] {
+            let i = s.scan_image(&ScanRequest { color, ..frame_request(&a, A_FRAME) }, &mut |_, _| true).unwrap().unwrap();
+            assert_eq!((i.color, i.data.len() as u32), (color, i.width * i.height * color.bytes_per_pixel()));
+        }
+    }
+
+    #[test]
+    fn its_state_in_words_and_its_holder_given_back() {
+        let world = World::new(negatives);
+        let said = info(Sim(world.clone())).unwrap();
+        assert!(said.starts_with("CANON IX-40015G 1.07\nfilm holder: a strip of 6"), "{said}");
+        world.borrow_mut().holder = (2, 4);
+        assert!(info(Sim(world.clone())).unwrap().contains("type 2, 4 pictures"));
+        assert_eq!([(); 2].map(|_| eject(Sim(world.clone())).unwrap()), crate::plustek::EJECTED);
+        assert!(info(Sim(world.clone())).unwrap().contains("holder: none"));
+        assert!(open(Sim(world)).err().unwrap().to_string().contains("no film holder"));
+    }
+}

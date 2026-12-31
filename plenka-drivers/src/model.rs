@@ -19,6 +19,9 @@ pub enum CommandSet {
     /// Plustek's OpticFilm 135, 135i and 8200i: the registers of their chip
     /// ([`crate::plustek`], `docs/plustek.md`).
     OpticFilm,
+    /// Canon's CanoScan FS4000US: SCSI commands over USB
+    /// ([`crate::canon`], `docs/fs4000.md`).
+    Canon,
 }
 
 /// Static description of a supported scanner model.
@@ -313,6 +316,19 @@ pub const MODELS: &[Model] = &[
     optic_film("Plustek OpticFilm 135", 0x1422, false),
     optic_film("Plustek OpticFilm 135i", 0x1436, true),
     optic_film("Plustek OpticFilm 8200i", 0x1825, true),
+    Model {
+        // Run on a scanner, whose holder slips (docs/fs4000.md). Its focus is searched on each picture by the driver.
+        name: "Canon CanoScan FS4000US",
+        alt_name: "IX-40015G",
+        es2_id: "",
+        vid: crate::canon::VID,
+        pid: crate::canon::PID,
+        command_set: CommandSet::Canon,
+        has_tpu: true,
+        has_ice: true,
+        has_focus: false,
+        false_cancel: false,
+    },
 ];
 
 /// Look up a known model by USB IDs.

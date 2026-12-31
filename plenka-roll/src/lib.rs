@@ -50,6 +50,7 @@ pub mod output;
 pub mod parity;
 pub mod pdf;
 pub mod perf;
+pub mod canon;
 pub mod plustek;
 pub mod presets;
 pub mod progress;

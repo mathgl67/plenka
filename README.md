@@ -42,7 +42,8 @@ step, how to do each thing, and every option.
 Tested on the **Epson Perfection V850 Pro**; the V800 is the same scanner
 for software. The V700 was tested by a user, the V600 is experimental, and
 other Epson film scanners are known but untested. Plustek's OpticFilm 135,
-135i and 8200i are experimental, not yet tried on a scanner. See [Supported
+135i and 8200i are experimental, not yet tried on a scanner; Canon's
+CanoScan FS4000US is experimental, tried with color negatives. See [Supported
 scanners](https://mathgl67.github.io/plenka/en/scanners.html). Another
 model can be added from recordings of Epson's program: see [Getting your
 scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
@@ -82,7 +83,7 @@ plenka convert 2026-014/                # by the roll's export recipes, into 202
 
 | Crate | | |
 |---|---|---|
-| [`plenka-drivers`](https://crates.io/crates/plenka-drivers) | the scanner drivers: Epson (ESC/I, ESC/I-2, V600) and Plustek OpticFilm | [docs](https://docs.rs/plenka-drivers) |
+| [`plenka-drivers`](https://crates.io/crates/plenka-drivers) | the scanner drivers: Epson (ESC/I, ESC/I-2, V600), Plustek OpticFilm and Canon FS4000US | [docs](https://docs.rs/plenka-drivers) |
 | [`plenka-filmscan`](https://crates.io/crates/plenka-filmscan) | hardware-independent processing: frame detection, negative conversion, infrared cleaning, dust | [docs](https://docs.rs/plenka-filmscan) |
 | [`plenka-roll`](https://crates.io/crates/plenka-roll) | rolls: scanning, conversion, outputs, contact sheet; shared by the command and the interface | [docs](https://docs.rs/plenka-roll) |
 | [`plenka-cli`](https://crates.io/crates/plenka-cli) | the `plenka` command | |

@@ -17,6 +17,7 @@ holders.
 | Plustek OpticFilm 135 | `07b3:1422` | experimental, never tried by plenka on a scanner: see [the OpticFilm scanners](#the-plustek-opticfilm-scanners); no infrared |
 | Plustek OpticFilm 135i | `07b3:1436` | the same; with infrared |
 | Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | the same; with infrared, one frame at a time |
+| Canon CanoScan FS4000US | `04a9:3042` | experimental: a color negative scanned by USB with its infrared: see [its particulars](#the-canon-canoscan-fs4000us) |
 
 Other Epson models are known to the code (`plenka models`) but untested.
 If you own one, a report is welcome: [Test your scanner](testing.md) says
@@ -93,3 +94,30 @@ preview and scan that frame; move the holder and preview again for the
 next one.
 
 The OpticFilm 8300i is not supported.
+
+## The Canon CanoScan FS4000US
+
+plenka drives it by USB, not by SCSI, with the holder for a strip of six
+pictures: push it in before the preview, the scanner draws it in. **Eject the
+holder** on the Scan screen, or `plenka eject`, gives it back.
+
+> [!WARNING]
+> On an old scanner, the holder can slip when it moves back from the last
+> pictures to the first ones: plenka says that the scanner lost it, or the
+> pictures are off. VueScan has the same trouble. Unplug the scanner, then:
+>
+> - look at the two metal springs at the top of the rail: they press the holder
+>   on the toothed wheel that moves it. If they are slack, tighten them gently;
+> - take off the fibres wound round that wheel.
+>
+> Then push the holder in again.
+
+- It reads 500, 1000, 2000 and 4000 dpi; any other resolution is read at the
+  next one and reduced. 1000 and 4000 dpi are not tried yet.
+- It sees one picture at a time: a panoramic picture across two windows
+  cannot be scanned in one piece.
+- Its USB is slow: count a minute and a half for the preview, and at 2000 dpi
+  four minutes for a picture with its infrared. At 4000 dpi the image is four
+  times larger, and as much slower to come.
+- Slides and black and white film are not tried yet, and the slide holder is
+  not supported.

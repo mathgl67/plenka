@@ -72,6 +72,14 @@ repository's `CLAUDE.md`.
   resolutions, and sends its requests as `Event::Ask` (the GUI shows them,
   `ASKS`, and an Eject button); frames by `frames::windows`
   (`Scanner::windows`).
+- **`canon`:** the CanoScan FS4000US (`docs/fs4000.md`), from VueScan's captures,
+  tried on a scanner. `usb` (`Wire`: SCSI commands in control transfers; the
+  port reset at the opening), `holder` (`Window`: the carriage's position and
+  the window for an area; six pictures, one seen at a time), `image` (black,
+  colors put together, half a turn), `mod` (`Canon`: `prepare`, `eject`, the
+  passes; the status of a read is asked after its image, never before).
+  `testdata/` has VueScan's commands, `simulator.rs` is public with `mock`.
+  `plenka-roll`'s `canon.rs` opens it and reduces its resolutions.
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 - **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750) and Fujifilm's (`docs/fuji.md`, an

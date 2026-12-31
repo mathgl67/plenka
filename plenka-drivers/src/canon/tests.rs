@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (C) 2026 mathgl67
+
+//! The driver against VueScan's commands, and whole scans on the simulator.
+
+use super::simulator::{Sim, World};
+use super::*;
+use crate::esci::job::gamma;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn open(w: &Rc<RefCell<World>>) -> Canon<Sim> {
+    let mut s = Canon::new(Sim(w.clone())).unwrap();
+    s.prepare().unwrap();
+    w.borrow_mut().told.clear();
+    s
+}
+
+/// The commands told since the last call, as `testdata/` writes them.
+fn told(w: &Rc<RefCell<World>>) -> Vec<String> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for c in w.borrow_mut().told.drain(..) {
+        match out.last_mut() {
+            Some((last, n)) if *last == c => *n += 1,
+            _ => out.push((c, 1)),
+        }
+    }
+    out.into_iter().map(|(c, n)| if n > 1 { format!("{c} x{n}") } else { c }).collect()
+}
+
+fn recorded(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| !l.starts_with('#')).collect()
+}
+
+fn gray(_: f64, _: f64, _: usize) -> f64 {
+    0.5
+}
+
+#[test]
+fn the_commands_of_vuescan() {
+    let w = World::new(gray);
+    let mut s = open(&w);
+    let on = &mut |_| true;
+    s.focus(&Window::whole(1)).unwrap();
+    // VueScan asks for the state once more, at the end.
+    assert_eq!(told(&w), recorded(include_str!("testdata/focus.txt"))[..10]);
+    s.pass(&Window::whole(1), 500, VISIBLE, PREVIEW_SPEED, 0x76, on).unwrap().unwrap();
+    assert_eq!(told(&w), recorded(include_str!("testdata/preview.txt"))[..14]);
+    let part = Window { position: 3000, x: 104, y: 120, width: 3744, lines: 5744 };
+    s.pass(&part, 2000, VISIBLE, FRAME_SPEED, 0x70, on).unwrap().unwrap();
+    assert_eq!(told(&w), recorded(include_str!("testdata/frame.txt"))[..14]);
+    s.pass(&part, 2000, INFRARED, INFRARED_SPEED, 0x70 - INFRARED_FOCUS, on).unwrap().unwrap();
+    assert_eq!(told(&w), recorded(include_str!("testdata/infrared.txt"))[..14]);
+}
+
+fn request(resolution: u32, area: Option<(f64, f64, f64, f64)>) -> ScanRequest {
+    ScanRequest { source: Source::Transparency, color: ColorFormat::Rgb48, resolution, area, gamma: gamma::LINEAR, film_type: FilmType::Negative, ..Default::default() }
+}
+
+fn px(i: &Image, x: usize, y: usize, c: usize) -> f64 {
+    let n = i.color.samples_per_pixel() as usize;
+    let at = 2 * ((y * i.width as usize + x) * n + c);
+    u16::from_le_bytes([i.data[at], i.data[at + 1]]) as f64
+}
+
+/// Light that tells the place.
+fn slope(x: f64, y: f64, c: usize) -> f64 {
+    if c == 3 { 0.1 } else { 0.05 + 0.3 * x + 0.05 * y }
+}
+
+#[test]
+fn a_frame_is_where_the_preview_shows_it() {
+    let w = World::new(slope);
+    let mut s = open(&w);
+    let mut last = (0, 0);
+    let whole = s.scan_image(&request(500, None), &mut |a, b| { last = (a, b); true }).unwrap().unwrap();
+    assert_eq!((whole.width, whole.height), (500, 4480));
+    assert_eq!(last.0, last.1);
+    // Every picture's light, whatever its color, at its own place.
+    let level = |x: f64, y: f64| slope(x, y, 0) * 2000.0 * 6.0 * 4.0;
+    for (x, y) in [(20, 10), (400, 700), (250, 1800), (100, 4400)] {
+        for c in 0..3 {
+            let want = level(x as f64 / 500.0, y as f64 / 500.0);
+            assert!((px(&whole, x, y, c) - want).abs() < 60.0, "{x} {y} {c}: {} for {want}", px(&whole, x, y, c));
+        }
+    }
+    let area = (0.1, 3.3, 0.8, 1.2);
+    let (rgb, ir) = s.scan_ice(&request(1000, Some(area)), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((rgb.width, rgb.height, ir.width, ir.height), (800, 1200, 800, 1200));
+    for c in 0..3 {
+        assert!((px(&rgb, 300, 500, c) - level(0.4, 3.8)).abs() < 60.0);
+    }
+    assert!((px(&ir, 300, 500, 0) - 0.1 * 2000.0 * 12.0 * 4.0 * INFRARED_GAIN).abs() < 20.0);
+    // The focus of a picture is searched once.
+    let searches = |w: &Rc<RefCell<World>>| told(w).iter().filter(|c| c.starts_with("> e0 01")).count();
+    assert_eq!(searches(&w), 1);
+    s.scan_image(&request(500, Some(area)), &mut |_, _| true).unwrap().unwrap();
+    assert_eq!(searches(&w), 0);
+    drop(s);
+    assert_eq!(w.borrow().lamp, [0, 0]);
+    assert_eq!(w.borrow().told.last().unwrap(), "> 17 00");
+}
+
+/// The passes captured, put together as the driver does, to look at:
+/// `target/fs4000/*.raw`, what the bulk pipe gave, become `.rgb` and `.ir`.
+#[test]
+#[ignore = "needs the captures"]
+fn captured_images() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/fs4000");
+    for (file, gain, colors, to) in [("frame.raw", 1.0, &[0, 1, 2][..], "rgb"), ("infrared.raw", INFRARED_GAIN, &[0], "ir")] {
+        let data = std::fs::read(dir.join(file)).unwrap();
+        let raw = Raw { data: &data, dark: 40, width: 1872, step: 2 };
+        assert_eq!(raw.lines(), 2864);
+        let black = raw.black();
+        assert!(black.iter().zip([225.0, 331.0, 357.0]).all(|(b, w): (&f64, f64)| (b - w).abs() < 20.0), "{black:?}");
+        let mut out = raw.turned(gain, colors);
+        if colors.len() == 1 {
+            image::even_out(&mut out, raw.width, 2000);
+        }
+        std::fs::write(dir.join(file).with_extension(to), out).unwrap();
+    }
+}
+
+#[test]
+fn a_scan_cancelled_is_ended() {
+    let w = World::new(gray);
+    let mut s = open(&w);
+    for req in [request(500, None), request(500, Some((0.0, 0.0, 0.5, 0.5)))] {
+        assert!(s.scan_image(&req, &mut |_, _| false).unwrap().is_none());
+        assert_eq!(told(&w).last().unwrap(), "> e4 01");
+    }
+    // In the infrared.
+    let req = request(500, Some((0.0, 0.0, 0.5, 0.5)));
+    assert!(s.scan_ice(&req, ColorFormat::Gray16, false, &mut |a, b| 2 * a <= b).unwrap().is_none());
+}
+
+#[test]
+fn a_scanner_busy_or_failing() {
+    let w = World::new(gray);
+    (w.borrow_mut().busy, w.borrow_mut().started) = (3, true);
+    let mut s = open(&w);
+    assert_eq!(s.state().unwrap(), State { holder: 1, frames: 6, position: 0, focus: 0x76 });
+    for code in [0x1c, 0x1d] {
+        w.borrow_mut().fails = Some((9, 0x80, code));
+        assert_eq!(s.state().unwrap().holder, 1, "a holder put in or taken out is news, not a failure");
+    }
+    for (sense, said) in [((4, 1, 2), "sense 4 01 02"), ((9, 0x80, 0x1d), "push it in again")] {
+        w.borrow_mut().fails = Some(sense);
+        let e = s.scan_image(&request(500, Some((0.0, 0.0, 0.5, 0.5))), &mut |_, _| true).unwrap_err();
+        assert!(e.to_string().contains(said), "{e}");
+    }
+    w.borrow_mut().busy = usize::MAX;
+    assert!(matches!(s.state(), Err(Error::Busy)));
+}
+
+#[test]
+fn holders() {
+    let w = World::new(gray);
+    let mut s = Canon::new(Sim(w.clone())).unwrap();
+    w.borrow_mut().holder = (2, 4);
+    assert!(s.prepare().unwrap_err().to_string().contains("type 2, 4 pictures"));
+    assert!(s.eject().unwrap() && !s.eject().unwrap());
+    assert!(s.prepare().unwrap_err().to_string().contains("no film holder"));
+}
+
+#[test]
+fn what_it_cannot_do() {
+    let area = Some((0.0, 0.0, 0.9, 1.4));
+    let ok = request(2000, area);
+    assert!(check(&ok, true).is_ok() && check(&request(500, None), false).is_ok());
+    for (req, ice) in [
+        (request(500, None), true),
+        (request(2000, None), false),
+        (request(300, area), false),
+        (request(500, Some((0.0, 0.0, 0.9, 5.0))), false),
+        (ScanRequest { source: Source::Flatbed, ..ok.clone() }, false),
+        (ScanRequest { samples: 2, ..ok.clone() }, false),
+        (ScanRequest { color: ColorFormat::Rgb24, ..ok.clone() }, false),
+    ] {
+        assert!(check(&req, ice).is_err(), "{req:?}");
+    }
+    assert_eq!([1, 500, 600, 4000].map(|r| native(r).unwrap()), [500, 500, 1000, 4000]);
+    assert!(native(0).is_err() && native(4800).is_err());
+}

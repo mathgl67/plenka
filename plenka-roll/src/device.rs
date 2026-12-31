@@ -6,7 +6,7 @@
 
 use crate::progress::Report;
 use crate::settings::AreaMm;
-use crate::{plustek, v600};
+use crate::{canon, plustek, v600};
 use anyhow::{bail, Context, Result};
 use plenka_drivers::esci::job::{gamma, ColorFormat, FilmType, ScanRequest, Source};
 use plenka_drivers::esci::Esci;
@@ -14,6 +14,7 @@ use plenka_drivers::esci2::parse::write_tree;
 use plenka_drivers::esci2::{Dict, Esci2};
 use plenka_drivers::transport::{Drain, Trace, Transport, UsbTransport};
 use plenka_drivers::plustek::{Bus, OpticFilm, UsbBus};
+use plenka_drivers::canon::{UsbWire, Wire};
 use plenka_drivers::hostbase::firmware::Firmware;
 use plenka_drivers::hostbase::{self, HostBase};
 use plenka_drivers::{CommandSet, Scanner};
@@ -222,17 +223,27 @@ fn film_bus(s: &plenka_drivers::FoundScanner) -> Result<(OpticFilm, Box<dyn Bus>
     Ok((of, if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(bus)) } else { Box::new(bus) }))
 }
 
+/// The USB of an FS4000US, recorded and printed as [`transport`] does.
+fn canon_wire(s: &plenka_drivers::FoundScanner) -> Result<Box<dyn Wire>> {
+    let name = s.model.map_or("unknown", |m| m.name);
+    let wire = crate::support::EXCHANGES.record(name, UsbWire::open(&s.info).with_context(|| open_hint(s))?);
+    Ok(if std::env::var_os("PLENKA_TRACE").is_some() { Box::new(Trace(wire)) } else { Box::new(wire) })
+}
+
 /// `plenka eject`: give the film holder back.
 pub fn eject(device: Option<&str>, r: &dyn Report) -> Result<&'static str> {
     let found = plenka_drivers::find_scanners()?;
     let i = pick_film(&found.iter().map(Place::of).collect::<Vec<_>>(), device, r)?;
     let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
+    if scanner.model.is_some_and(|m| m.command_set == CommandSet::Canon) {
+        return canon::eject(canon_wire(&scanner)?);
+    }
     let (model, bus) = film_bus(&scanner)?;
     plustek::eject(model, bus)
 }
 
 fn is_film(m: &plenka_drivers::Model) -> bool {
-    m.command_set == CommandSet::OpticFilm
+    matches!(m.command_set, CommandSet::OpticFilm | CommandSet::Canon)
 }
 
 /// Open the USB transport. Set PLENKA_TRACE=1 to print every exchange.
@@ -316,6 +327,7 @@ pub fn session(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result
             let (model, bus) = film_bus(scanner)?;
             Ok(Box::new(plustek::open(model, bus, r)?))
         }
+        Some(CommandSet::Canon) => Ok(Box::new(canon::open(canon_wire(scanner)?)?)),
         _ => bail!("plenka cannot scan with this scanner yet"),
     }
 }
@@ -523,6 +535,9 @@ fn info_of(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<Str
     if set == CommandSet::OpticFilm {
         let (model, bus) = film_bus(scanner)?;
         return plustek::info(model, bus);
+    }
+    if set == CommandSet::Canon {
+        return canon::info(canon_wire(scanner)?);
     }
     if set == CommandSet::HostBase {
         return hostbase_info(&mut HostBase::new(transport(scanner, r)?));

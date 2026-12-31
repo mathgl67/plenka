@@ -195,8 +195,8 @@ pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeAr
 /// What a scan asks of the scanner: a scanner plenka can drive, with a
 /// transparency unit for film and Digital ICE for `--ice`.
 pub fn check_scanner(model: Option<&plenka_drivers::Model>, source: SourceArg, ice: bool) -> Result<()> {
-    let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase | CommandSet::OpticFilm)) else {
-        bail!("scanning is only implemented for ESC/I scanners, the V600 and Plustek's OpticFilm 135, 135i and 8200i so far");
+    let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase | CommandSet::OpticFilm | CommandSet::Canon)) else {
+        bail!("scanning is only implemented for ESC/I scanners, the V600, Plustek's OpticFilm 135, 135i and 8200i and Canon's FS4000US so far");
     };
     if m.command_set != CommandSet::Esci && source != SourceArg::Holder {
         bail!("plenka scans only film in the holder with the {} (--source holder)", m.name);
@@ -218,6 +218,9 @@ fn check_request(model: Option<&plenka_drivers::Model>, req: &ScanRequest, ice: 
     if let Some(film) = model.and_then(crate::plustek::of) {
         crate::plustek::check(film, req, ice)?;
     }
+    if model.is_some_and(|m| m.command_set == CommandSet::Canon) {
+        crate::canon::check(req, ice)?;
+    }
     Ok(())
 }
 
@@ -225,7 +228,10 @@ fn check_request(model: Option<&plenka_drivers::Model>, req: &ScanRequest, ice: 
 fn check_frames_request(model: Option<&plenka_drivers::Model>, a: &ScanFramesArgs) -> Result<()> {
     check_scanner(model, a.source.source(), a.ice)?;
     check_request(model, &preview_request(a), false)?;
-    let probe = model.and_then(crate::plustek::of).map_or((40.0, 40.0, 24.0, 36.0), crate::plustek::a_frame);
+    let probe = match model {
+        Some(m) if m.command_set == CommandSet::Canon => crate::canon::A_FRAME,
+        _ => model.and_then(crate::plustek::of).map_or((40.0, 40.0, 24.0, 36.0), crate::plustek::a_frame),
+    };
     check_request(model, &frame_request(a, probe), a.ice)
 }
 
