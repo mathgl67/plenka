@@ -255,6 +255,8 @@ pub struct ScanScreen {
     job: Option<Job>,
     /// What the person has to do for the work to go on.
     asked: Option<&'static str>,
+    /// The holder the frames are placed on, if it is one of those known.
+    placed_on: Option<plenka_drivers::scanner::Pictures>,
     /// The scanner's lamp is waited for.
     warming: bool,
     cancel: Arc<AtomicBool>,
@@ -310,6 +312,7 @@ impl ScanScreen {
             job: None,
             asked: None,
             warming: false,
+            placed_on: None,
             cancel: Arc::new(AtomicBool::new(false)),
             status: None,
             opener,
@@ -525,7 +528,8 @@ impl ScanScreen {
                 self.job = None;
                 match r {
                     Ok(p) => {
-                        let HolderPreview { image, dpi, areas, black, fits, scanner, device, path } = *p;
+                        let HolderPreview { image, dpi, areas, black, fits, pictures, scanner, device, path } = *p;
+                        self.placed_on = pictures;
                         (self.scanner, self.on) = (scanner, Some(device));
                         self.fits = areas.iter().copied().zip(fits).collect();
                         let [w, h] = image.resolution();
@@ -650,28 +654,38 @@ impl ScanScreen {
         let all = self.connected.as_deref().unwrap_or_default();
         let Some(one) = self.used(all).filter(|c| c.can.pictures).cloned() else { return };
         self.areas = self.usual_pictures();
-        let size_mm = (holder::WIDTH as f64 / holder::DPI as f64 * 25.4, holder::height() as f64 / holder::DPI as f64 * 25.4);
+        self.placed_on = Some(self.holder().pictures());
+        let size_mm = (holder::WIDTH as f64 / holder::DPI as f64 * 25.4, self.holder().height() as f64 / holder::DPI as f64 * 25.4);
         let texture = ctx.load_texture("holder-preview", drawing(&self.areas, size_mm), egui::TextureOptions::LINEAR);
         self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path: None });
         (self.scanner, self.on) = (Some(one.name), Some(one.id));
         (self.fits, self.black, self.selected, self.zoom, self.status) = (Vec::new(), None, None, Zoom::default(), None);
     }
 
+    /// The holder drawn: slides are in theirs. An uncut strip of them takes a
+    /// preview.
+    fn holder(&self) -> &'static holder::Holder {
+        if self.film == Film::Slide { &holder::SLIDES } else { &holder::STRIP }
+    }
+
     /// The holder's pictures for the format chosen.
     fn usual_pictures(&self) -> Vec<AreaMm> {
-        let p = holder::pictures();
-        scanning::in_mm(if self.frame_size == "xpan" { &p.wide } else { &p.areas })
+        let p = self.holder().pictures();
+        scanning::in_mm(if self.frame_size == "xpan" && !p.wide.is_empty() { &p.wide } else { &p.areas })
     }
 
     /// Which of the holder's pictures are scanned, ticked.
     fn pictures_row(&mut self, ui: &mut egui::Ui, idle: bool) {
-        let p = holder::pictures();
+        let p = self.holder().pictures();
         ui.label(tr!("Pictures of the holder"));
         ui.add_enabled_ui(idle, |ui| ui.horizontal_wrapped(|ui| {
             for (i, area) in scanning::in_mm(&p.areas).into_iter().enumerate() {
                 self.picture_tick(ui, area, (i + 1).to_string());
             }
         }));
+        if p.wide.is_empty() {
+            return;
+        }
         let hint = tr!("A picture as long as two, such as an XPan's: scanned in three pieces, put together");
         ui.label(tr!("Panoramic, over two")).on_hover_text(hint);
         ui.add_enabled_ui(idle, |ui| ui.horizontal_wrapped(|ui| {
@@ -710,13 +724,13 @@ impl ScanScreen {
                 // The preview's, or none: the frames are placed on that one.
                 a.device.device = self.on.clone();
                 if self.drawn() {
-                    self.black = (self.film != Film::Bw).then(|| holder::pictures().black);
+                    self.black = (self.film != Film::Bw).then(|| self.holder().pictures().black);
                 }
                 self.running = Some((prefix.clone(), first));
                 self.job = Some(Job::Frames { at: 0, count: self.areas.len(), percent: 0.0, written: 0 });
                 self.status = None;
                 let to = self.job_report(tx, ctx);
-                work::scan_frames(self.opener.clone(), a, self.areas.clone(), first, prefix, to);
+                work::scan_frames(self.opener.clone(), a, self.areas.clone(), self.placed_on.clone(), first, prefix, to);
             }
             Err(e) => self.status = Some(Err(format!("{e:#}"))),
         }
@@ -865,6 +879,7 @@ impl ScanScreen {
 
     /// The film, its place and its format.
     fn film_grid(&mut self, ui: &mut egui::Ui) {
+        let holder = self.holder();
         egui::Grid::new("scan-film").num_columns(2).min_col_width(84.0).show(ui, |ui| {
             let combo_label = ui.label(tr!("Film"));
             egui::ComboBox::from_id_salt("film").selected_text(self.film.name()).show_ui(ui, |ui| {
@@ -899,6 +914,9 @@ impl ScanScreen {
             }
             ui.end_row();
         });
+        if self.drawn() && holder != self.holder() {
+            self.without_preview(ui.ctx());
+        }
     }
 
     /// The preview's resolution.
@@ -1500,7 +1518,7 @@ mod tests {
         let areas = vec![(1.0, 1.0, 56.0, 56.0), (1.0, 60.0, 56.0, 56.0), (1.0, 120.0, 56.0, 30.0)];
         let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
         let fits = vec![Fit::Found, Fit::Blank, Fit::Found];
-        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, fits, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() }))), &ctx).ok().unwrap();
+        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, fits, pictures: None, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() }))), &ctx).ok().unwrap();
         assert!(s.takes().unwrap().contains(" in all") && !s.takes().unwrap().contains("Time"));
         // The last one short, the second blank; one moved was looked at.
         assert_eq!(s.doubts(), [(1, DOUBTS[1]), (2, DOUBTS[0])]);
@@ -1580,7 +1598,7 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), fits: Vec::new(), scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() })));
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), fits: Vec::new(), pictures: None, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() })));
         s.job = Some(waiting());
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
@@ -1677,7 +1695,7 @@ mod tests {
         };
         let previewed = |s: &mut ScanScreen| {
             let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
-            let p = HolderPreview { image, dpi: 1.0, areas: vec![(1.0, 1.0, 24.0, 36.0)], black: None, fits: vec![Fit::Found], scanner: Some("V850".into()), device: "04b8:0151@2".into(), path: PathBuf::new() };
+            let p = HolderPreview { image, dpi: 1.0, areas: vec![(1.0, 1.0, 24.0, 36.0)], black: None, fits: vec![Fit::Found], pictures: None, scanner: Some("V850".into()), device: "04b8:0151@2".into(), path: PathBuf::new() };
             s.receive(Msg::HolderPreview(Ok(Box::new(p))), &egui::Context::default()).ok().unwrap();
         };
         // The first found, which was the second one: kept for the frames,
@@ -1759,6 +1777,48 @@ mod tests {
         h.get_by_label("4000 dpi").click();
         h.run_steps(3);
         assert_eq!(h.state().args("x").unwrap().resolution, 4000);
+    }
+
+    /// Slides are in a holder of four, without panoramic pictures; one holder
+    /// put in for another is told before anything is scanned.
+    #[test]
+    fn slides_not_previewed() {
+        use egui_kittest::{kittest::Queryable, Harness};
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.set_folder(Some(Path::new("roll")));
+        s.lister = Arc::new(|| anyhow::bail!("not asked"));
+        let can = Can { pictures: true, ..Can::ALL };
+        s.connected = Some(vec![Connected { id: "04a9:3042@3".into(), name: "FS4000US".into(), can }]);
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut h = Harness::builder().with_size(egui::vec2(420.0, 1400.0)).build_ui_state(move |ui, s: &mut ScanScreen| s.controls(ui, &tx), s);
+        h.run_steps(3);
+        h.get_by_label("Without a preview").click();
+        h.run_steps(3);
+        assert_eq!((h.state().areas.len(), h.query_by_label("1+2").is_some()), (6, true));
+        // Another film: another holder drawn.
+        h.get(egui_kittest::kittest::By::new().role(egui::accesskit::Role::ComboBox).label("Film")).click();
+        h.run_steps(3);
+        h.get_by_label(Film::Slide.name()).click();
+        h.run_steps(3);
+        assert_eq!((h.state().areas.len(), h.query_by_label("1+2").is_some(), h.state().ready()), (4, false, true));
+        assert_eq!(h.state().placed_on, Some(holder::SLIDES.pictures()));
+        // The format of panoramic pictures changes nothing there.
+        h.state_mut().frame_size = "xpan".into();
+        assert_eq!(h.state().usual_pictures().len(), 4);
+        // The scanner of the tests has no such holder.
+        let other = scanning::check_holder(&NoHolder, h.state().placed_on.as_ref());
+        assert!(other.unwrap_err().to_string().contains("another film holder"));
+        scanning::check_holder(&NoHolder, None).unwrap();
+    }
+
+    struct NoHolder;
+    impl plenka_drivers::Scanner for NoHolder {
+        fn scan_image(&mut self, _: &plenka_drivers::esci::job::ScanRequest, _: plenka_drivers::esci::job::Progress<'_>) -> plenka_drivers::Result<Option<plenka_drivers::esci::job::Image>> {
+            Ok(None)
+        }
+        fn scan_ice(&mut self, _: &plenka_drivers::esci::job::ScanRequest, _: plenka_drivers::esci::job::ColorFormat, _: bool, _: plenka_drivers::esci::job::Progress<'_>) -> plenka_drivers::Result<Option<(plenka_drivers::esci::job::Image, plenka_drivers::esci::job::Image)>> {
+            Ok(None)
+        }
     }
 
     /// The holder is given back before any preview, and after one stopped, not

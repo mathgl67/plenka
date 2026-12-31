@@ -265,6 +265,14 @@ pub fn check_areas(s: &dyn Scanner, a: &ScanFramesArgs, areas: &[AreaMm]) -> Res
     Ok(())
 }
 
+/// Whether the holder in `s` is still the one the frames were placed on.
+pub fn check_holder(s: &dyn Scanner, placed_on: Option<&plenka_drivers::scanner::Pictures>) -> Result<()> {
+    if placed_on.is_some_and(|p| s.pictures().as_ref() != Some(p)) {
+        bail!("another film holder is in the scanner: make a preview of it");
+    }
+    Ok(())
+}
+
 /// `plenka scan`; `x` comes from `plenka dev scan`.
 pub fn scan_command(a: &ScanArgs, x: &Experiments, r: &dyn Report) -> Result<()> {
     check_scan_options(a.source, a.film, a.mode, a.ice)?;
@@ -486,10 +494,13 @@ pub fn parse_pictures(s: &str) -> std::result::Result<Chosen, String> {
 
 /// Those of `all` that `which` names, mm, in the holder's order: it never
 /// moves back.
-fn chosen(which: &Chosen, all: &plenka_drivers::scanner::Pictures) -> Result<Vec<AreaMm>> {
+pub(crate) fn chosen(which: &Chosen, all: &plenka_drivers::scanner::Pictures) -> Result<Vec<AreaMm>> {
     let n = all.areas.len();
     if let Some(most) = which.alone.0.iter().map(|(_, to)| *to).chain(which.pairs.iter().map(|a| a + 1)).find(|&most| most as usize > n) {
         bail!("--pictures: the holder has {n} pictures, not {most}");
+    }
+    if all.wide.is_empty() && !which.pairs.is_empty() {
+        bail!("--pictures: this holder has a bar between its pictures, no panoramic one fits");
     }
     let alone = in_mm(&all.areas).into_iter().zip(1..).filter(|(_, n)| which.alone.contains(*n));
     let wide = in_mm(&all.wide).into_iter().zip((1..).step_by(2)).filter(|(_, n)| which.pairs.contains(n));

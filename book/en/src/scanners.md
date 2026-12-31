@@ -98,7 +98,7 @@ The OpticFilm 8300i is not supported.
 ## The Canon CanoScan FS4000US
 
 plenka drives it by USB, not by SCSI, with the holder for a strip of six
-pictures: push it in before the preview, the scanner draws it in. **Eject the
+pictures or the one for four mounted slides: push it in before the preview, the scanner draws it in. **Eject the
 holder** on the Scan screen, or `plenka eject`, gives it back.
 
 > [!WARNING]
@@ -138,5 +138,7 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
   half: the grain is finer, with little more detail than at 2000.
 - Stop a scan with plenka's own button or Ctrl+C, once. Killed in the middle, plenka can
   leave the scanner without an answer: switch it off and on.
-- Slides and black and white film are not tried yet, and the slide holder is
-  not supported.
+- Four mounted slides are scanned in the slide holder: put them in with their long
+  side along the holder, the scanner sees no more than 25 mm across. Choose the film
+  **Slide**: **Without a preview** then takes the four places (`--pictures 1-4`). This
+  holder was tried empty, not with slides yet.

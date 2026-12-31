@@ -41,10 +41,10 @@ fn the_commands_of_vuescan() {
     let w = World::new(gray);
     let mut s = open(&w);
     let on = &mut |_| true;
-    s.focus(&Window::whole(1)).unwrap();
+    s.focus(&STRIP.whole(1)).unwrap();
     // VueScan asks for the state once more, at the end.
     assert_eq!(told(&w), recorded(include_str!("testdata/focus.txt"))[..10]);
-    s.pass(&Window::whole(1), 500, VISIBLE, PREVIEW_SPEED, 0x76, on).unwrap().unwrap();
+    s.pass(&STRIP.whole(1), 500, VISIBLE, PREVIEW_SPEED, 0x76, on).unwrap().unwrap();
     assert_eq!(told(&w), recorded(include_str!("testdata/preview.txt"))[..14]);
     let part = Window { position: 3000, x: 104, y: 120, width: 3744, lines: 5744 };
     s.pass(&part, 2000, VISIBLE, FRAME_SPEED, 0x70, on).unwrap().unwrap();
@@ -171,7 +171,7 @@ fn a_scan_left_in_the_middle_is_ended() {
     let w = World::new(gray);
     let left = || {
         let mut s = open(&w);
-        s.read_pass(&Window::whole(0), 500, VISIBLE, PREVIEW_SPEED, 0x76, &mut |_| false).unwrap();
+        s.read_pass(&STRIP.whole(0), 500, VISIBLE, PREVIEW_SPEED, 0x76, &mut |_| false).unwrap();
         // Killed: nothing is told to the scanner.
         std::mem::forget(s);
     };
@@ -210,17 +210,43 @@ fn a_scanner_that_answers_nothing_is_left_alone() {
 fn holders() {
     let w = World::new(gray);
     let mut s = Canon::new(Sim(w.clone())).unwrap();
+    w.borrow_mut().holder = (3, 1);
+    assert!(s.prepare().unwrap_err().to_string().contains("type 3, 1 pictures"));
     w.borrow_mut().holder = (2, 4);
-    assert!(s.prepare().unwrap_err().to_string().contains("type 2, 4 pictures"));
+    s.prepare().unwrap();
+    assert_eq!(s.holder(), &holder::SLIDES);
     assert!(s.eject().unwrap() && !s.eject().unwrap());
     assert!(s.prepare().unwrap_err().to_string().contains("no film holder"));
+}
+
+/// Each slide at its place, black between them; the carriage only goes
+/// forward.
+#[test]
+fn slides_previewed_and_scanned() {
+    let w = World::new(slope);
+    w.borrow_mut().holder = (2, 4);
+    let mut s = open(&w);
+    told(&w);
+    let positive = |area| ScanRequest { film_type: FilmType::Positive, across_windows: true, ..request(500, area) };
+    let whole = s.scan_image(&positive(None), &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((whole.width, whole.height), (500, 4383));
+    let level = |x: f64, y: f64| slope(x, y, 0) * 2000.0 * 2.0 * 4.0;
+    for (y, seen) in [(10, true), (900, false), (1300, true), (2100, false), (2500, true), (4300, true)] {
+        let want = if seen { level(0.5, y as f64 / 500.0) } else { 0.0 };
+        assert!((px(&whole, 250, y, 1) - want).abs() < 60.0, "{y}: {} for {want}", px(&whole, 250, y, 1));
+    }
+    let moves: Vec<String> = told(&w).into_iter().filter(|c| c.starts_with("> e6 0104")).collect();
+    assert_eq!(moves, ["> e6 0104022a00", "> e6 0104053400", "> e6 0104083e00", "> e6 01040b4800"]);
+    let (rgb, ir) = s.scan_ice(&positive(Some((0.0, 4.9, 1.0, 1.4))), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+    assert_eq!((rgb.height, ir.height), (700, 700));
+    assert!((px(&rgb, 250, 300, 1) - level(0.5, 5.5)).abs() < 60.0);
 }
 
 #[test]
 fn what_it_cannot_do() {
     let area = Some((0.0, 0.0, 0.9, 1.4));
     let ok = request(2000, area);
-    assert!(check(&ok, true).is_ok() && check(&request(500, None), false).is_ok());
+    assert!(check(&ok, true, &STRIP).is_ok() && check(&request(500, None), false, &STRIP).is_ok());
     for (req, ice) in [
         (request(500, None), true),
         (request(2000, None), false),
@@ -230,7 +256,7 @@ fn what_it_cannot_do() {
         (ScanRequest { samples: 2, ..ok.clone() }, false),
         (ScanRequest { color: ColorFormat::Rgb24, ..ok.clone() }, false),
     ] {
-        assert!(check(&req, ice).is_err(), "{req:?}");
+        assert!(check(&req, ice, &STRIP).is_err(), "{req:?}");
     }
     assert_eq!([1, 500, 600, 4000].map(|r| native(r).unwrap()), [500, 500, 1000, 4000]);
     assert!(native(0).is_err() && native(4800).is_err());

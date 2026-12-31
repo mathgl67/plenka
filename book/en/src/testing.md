@@ -18,7 +18,7 @@ send back one or two files.
 | **Perfection 4870**, **4990 Photo**, **GT-X970** | Steps 1 to 6 with a color negative, **Infrared cleaning** ticked. On the 4990, if you can, once more with **Film on** set to **Glass** |
 | **Expression 1680**, **10000XL**, **11000XL**, **12000XL** | Steps 1 to 6, with the transparency unit (the lamp for film) mounted |
 | **Plustek OpticFilm 135**, **135i**, **8200i** | Steps 1 to 6, after reading [what is particular to them](scanners.md#the-plustek-opticfilm-scanners). **Infrared cleaning** ticked on the 135i and the 8200i, unticked on the 135 |
-| **Canon CanoScan FS4000US** | A strip of slides or of black and white film: only color negatives were tried |
+| **Canon CanoScan FS4000US** | Slides, mounted or in a strip: only negatives were tried, in color and in black and white |
 | **Perfection V600** | Nothing is needed: it works. A real slide, or a frame at 1600 or 6400 dpi, would still be welcome |
 | **Perfection V700**, **V750**, **V800**, **V850** | Nothing: they are tested |
 

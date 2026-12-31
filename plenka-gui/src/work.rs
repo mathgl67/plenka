@@ -8,6 +8,7 @@
 use crate::i18n::tr;
 use eframe::egui;
 use eframe::egui::Color32;
+use plenka_drivers::scanner::Pictures;
 use plenka_roll::convert::{self, AnalysisCache, Measured, Proxy, RollAnalysis, RollFrame};
 use plenka_roll::device::Connected;
 use plenka_roll::perf;
@@ -1260,6 +1261,8 @@ pub struct HolderPreview {
     pub areas: Vec<AreaMm>,
     /// How each was found.
     pub fits: Vec<plenka_filmscan::frames::Fit>,
+    /// The holder's pictures, when they are always at the same places.
+    pub pictures: Option<Pictures>,
     /// The scanner's model.
     pub scanner: Option<String>,
     /// What `--device` calls it: the frames are scanned on this one.
@@ -1330,7 +1333,7 @@ pub fn scan_preview(open: Opener, list: Lister, mut a: ScanFramesArgs, prefix: S
             }
             let Session { scanner: mut s, model, id } = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, fits: p.detection.fits, scanner: model.map(str::to_string), device: id, path: p.path }))
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, fits: p.detection.fits, pictures: s.pictures(), scanner: model.map(str::to_string), device: id, path: p.path }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });
@@ -1346,7 +1349,7 @@ pub fn eject(device: Option<String>, to: ToApp) {
 
 /// Scan `areas` (mm in the holder) as frames `first`, `first + 1`… of the
 /// roll at `prefix` (`files::roll_file`), never over an earlier scan.
-pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u32, prefix: String, to: ToApp) {
+pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, placed_on: Option<Pictures>, first: u32, prefix: String, to: ToApp) {
     std::thread::spawn(move || {
         let result = guarded(|| {
             let path = |i: usize| plenka_roll::files::roll_file(&prefix, &format!("{:02}.tiff", first + i as u32));
@@ -1355,6 +1358,7 @@ pub fn scan_frames(open: Opener, a: ScanFramesArgs, areas: Vec<AreaMm>, first: u
                 anyhow::bail!("{} already exists", p.display());
             }
             let Session { scanner: mut s, model, .. } = open(&a, &to)?;
+            scanning::check_holder(s.as_ref(), placed_on.as_ref())?;
             scanning::check_areas(s.as_ref(), &a, &areas)?;
             scanning::scan_batch(s.as_mut(), &a, &frames, model, &a.convert_args, &to, &mut |step| match step {
                 BatchStep::Begins(i) => {
@@ -1483,7 +1487,7 @@ mod tests {
         let prefix = d.join("r").display().to_string();
         let open: Opener = Arc::new(|_, _| panic!("not opened"));
         let a = crate::scan::ScanScreen::new(open.clone()).args(&prefix).unwrap();
-        scan_frames(open, a, vec![(0.0, 0.0, 10.0, 10.0); 2], 1, prefix, to);
+        scan_frames(open, a, vec![(0.0, 0.0, 10.0, 10.0); 2], None, 1, prefix, to);
         let Msg::ScanDone(Err(e)) = next(&rx) else { panic!("refused") };
         assert!(e.ends_with("r-02.tiff already exists"), "{e}");
     }
@@ -1499,7 +1503,7 @@ mod tests {
         let d = plenka_roll::testutil::tmp_dir("gui-work-panics");
         let prefix = d.join("r").display().to_string();
         let args = || crate::scan::ScanScreen::new(open.clone()).args(&prefix).unwrap();
-        scan_frames(open.clone(), args(), vec![(0.0, 0.0, 10.0, 10.0)], 1, prefix.clone(), to.clone());
+        scan_frames(open.clone(), args(), vec![(0.0, 0.0, 10.0, 10.0)], None, 1, prefix.clone(), to.clone());
         let Msg::ScanDone(Err(e)) = next(&rx) else { panic!("a scan failed") };
         told(&e);
         scan_preview(open.clone(), usb_scanners(), args(), prefix.clone(), String::new(), to.clone());

@@ -10,7 +10,7 @@ use crate::pieces::joined;
 use crate::settings::AreaMm;
 use crate::v600::{at_resolution, on_8_bits, on_gray};
 use anyhow::{Context, Result};
-use plenka_drivers::canon::{self, holder::Pieces, Canon, Wire};
+use plenka_drivers::canon::{self, holder::{Holder, Pieces}, Canon, Wire};
 use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
 use plenka_drivers::scanner::Pictures;
 use plenka_drivers::Scanner;
@@ -31,12 +31,18 @@ fn as_asked(img: Image, req: &ScanRequest) -> Image {
     if req.color.bits_per_sample() == 8 { Image { color: req.color, ..on_8_bits(img) } } else { img }
 }
 
-/// Whether the scanner can do `req`, with infrared or not; nothing is sent.
+/// Whether the scanner can do `req`, with infrared or not, the holder in it not
+/// known; nothing is sent.
 pub fn check(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
+    let [strip, slides] = canon::holder::HOLDERS;
+    check_in(strip, req, ice).or_else(|e| check_in(slides, req, ice).map_err(|_| e))
+}
+
+fn check_in(holder: &Holder, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
     let req = native(req)?;
-    match pieces(&req)? {
-        Some((parts, area)) => (0..parts.tops.len()).try_for_each(|i| canon::check(&ScanRequest { area: Some(parts.area(i, area)), ..req.clone() }, ice)),
-        None => canon::check(&req, ice),
+    match pieces(holder, &req)? {
+        Some((parts, area)) => (0..parts.tops.len()).try_for_each(|i| canon::check(&ScanRequest { area: Some(parts.area(i, area)), ..req.clone() }, ice, holder)),
+        None => canon::check(&req, ice, holder),
     }
 }
 
@@ -44,9 +50,9 @@ pub fn check(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
 type Area = (f64, f64, f64, f64);
 
 /// The pieces of a panoramic picture, and its area.
-fn pieces(req: &ScanRequest) -> plenka_drivers::Result<Option<(Pieces, Area)>> {
+fn pieces(holder: &Holder, req: &ScanRequest) -> plenka_drivers::Result<Option<(Pieces, Area)>> {
     let Some(area) = req.area else { return Ok(None) };
-    Ok(Pieces::of(area)?.map(|p| (p, area)))
+    Ok(holder.pieces(area)?.map(|p| (p, area)))
 }
 
 /// An FS4000US that takes the resolutions the other scanners do, and what was
@@ -72,7 +78,7 @@ impl<W: Wire> Fs4000<W> {
     /// its infrared with `ice`; a panoramic one piece by piece, the holder
     /// only moving forward.
     fn picture(&mut self, req: &ScanRequest, ice: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Option<Image>)>> {
-        let Some((parts, area)) = pieces(req)? else { return self.piece(req, ice, progress) };
+        let Some((parts, area)) = pieces(self.0.holder(), req)? else { return self.piece(req, ice, progress) };
         let (mut seen, mut infrared) = (Vec::new(), Vec::new());
         let n = parts.tops.len() as u64;
         for i in 0..n {
@@ -114,23 +120,21 @@ impl<W: Wire> Fs4000<W> {
 
 impl<W: Wire> Scanner for Fs4000<W> {
     fn check(&self, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
-        check(req, ice)
+        check_in(self.0.holder(), req, ice)
     }
 
-    /// Its holder has a window for each picture. One without film is over the
-    /// scale as color negatives are exposed; not as slides are, where it is
-    /// scanned.
+    /// Its holders have a window for each picture.
     fn windows(&self) -> Option<f32> {
-        Some(0.95)
+        Some(self.0.holder().open)
     }
 
     fn pictures(&self) -> Option<Pictures> {
-        Some(canon::holder::pictures())
+        Some(self.0.holder().pictures())
     }
 
     fn warm_up(&mut self, req: &ScanRequest, more: &mut dyn FnMut() -> bool) -> plenka_drivers::Result<bool> {
         let mut req = native(req)?;
-        if let Some((parts, area)) = pieces(&req)? {
+        if let Some((parts, area)) = pieces(self.0.holder(), &req)? {
             req.area = Some(parts.area(0, area));
         }
         self.0.warm_up(&req, more)
@@ -266,11 +270,44 @@ mod tests {
         assert!(run(&["--pictures", "7+8"], "color").unwrap_err().contains("the holder has 6 pictures, not 8"));
         assert!(run(&["--pictures", "7"], "color").unwrap_err().contains("the holder has 6 pictures, not 7"));
         // Each window is the scanner's own, whole.
-        let p = canon::holder::pictures();
-        for (area, at) in p.areas.iter().zip(canon::holder::POSITIONS) {
-            let w = canon::holder::Window::of(*area).unwrap();
-            assert_eq!((w.position, w.x, w.width), (at, 0, canon::holder::WIDTH));
+        let p = canon::holder::STRIP.pictures();
+        for (area, at) in p.areas.iter().zip(canon::holder::STRIP.positions) {
+            let w = canon::holder::STRIP.window(*area).unwrap();
+            assert_eq!((w.position, w.x, w.width), (*at, 0, canon::holder::WIDTH));
         }
+    }
+
+    /// Mounted slides in the holder of four, the third place empty.
+    #[test]
+    fn slides_previewed_and_scanned() {
+        fn mounted(x: f64, y: f64, c: usize) -> f64 {
+            let (slide, along) = ((y * 25.4 / 61.75) as usize, (y * 25.4) % 61.75);
+            match () {
+                // As much as the real one gives without film.
+                _ if slide == 2 => 3.0,
+                _ if !(0.06..0.95).contains(&x) || !(1.4..36.0).contains(&along) => 0.0,
+                _ if c == 3 => 0.1,
+                _ => 0.3 + 0.2 * (x * 9.0).sin() * (y * 7.0).cos(),
+            }
+        }
+        let d = tmp_dir("canon-slides");
+        let prefix = format!("{}/", d.display());
+        let world = World::new(mounted);
+        world.borrow_mut().holder = (2, 4);
+        let rec = Recorder::default();
+        let mut s = open(Sim(world)).unwrap();
+        let a = scan_frames_args(&["--film", "slide", "-r", "250", "--ice", "-o", &prefix]).unwrap();
+        let areas = preview(&mut s, &a, &prefix, "", &rec).unwrap().areas_mm();
+        let tops: Vec<i32> = areas.iter().map(|a| ((a.1 + a.3 / 2.0 - 18.7) / 61.75).round() as i32).collect();
+        assert!(tops == [0, 1, 3] && areas.iter().all(|a| (33.0..38.0).contains(&a.3)), "{areas:?}");
+        check_areas(&s, &a, &areas).unwrap();
+        let frames: Vec<_> = areas.iter().enumerate().map(|(i, &area)| (area, d.join(format!("{:02}.tiff", i + 1)))).collect();
+        scan_batch(&mut s, &a, &frames, None, &a.convert_args, &rec, &mut |_| {}).unwrap();
+        assert!(d.join("03.tiff").exists() && d.join("03-ir.tiff").exists());
+        // No panoramic picture over two mounts.
+        let pictures = |which: &str| crate::scanning::chosen(&crate::scanning::parse_pictures(which).unwrap(), &s.pictures().unwrap());
+        assert_eq!(pictures("1-4").unwrap().len(), 4);
+        assert!(pictures("1+2").unwrap_err().to_string().contains("bar between"));
     }
 
     /// A panoramic picture over two windows: one image, as if seen at once.
@@ -371,7 +408,7 @@ mod tests {
             let image = crate::tiff::read(Path::new(path)).unwrap();
             for size in ["auto", "xpan"] {
                 let a = scan_frames_args(if size == "auto" { &["--film", "color", "-r", "500"][..] } else { &["--film", "color", "-r", "500", "--frame-size", "xpan"][..] }).unwrap();
-                let found = crate::scanning::frames_of_holder(&image, &a, 0.95, Some(&canon::holder::pictures()));
+                let found = crate::scanning::frames_of_holder(&image, &a, 0.95, Some(&canon::holder::STRIP.pictures()));
                 println!("{path} {size}: {:?}", found.frames.iter().map(|f| f.to_mm(image.resolution as f64)).collect::<Vec<_>>());
             }
         }

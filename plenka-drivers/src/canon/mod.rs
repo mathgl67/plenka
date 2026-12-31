@@ -17,7 +17,7 @@ pub use usb::{UsbWire, Wire};
 
 use crate::esci::job::{ColorFormat, FilmType, Image, Progress, ScanRequest, Source};
 use crate::{Error, Result, Scanner};
-use holder::{Window, DPI, LINES, WIDTH};
+use holder::{Holder, Window, DPI, LINES, STRIP, WIDTH};
 use image::Raw;
 use std::time::Duration;
 
@@ -101,7 +101,7 @@ const BAND: (u32, u32) = (2400, 1000);
 /// The film holder in the scanner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct State {
-    /// 0: none; 1: the strip of six.
+    /// 0: none; else [`Holder::kind`].
     pub holder: u8,
     pub frames: u8,
     pub position: u16,
@@ -111,6 +111,8 @@ pub struct State {
 /// An FS4000US.
 pub struct Canon<W: Wire> {
     wire: W,
+    /// The one in the scanner, once [`Canon::prepare`]d.
+    holder: &'static Holder,
     /// The carriage's position and the focus found there.
     focused: Option<(u16, u16)>,
     /// It let a command without an answer: it is told nothing more.
@@ -129,8 +131,9 @@ pub fn native(dpi: u32) -> Result<u32> {
     holder::RESOLUTIONS.into_iter().find(|&r| r >= dpi).ok_or_else(|| Error::Invalid(format!("{dpi} dpi: this scanner scans at {DPI} dpi at most")))
 }
 
-/// Whether it can do `req`, at a resolution of its own; nothing is sent.
-pub fn check(req: &ScanRequest, ice: bool) -> Result<()> {
+/// Whether it can do `req` in `holder`, at a resolution of its own; nothing is
+/// sent.
+pub fn check(req: &ScanRequest, ice: bool, holder: &Holder) -> Result<()> {
     let invalid = |m: &str| Err(Error::Invalid(m.into()));
     if req.source != Source::Transparency {
         return invalid("this scanner scans only film in its holder");
@@ -145,7 +148,7 @@ pub fn check(req: &ScanRequest, ice: bool) -> Result<()> {
         return invalid("this scanner reads each line once (--samples 1)");
     }
     match req.area {
-        Some(area) => Window::of(area).map(|_| ()),
+        Some(area) => holder.window(area).map(|_| ()),
         None if ice => invalid("infrared needs an area: one picture at a time"),
         None if req.resolution > 1000 => invalid("the whole holder is scanned at 1000 dpi at most"),
         None => Ok(()),
@@ -155,7 +158,7 @@ pub fn check(req: &ScanRequest, ice: bool) -> Result<()> {
 impl<W: Wire> Canon<W> {
     /// The scanner behind `wire`, checked to be one that is known.
     pub fn new(wire: W) -> Result<Canon<W>> {
-        let mut s = Canon { wire, focused: None, mute: false, lit: None, warm: false };
+        let mut s = Canon { wire, holder: &STRIP, focused: None, mute: false, lit: None, warm: false };
         let name = s.name()?;
         if !name.contains("IX-40015") {
             return Err(Error::Protocol(format!("an unknown scanner: {name}")));
@@ -238,13 +241,20 @@ impl<W: Wire> Canon<W> {
         })
     }
 
+    /// The film holder in the scanner.
+    pub fn holder(&self) -> &'static Holder {
+        self.holder
+    }
+
     /// Take the scanner, a holder it knows in it.
     pub fn prepare(&mut self) -> Result<()> {
         self.take()?;
         match self.state()? {
-            State { holder: 1, frames: 6, .. } => Ok(()),
             State { holder: 0, .. } => Err(Error::Invalid("no film holder in the scanner: push it in until the scanner draws it, then try again".into())),
-            s => Err(Error::Invalid(format!("this film holder is not known yet (type {}, {} pictures): plenka scans the holder of a strip of six", s.holder, s.frames))),
+            s => {
+                self.holder = Holder::told(s.holder, s.frames).ok_or_else(|| Error::Invalid(format!("this film holder is not known yet (type {}, {} pictures): plenka scans those of a strip of six and of four slides", s.holder, s.frames)))?;
+                Ok(())
+            }
         }
     }
 
@@ -289,7 +299,7 @@ impl<W: Wire> Canon<W> {
         if let Some((_, f)) = self.focused.filter(|f| f.0 == w.position) {
             return Ok(f);
         }
-        self.aim(w.focus_at(), VISIBLE, &window(&Window::whole(0), DPI), PREVIEW_SPEED)?;
+        self.aim(self.holder.focus_for(w), VISIBLE, &window(&self.holder.whole(0), DPI), PREVIEW_SPEED)?;
         let ([a, b], [c, d]) = (FOCUS_FROM.to_be_bytes(), FOCUS_TO.to_be_bytes());
         self.send(op::FOCUS, &[1, 0, 0, 0, a, b, c, d])?;
         let found = self.state()?.focus;
@@ -301,7 +311,7 @@ impl<W: Wire> Canon<W> {
     /// Scan `area` with the focus just found: the next piece of a picture,
     /// which has the same size only so.
     pub fn focus_kept(&mut self, area: (f64, f64, f64, f64)) -> Result<()> {
-        let position = Window::of(area)?.position;
+        let position = self.holder.window(area)?.position;
         self.focused = self.focused.map(|(_, f)| (position, f));
         Ok(())
     }
@@ -359,14 +369,15 @@ impl<W: Wire> Canon<W> {
     /// The whole holder, picture by picture; black between them, but in the
     /// openings with `across_windows`.
     fn whole(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
-        let dpi = req.resolution;
+        let (dpi, holder) = (req.resolution, self.holder);
         let width = (WIDTH * dpi / DPI) as usize;
-        let height = Window::whole(5).first_line(dpi) + (holder::SEEN * dpi / DPI) as usize;
+        let last = holder.whole(holder.positions.len() - 1);
+        let height = holder.first_line(&last, dpi) + (holder::SEEN * dpi / DPI) as usize;
         let mut out = vec![0; width * height * 6];
         // In the carriage's order: it only goes forward.
-        let windows: Vec<(Window, bool)> = (0..6).flat_map(|i| {
-            let after = (req.across_windows && i % 2 == 0).then(|| (Window::after(i), true));
-            [Some((Window::whole(i), false)), after].into_iter().flatten()
+        let windows: Vec<(Window, bool)> = (0..holder.positions.len()).flat_map(|i| {
+            let after = (req.across_windows && holder.paired && i % 2 == 0).then(|| (holder.after(i), true));
+            [Some((holder.whole(i), false)), after].into_iter().flatten()
         }).collect();
         let total = windows.iter().map(|(w, _)| pass_bytes(w, dpi)).sum();
         let (mut done, mut across) = (0, Vec::new());
@@ -374,7 +385,7 @@ impl<W: Wire> Canon<W> {
             let Some((data, dark)) = self.pass(&w, dpi, VISIBLE, PREVIEW_SPEED, USUAL_FOCUS, &mut |n| progress(done + n, total))? else { return Ok(None) };
             done += pass_bytes(&w, dpi);
             let part = Raw { data: &data, dark, width, step: DPI / dpi }.turned(gain(req, PREVIEW_SPEED), &[0, 1, 2]);
-            let at = w.first_line(dpi) * width * 6;
+            let at = holder.first_line(&w, dpi) * width * 6;
             if over { across.push((at, part)) } else { out[at..at + part.len()].copy_from_slice(&part) }
         }
         // Over the ends of both windows.
@@ -386,7 +397,7 @@ impl<W: Wire> Canon<W> {
 
     /// A picture, and its infrared with `ice`.
     fn frame(&mut self, req: &ScanRequest, area: (f64, f64, f64, f64), ice: bool, progress: Progress<'_>) -> Result<Option<(Image, Option<Image>)>> {
-        let (dpi, w) = (req.resolution, Window::of(area)?);
+        let (dpi, w) = (req.resolution, self.holder.window(area)?);
         let focus = self.focus(&w)?;
         let one = pass_bytes(&w, dpi);
         let total = one * (1 + ice as u64);
@@ -450,18 +461,18 @@ fn exposure(speed: u8) -> [u8; 38] {
 
 impl<W: Wire> Scanner for Canon<W> {
     fn check(&self, req: &ScanRequest, ice: bool) -> Result<()> {
-        check(req, ice)
+        check(req, ice, self.holder)
     }
 
     /// The focus is searched meanwhile. Not for the whole holder: its frames
     /// are found whatever the light.
     fn warm_up(&mut self, req: &ScanRequest, more: &mut dyn FnMut() -> bool) -> Result<bool> {
-        check(req, false)?;
+        check(req, false, self.holder)?;
         let Some(area) = req.area else { return Ok(true) };
         if !more() {
             return Ok(false);
         }
-        let w = Window::of(area)?;
+        let w = self.holder.window(area)?;
         self.focus(&w)?;
         if self.warm {
             while self.lit.is_some_and(|lit| self.wire.now().saturating_sub(lit) < AFTER_INFRARED) {
@@ -486,7 +497,7 @@ impl<W: Wire> Scanner for Canon<W> {
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
-        check(req, false)?;
+        check(req, false, self.holder)?;
         match req.area {
             None => self.whole(req, progress),
             Some(area) => Ok(self.frame(req, area, false, progress)?.map(|(rgb, _)| rgb)),
@@ -495,7 +506,7 @@ impl<W: Wire> Scanner for Canon<W> {
 
     /// The infrared on 16 bits, whatever `ir_color`.
     fn scan_ice(&mut self, req: &ScanRequest, _ir_color: ColorFormat, _lite: bool, progress: Progress<'_>) -> Result<Option<(Image, Image)>> {
-        check(req, true)?;
+        check(req, true, self.holder)?;
         let Some(area) = req.area else { return Err(Error::Invalid("infrared needs an area".into())) };
         Ok(self.frame(req, area, true, progress)?.and_then(|(rgb, ir)| Some((rgb, ir?))))
     }

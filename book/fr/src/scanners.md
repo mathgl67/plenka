@@ -99,7 +99,7 @@ L'OpticFilm 8300i n'est pas pris en charge.
 ## Le Canon CanoScan FS4000US
 
 plenka le commande en USB, pas en SCSI, avec le porte-film pour une bande de
-six vues : poussez-le avant l'aperçu, le scanner l'entraîne. **Éjecter le
+six vues ou celui pour quatre diapositives montées : poussez-le avant l'aperçu, le scanner l'entraîne. **Éjecter le
 porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
 
 > [!WARNING]
@@ -141,5 +141,7 @@ porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
   minutes et demie : le grain est plus fin, avec à peine plus de détails qu'à 2000.
 - Arrêtez une numérisation avec le bouton de plenka ou Ctrl+C, une seule fois. Tué au
   milieu, plenka peut laisser le scanner muet : éteignez-le et rallumez-le.
-- Les diapositives et le noir et blanc ne sont pas encore essayés, et le
-  porte-diapositives n'est pas pris en charge.
+- Quatre diapositives montées se numérisent dans le porte-diapositives : mettez leur
+  grand côté dans le sens du porte-film, le scanner ne voit que 25 mm en travers.
+  Choisissez le film **Diapositive** : **Sans aperçu** prend alors les quatre places
+  (`--pictures 1-4`). Ce porte-film a été essayé vide, pas encore avec des diapositives.

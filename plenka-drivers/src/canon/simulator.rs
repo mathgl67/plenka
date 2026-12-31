@@ -4,7 +4,7 @@
 //! An FS4000US that answers as the real one, for the tests: it panics at a
 //! command out of what VueScan's captures have.
 
-use super::holder::{COLOR_LINES, DPI, FOCUS_AT, LINES, POSITIONS, SEEN, WIDTH};
+use super::holder::{Holder, COLOR_LINES, DPI, LINES, SEEN, WIDTH};
 use super::{op, Wire};
 use crate::{Error, Result};
 use std::cell::RefCell;
@@ -79,6 +79,10 @@ impl World {
         if self.cold { 1.0 - 0.1 * (-self.warmth.as_secs_f64() / 35.0).exp() } else { 1.0 }
     }
 
+    fn held(&self) -> &'static Holder {
+        Holder::told(self.holder.0, self.holder.1).expect("a holder known")
+    }
+
     fn dpi(&self) -> u32 {
         self.window[0]
     }
@@ -94,7 +98,7 @@ impl World {
         let power = if self.lamp == [1, 0] { self.power() } else { 1.0 };
         let step = DPI / self.dpi();
         let [_, x0, y0, width, lines] = self.window;
-        let top = (self.position as f64 - POSITIONS[0] as f64) * 12.5;
+        let top = (self.position as f64 - self.held().positions[0] as f64) * 12.5;
         self.image.clear();
         self.sent = 0;
         for line in 0..lines / step {
@@ -144,7 +148,8 @@ impl Wire for Sim {
             (op::LAMP, 2) => w.lamp = [d[0], d[1]],
             (op::MOVE, 5) if d[1] == 1 => w.holder = (0, 0),
             (op::MOVE, 5) => {
-                assert!((FOCUS_AT[0]..=POSITIONS[5]).contains(&word(2)), "a move to {}", word(2));
+                let known = w.held();
+                assert!((known.focus_at[0]..=*known.positions.last().unwrap()).contains(&word(2)), "a move to {}", word(2));
                 w.position = word(2);
             }
             (op::WINDOW, 72) => {
