@@ -527,7 +527,7 @@ impl ScanScreen {
             }
             Msg::Watched { path, result } => return Ok(self.picture_came(&path, result)),
             Msg::WatchDone(r) => self.watched(r),
-            Msg::Camera(t) => self.camera_told(t),
+            Msg::Camera(t) => self.camera_told(*t),
             Msg::ScanDone(r) => {
                 self.running = None;
                 let written = match self.job.take() {
@@ -987,14 +987,18 @@ impl ScanScreen {
         }
     }
 
-    /// Whether the panel has a [`ScanScreen::foot`]: a scanner, and a roll.
+    /// Whether the panel has a [`ScanScreen::foot`]: a scanner, and a roll; or a camera driven.
     pub fn has_foot(&self) -> bool {
-        !self.camera.chosen && self.folder.is_some()
+        if self.camera.chosen { self.driving() } else { self.folder.is_some() }
     }
 
     /// Under the panel, always in sight however long it is: the Scan button, what
     /// the scan is doing and how it ended.
     pub fn foot(&mut self, ui: &mut egui::Ui, tx: &std::sync::mpsc::Sender<Msg>) {
+        if self.camera.chosen {
+            self.tether_foot(ui);
+            return;
+        }
         let ctx = ui.ctx().clone();
         let text = match self.areas.len() {
             0 => tr!("Scan the frames").to_string(),

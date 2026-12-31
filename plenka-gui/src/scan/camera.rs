@@ -138,6 +138,9 @@ impl ScanScreen {
             self.status = Some(Ok(tr!("{}: in the roll already", name)));
         }
         let (n, scan) = done.scans.into_iter().next()?;
+        if let Some(t) = &mut self.camera.tether {
+            (t.last.frame, t.last.picture) = (Some((n, scan.clone())), None);
+        }
         *taken += 1;
         self.status = None;
         let warning = done.saturated.contains(&n).then(|| tr!("Frame {}: the film saturates the camera, expose less", n));
@@ -189,7 +192,6 @@ impl ScanScreen {
     pub(super) fn camera_controls(&mut self, ui: &mut egui::Ui) {
         if self.driving() {
             self.tether_controls(ui);
-            self.status_line(ui);
             return;
         }
         let of = [
@@ -220,7 +222,7 @@ impl ScanScreen {
         self.status_line(ui);
     }
 
-    fn status_line(&self, ui: &mut egui::Ui) {
+    pub(super) fn status_line(&self, ui: &mut egui::Ui) {
         match &self.status {
             Some(Ok(s)) => {
                 ui.label(s);

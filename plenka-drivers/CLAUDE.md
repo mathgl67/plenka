@@ -82,8 +82,9 @@ repository's `CLAUDE.md`.
   answers are lost); `data.rs`: the camera's answers read, `Dial`, `Picture`;
   `nikon.rs`: `Nikon` (`to_memory`, `shoot`, `arrived`, `fetch`; `take_control`, `choices`,
   `set`: the exposure; `live_view`, `magnify`, `seen` (`View`), `move_focus`, `autofocus`; `close` puts back what
-  `change` changed). No operation that erases is written there, and none is to be.
-  `fuji.rs`: `Fuji`: a live view's picture is deleted for the next one to come; `saved` deletes a
+  `change` changed; the exposure preview, written in live view only, is put back by `live_view`).
+  No operation that erases is written there, and none is to be.
+  `fuji.rs`: `Fuji`: the apertures are the lens' (`lens_apertures`), not the camera's list; a live view's picture is deleted for the next one to come; `saved` deletes a
   picture there only if released from here (`ours`), safe on the computer, and in a store of fixed
   RAM: never anything else, never on a card (the user's rule, 2026-12-29). Never its autofocus.
   Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, on the same `Wire`. `plenka-roll`'s `camera.rs` writes the pictures to a

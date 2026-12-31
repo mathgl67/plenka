@@ -20,7 +20,7 @@ mod focus;
 mod trial;
 mod view;
 
-pub use exposure::{Levels, Verdict, AIM, PARTS, STOPS, WELL};
+pub use exposure::{step, Levels, Verdict, AIM, PARTS, STOPS, WELL};
 pub use focus::Found;
 pub use trial::{parse_time, trial, Trial};
 pub use view::Seen;
@@ -52,6 +52,11 @@ pub enum Do {
 pub struct State {
     pub model: String,
     pub battery: String,
+    /// Its exposure mode (`M`), and the one it had before plenka took the exposure over.
+    pub mode: String,
+    pub was: String,
+    /// It changes the ISO by itself, and could not be kept from it.
+    pub auto_iso: bool,
     pub dials: Vec<(Dial, Choices)>,
 }
 
@@ -63,8 +68,8 @@ pub enum Told {
     Shooting(bool),
     /// A picture is in this file.
     Taken(PathBuf),
-    /// How the last picture, or a test, is exposed.
-    Levels(Levels),
+    /// How the last picture is exposed; `test`: one taken for that alone.
+    Levels { levels: Levels, test: bool },
     /// The focus is being searched.
     Searching,
     Searched(Found),
@@ -128,9 +133,10 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     std::fs::create_dir_all(to).with_context(|| format!("create {}", to.display()))?;
     camera.to_memory()?;
     camera.raw_only()?;
+    let was = setting(&camera.settings()?, "mode");
     camera.take_control()?;
     let (measured, levels) = std::sync::mpsc::channel();
-    let mut s = Session { camera, to, r, tell, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured };
+    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured };
     s.state()?;
     // Without live view (its battery low, too warm), it still takes pictures.
     s.live = refused(s.camera.live_view(true), s.tell)?.is_some();
@@ -152,7 +158,7 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
         }
         while let Ok((test, l)) = levels.try_recv() {
             match l {
-                Ok(l) => (s.tell)(Told::Levels(l)),
+                Ok(levels) => (s.tell)(Told::Levels { levels, test }),
                 Err(e) if test => (s.tell)(Told::Trouble(format!("the picture cannot be measured: {e:#}"))),
                 // Its import tells what is wrong with it.
                 Err(_) => {}
@@ -185,6 +191,8 @@ struct Session<'a> {
     to: &'a Path,
     r: &'a dyn Report,
     tell: &'a mut dyn FnMut(Told),
+    /// Its mode before the session.
+    was: String,
     print: Print,
     /// What is magnified.
     wide: Option<u32>,
@@ -314,7 +322,7 @@ impl Session<'_> {
             s => {
                 self.changed = false;
                 if let Some(s) = refused(s, self.tell)? {
-                    (self.tell)(Told::State(s));
+                    (self.tell)(Told::State(State { was: self.was.clone(), ..s }));
                 }
             }
         }
@@ -441,8 +449,15 @@ fn refused<T>(result: std::result::Result<T, Error>, tell: &mut dyn FnMut(Told))
 
 fn state(camera: &mut dyn Tethered) -> std::result::Result<State, Error> {
     let dials = [Dial::Aperture, Dial::Shutter, Dial::Iso].into_iter().map(|d| Ok((d, camera.choices(d)?))).collect::<std::result::Result<_, Error>>()?;
-    let battery = camera.settings()?.into_iter().find(|s| s.name == "battery").map(|s| s.value).unwrap_or_default();
-    Ok(State { model: camera.info().model.clone(), battery, dials })
+    let all = camera.settings()?;
+    let (battery, mode) = (setting(&all, "battery"), setting(&all, "mode"));
+    let auto_iso = setting(&all, ptp::AUTO_ISO_NAME) == "on";
+    Ok(State { model: camera.info().model.clone(), battery, was: mode.clone(), mode, auto_iso, dials })
+}
+
+/// The setting `name` in words; empty: the camera does not tell it.
+fn setting(all: &[ptp::Setting], name: &str) -> String {
+    all.iter().find(|s| s.name == name).map(|s| s.value.clone()).unwrap_or_default()
 }
 
 /// The value of `all` nearest to `to`, in stops.

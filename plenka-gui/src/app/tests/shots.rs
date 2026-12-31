@@ -744,9 +744,20 @@ fn pictures_of_the_camera() {
         h.step();
     }
     use plenka_roll::camera::{Found, Told};
-    h.state_mut().scan.camera_told(Told::Levels(super::import::levels(-2.1, false)));
+    h.state_mut().scan.camera_told(Told::Levels { levels: super::import::levels(-2.1, false), test: true });
     h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
     shoot(&mut h, &out, "camera-driven");
+    // Ready: both parts folded, a frame taken.
+    h.state_mut().scan.camera_told(Told::Levels { levels: super::import::levels(-0.6, false), test: true });
+    h.run_steps(3);
+    h.get_by_label_contains("Take frame").click();
+    wait(&mut h, "the picture", |a| a.frames.len() == 3 && a.frames[2].texture.is_some() && a.scan.last_taken().is_none());
+    h.state_mut().scan.camera_told(Told::Levels { levels: super::import::levels(-0.6, false), test: false });
+    shoot(&mut h, &out, "camera-taken");
+    h.state_mut().scan.camera_told(Told::Levels { levels: super::import::levels(-0.1, false), test: false });
+    h.state_mut().scan.camera_told(Told::Searched(Found::Lost));
+    h.state_mut().scan.camera_told(Told::AtTheEnd);
+    shoot(&mut h, &out, "camera-troubles");
     h.state_mut().scan.stop();
     wait(&mut h, "the end", |a| !a.scan.watching());
     h.state_mut().scan.camera.driven = false;

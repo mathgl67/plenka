@@ -23,7 +23,7 @@ const QUALITY: u16 = 0xD018;
 const MAGNIFIER: u16 = 0xD01B;
 /// The apertures of the lens mounted, a text: `200,220,250`.
 const LENS_APERTURES: u16 = 0xD38D;
-/// The live view as bright as the picture: 1 as libgphoto2 found it; not tried.
+/// The live view as bright as the picture: 1, as an X-T3 has it.
 const EXPOSURE_PREVIEW: u16 = 0xD359;
 const FOCUS_PLACE: u16 = 0xD171;
 /// Who has the settings: 1 the camera, 2 the computer.
@@ -314,7 +314,8 @@ impl<B: Bus> Tethered for Fuji<B> {
         let has = |c: &Self, p: u16| c.info.properties.contains(&p);
         if has(self, EXPOSURE_MODE) {
             let v = Reader(&self.ptp.value(EXPOSURE_MODE)?).u16()?;
-            all.push(Setting { name: "mode", value: mode(v) });
+            // Its own number for P.
+            all.push(Setting { name: "mode", value: mode(if v == 6 { 2 } else { v }) });
         }
         for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
             // Not all are in its list, though it has them.
@@ -584,7 +585,7 @@ mod tests {
         let mut c = Fuji::open(FujiCamera::default()).unwrap();
         assert!(c.can_shoot());
         let all: Vec<String> = c.settings().unwrap().iter().map(|s| format!("{} {}", s.name, s.value)).collect();
-        assert_eq!(all, ["mode 0x0006", "shutter 1/100 s", "aperture f/2.2", "ISO automatic", "focus AF-C"]);
+        assert_eq!(all, ["mode P", "shutter 1/100 s", "aperture f/2.2", "ISO automatic", "focus AF-C"]);
         c.close().unwrap();
         assert!(c.ptp.bus.written.is_empty());
     }

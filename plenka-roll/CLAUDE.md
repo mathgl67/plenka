@@ -221,8 +221,8 @@ a library (the GUI is to use it too).
   pictures go to `waiting_room` (`.plenka/camera`, refused when a link: they are removed once
   imported) until they are scans, those of a session cut short being imported by the next
   (`left_there`). `camera/view.rs`: `Print`, the live view as a positive. `camera/trial.rs`:
-  `plenka dev camera`.
-  `camera/exposure.rs`: `Levels`, a picture's raw values (`raw::levels`, on a thread of its
+  `plenka dev camera` (`--probe`: whether the live view and the meter follow the exposure).
+  `camera/exposure.rs`: `step`, a dial's next value by stops of light; `Levels`, a picture's raw values (`raw::levels`, on a thread of its
   own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
   picture without keeping it. `camera/focus.rs`: `search`, the lens moved to both sides of the
   sharpest place, ending always by the same way (its motor has play).

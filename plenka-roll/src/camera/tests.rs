@@ -37,6 +37,8 @@ fn a_camera_driven() {
     assert_eq!(left_there(&room), taken);
     assert_eq!((taken.len(), std::fs::read(&taken[0]).unwrap()), (1, b"raw".to_vec()));
     assert_eq!((last.model.as_str(), last.battery.as_str(), end), ("D750", "80%", true));
+    // Its dial is on A.
+    assert_eq!((last.mode.as_str(), last.was.as_str(), last.auto_iso), ("M", "A", false));
     assert_eq!(last.dials.iter().map(|(_, c)| c.now).collect::<Vec<_>>(), [800, 1 << 16 | 60, 100]);
     assert_eq!(shooting, [true, false]);
 }
@@ -105,7 +107,7 @@ fn the_camera_plugged_in() {
             Told::State(s) => now_on = s,
             Told::Shooting(on) => println!("{now:.1} s: shooting {on}"),
             Told::Taken(p) => println!("{now:.1} s: {}", p.display()),
-            Told::Levels(l) => {
+            Told::Levels { levels: l, .. } => {
                 let stops = |s: &Vec<f32>| s.chunks(PARTS).map(|p| (p.iter().sum::<f32>() * 100.0).round()).collect::<Vec<_>>();
                 println!("{now:.1} s: clear {}, burnt {}, {:?}, {:?} {:?}", l.clear, l.burnt, l.verdict(0.0), l.exposure, l.spread.each_ref().map(stops));
                 left -= 1;

@@ -21,6 +21,11 @@ PTP on the Still Image interface, as [Nikon's](nikon.md), but other operations:
 - **Settings:** mode `0x500E` (1 is M), aperture `0x5007`, time `0x500D` (microseconds), ISO
   `0x500F`, with their choices in M. 0.05 s each, but only with the priority to the computer and
   once more when it says it is busy.
+- **Apertures:** the choices of `0x5007` are f/1.2 to f/22 with any lens; `0xD38D` has the lens' own, a
+  text (`200,220,...,1600` for a 18 mm f/2). The times over 60 s are codes, `64000030` to `64000120`:
+  left out. The mode 6 is P. No light meter was found.
+- **Exposure preview:** `0xD359` = 1, as it was: the live view follows the speed (mean of the JPEG 1,
+  3, 11, 33 at 1/60, 1/15, 1/4 and 1 s).
 - **Live view:** `0x101C` starts it, `0x1018` with that transaction's number ends it; the object
   `0x80000001` is a JPEG of 640 x 480, black above and under the picture. The camera keeps
   the first one, and gives it again and again until it is deleted (`0x100B`): then 60 a
