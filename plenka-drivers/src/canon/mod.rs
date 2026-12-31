@@ -335,6 +335,7 @@ impl<W: Wire> Canon<W> {
         // The row of the sensor for red sees the infrared best.
         let mut ir = image(seen, ColorFormat::Gray16, INFRARED_GAIN, &[0]);
         image::even_out(&mut ir.data, ir.width as usize, dpi);
+        ir.data = image::laid_over(&ir.data, ir.width as usize, DPI / dpi, WIDTH - w.x - w.width);
         Ok(Some((rgb, Some(ir))))
     }
 }

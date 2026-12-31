@@ -32,6 +32,7 @@
 //! - [`zone`]: masks (circle, gradient, brush) and what they change.
 //! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
+pub mod align;
 mod bilinear;
 pub mod border;
 pub mod color;

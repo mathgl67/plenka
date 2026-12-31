@@ -116,6 +116,9 @@ porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
 
 - Il lit à 500, 1000, 2000 et 4000 dpi ; toute autre résolution est lue à la
   suivante, puis réduite. 1000 et 4000 dpi ne sont pas encore essayés.
+- Ne touchez pas au porte-film pendant la numérisation : s'il bouge entre une
+  vue et son infrarouge, les poussières ne peuvent pas être nettoyées. plenka le
+  dit alors, et la vue est à numériser de nouveau.
 - Il voit une vue à la fois : une vue panoramique à cheval sur deux fenêtres
   ne peut pas être numérisée d'un seul tenant.
 - Son USB est lent : comptez une minute et demie pour l'aperçu, et à 2000 dpi

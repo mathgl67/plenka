@@ -114,6 +114,9 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
 
 - It reads 500, 1000, 2000 and 4000 dpi; any other resolution is read at the
   next one and reduced. 1000 and 4000 dpi are not tried yet.
+- Do not touch the holder while it scans: moved between a picture and its
+  infrared, the dust cannot be cleaned. plenka then says so, and the picture is
+  to be scanned again.
 - It sees one picture at a time: a panoramic picture across two windows
   cannot be scanned in one piece.
 - Its USB is slow: count a minute and a half for the preview, and at 2000 dpi

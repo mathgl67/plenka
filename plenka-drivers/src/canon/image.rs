@@ -98,6 +98,40 @@ pub fn even_out(data: &mut [u8], width: usize, dpi: u32) {
     }
 }
 
+/// How much smaller across the infrared image is, the lens' doing, about this
+/// place from the left of the holder, and how many units before the visible
+/// one it is along: the same on eleven scans (docs/fs4000.md).
+const SMALLER: f64 = 0.00966;
+const ABOUT: f64 = 2041.0;
+const BEFORE: f64 = 1.6;
+
+/// The infrared image `data` (16 bits, `width` pixels a line, `step` units
+/// apart, the first at `left`) laid over the visible one.
+pub fn laid_over(data: &[u8], width: usize, step: u32, left: u32) -> Vec<u8> {
+    let lines = data.len() / 2 / width.max(1);
+    if lines == 0 {
+        return Vec::new();
+    }
+    // Where to read between two pixels: the first, and the second's part.
+    let between = |at: f64, n: usize| {
+        let at = at.clamp(0.0, (n - 1) as f64);
+        let first = (at as usize).min(n.saturating_sub(2));
+        (first, (first + 1).min(n - 1), (at - first as f64) as f32)
+    };
+    let about = (ABOUT - left as f64) / step as f64;
+    let across: Vec<_> = (0..width).map(|x| between((x as f64 + SMALLER * about) / (1.0 + SMALLER), width)).collect();
+    let mut out = Vec::with_capacity(data.len());
+    for y in 0..lines {
+        let (y0, y1, down) = between(y as f64 - BEFORE / step as f64, lines);
+        for &(x0, x1, right) in &across {
+            let at = |x: usize, y: usize| u16::from_le_bytes([data[2 * (y * width + x)], data[2 * (y * width + x) + 1]]) as f32;
+            let row = |y: usize| at(x0, y) * (1.0 - right) + at(x1, y) * right;
+            out.extend_from_slice(&((row(y0) * (1.0 - down) + row(y1) * down).round() as u16).to_le_bytes());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +155,34 @@ mod tests {
         }
         assert!((at(100, 10) - 0.1).abs() < 0.01);
         even_out(&mut [], 0, dpi);
+    }
+
+    #[test]
+    fn an_infrared_image_laid_over() {
+        // Specks at 2000 dpi where the scans had them: 7 pixels off at the
+        // left, 6 at the right, none in the middle.
+        let (width, lines) = (2000, 20);
+        let mut data = vec![0u8; width * lines * 2];
+        for x in [300, 1020, 1700] {
+            data[2 * (10 * width + x) + 1] = 0x80;
+        }
+        let place = |out: &[u8], from: usize, to: usize| {
+            let v = |x: usize, y: usize| u16::from_le_bytes([out[2 * (y * width + x)], out[2 * (y * width + x) + 1]]) as f64;
+            let all: Vec<_> = (0..lines).flat_map(|y| (from..to).map(move |x| (x, y))).collect();
+            let sum: f64 = all.iter().map(|&(x, y)| v(x, y)).sum();
+            (all.iter().map(|&(x, y)| v(x, y) * x as f64).sum::<f64>() / sum, all.iter().map(|&(x, y)| v(x, y) * y as f64).sum::<f64>() / sum)
+        };
+        let out = laid_over(&data, width, 2, 0);
+        assert_eq!(out.len(), data.len());
+        for (from, to, want) in [(200, 400, 293.0), (900, 1100, 1020.0), (1600, 1800, 1706.6)] {
+            let (x, y) = place(&out, from, to);
+            assert!((x - want).abs() < 0.6 && (y - 10.8).abs() < 0.1, "{x} {y} for {want}");
+        }
+        // The same place in a window that begins further.
+        let (x, _) = place(&laid_over(&data, width, 2, 2041), 200, 400);
+        assert!((x - 302.9).abs() < 0.6, "{x}");
+        assert!(laid_over(&[], 0, 2, 0).is_empty());
+        assert_eq!(laid_over(&[1, 2], 1, 8, 0), [1, 2]);
     }
 
     #[test]

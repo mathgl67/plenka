@@ -76,10 +76,12 @@ repository's `CLAUDE.md`.
   tried on a scanner. `usb` (`Wire`: SCSI commands in control transfers; the
   port reset at the opening), `holder` (`Window`: the carriage's position and
   the window for an area; six pictures, one seen at a time), `image` (black,
-  colors put together, half a turn), `mod` (`Canon`: `prepare`, `eject`, the
+  colors put together, half a turn; the infrared's lamp evened out, `laid_over`
+  the picture), `mod` (`Canon`: `prepare`, `eject`, the
   passes; the status of a read is asked after its image, never before).
   `testdata/` has VueScan's commands, `simulator.rs` is public with `mock`.
-  `plenka-roll`'s `canon.rs` opens it and reduces its resolutions.
+  `plenka-roll`'s `canon.rs` opens it, reduces its resolutions and
+  warns of an infrared that slipped (`Scanner::take_warnings`).
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 - **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750) and Fujifilm's (`docs/fuji.md`, an

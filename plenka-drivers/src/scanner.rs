@@ -34,6 +34,12 @@ pub trait Scanner {
     fn take_times(&mut self) -> Vec<PassTimes> {
         Vec::new()
     }
+
+    /// What was wrong with the scans done since the last call, though they
+    /// are whole: for the person at the scanner.
+    fn take_warnings(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 impl<T: Transport> Scanner for Esci<T> {

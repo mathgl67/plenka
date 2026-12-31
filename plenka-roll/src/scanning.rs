@@ -105,6 +105,7 @@ pub fn scan_ice(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, i
         output.display(),
         irp.display()
     ));
+    s.take_warnings().into_iter().for_each(|w| r.line(w));
     Ok(())
 }
 
@@ -475,6 +476,7 @@ fn scan_passes(s: &mut dyn Scanner, a: &ScanFramesArgs, area: AreaMm, path: &Pat
         Ok(scanned.ok_or(Cancelled)?)
     })?;
     r.line(format!("  {} x {} px in {:.0} s -> {}", img.width, img.height, start.elapsed().as_secs_f64(), path.display()));
+    s.take_warnings().into_iter().for_each(|w| r.line(format!("  {w}")));
     Ok((img, ir))
 }
 

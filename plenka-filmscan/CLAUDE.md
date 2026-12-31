@@ -193,6 +193,8 @@ repository's `CLAUDE.md`.
   encoded positive: `Place` (anchor, margins, angle, opacity, shadow, tile),
   `Stamp::draw` into the planes (export) and `Stamp::layer` for the screen,
   by the same `cover`.
+- **`align`:** `slipped`, by how many lines the dust of an infrared image is off
+  its picture's (the FS4000's holder, moved between the two passes).
 - **`deblur`:** `--deblur` (µm): Richardson-Lucy on each linear plane of
   the scan, first thing in `convert::render`; each value held within the
   scan's local range (no halo); nothing under 0.4 px (previews).
