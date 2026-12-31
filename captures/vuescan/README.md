@@ -59,7 +59,8 @@ The user found VueScan's rendering overexposed. The comparison is in
 `vuescan.pcapng` is a capture of VueScan driving the scanner while it
 was steered from a script.
 - **Recording:** `tshark -i usbmon5`, 2026-12-13 01:31:49–01:45:02,
-  433,696 packets. The V850 identified as 04b8:0151.
+  433,696 packets, of which the scanner's 32,448 were kept on 2026-12-31.
+  The V850 identified as 04b8:0151.
 - **Sequence**, with the Ektar strip in the holder:
   - A preview with *Red/Green/Blue analog gain 2*.
   - A preview with *Number of samples 2*.
@@ -112,5 +113,5 @@ usb-capture/vuescan-options.txt: VueScan option labels from its binary
 | `portra-400-645/neutral/2026-12-13-0001.tif` | 173.8 MB | 7152 x 5312, RGB 16-bit, 3200 dpi | VueScan final TIFF, frame 1, neutral color balance |
 | `portra-400-645/neutral/raw0001.tif` | 218.0 MB | 7152 x 5312, RGB+IR 16-bit, 3200 dpi | VueScan raw, frame 1, neutral balance run |
 | `usb-capture/vuescan-options.txt` | 4.4 KB |  | VueScan option labels from its binary |
-| `usb-capture/vuescan.pcapng` | 188.4 MB |  | usbmon capture of VueScan (open with Wireshark or tshark) |
+| `usb-capture/vuescan.pcapng` | 139.6 MB |  | usbmon capture of VueScan (open with Wireshark or tshark) |
 <!-- /files -->

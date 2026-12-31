@@ -4,9 +4,17 @@ Recorded with usbmon on the Linux host (pcapng, open with Wireshark or
 tshark), as `book/en/src/new-scanner.md` explains. Findings are in `docs/epsonscan.md` (V850) and `docs/v600.md`
 (V600); the captures still to make are listed in `docs/v600-captures.md`.
 
-**Do not share or commit these files.** usbmon records the whole bus, so
-they also hold packets of other USB devices of the computer, and the
-VueScan one holds the V600's firmware, which belongs to Epson.
+**Do not share or commit these files.** The VueScan one holds the V600's
+firmware, which belongs to Epson. usbmon records the whole bus: on 2026-12-31
+the packets of the computer's other USB devices were taken out of every
+capture, the scanner's kept byte for byte with their date.
+
+Times "at N s", here and in `docs/`, count from the first packet of the
+original recording, often another device's: `usbseq.py` now gives a little
+less. Take off 0.6 s for `epsonscan`, 1.0 s for `epsonscan2`, 0.3 s for
+`epson-v600-epson-scan`, 8.4 s for `v600-epson-scan-a1-cold-start`, 2.9 s for
+`v600-vuescan-c5-ice`, under 1 s for the others of `v600/`, nothing for
+`epson-v600-vuescan`.
 
 ## V850 (04b8:0151)
 
@@ -45,6 +53,24 @@ The film, the holder and the programs' settings were not noted.
 Scan's images are complete; VueScan's lose about 2 to 6 %, and the white
 and dark calibration reads at 3200 dpi lose their end in both.
 
+## FS4000US (04a9:3042), in `fs4000/`
+
+VueScan on Windows in a virtual machine, 2026-12-31, the scanner's packets
+only: device 16, then 23 for the slides. Findings in `docs/fs4000.md`.
+`usbseq.py` does not read these commands.
+
+- **`a1-cold-start`:** the scanner just switched on.
+- **`a2-first-num-with-preview-2000dpi`:** a preview, then a scan with infrared.
+- **`a3-second-num-without-preview-2000dpi`:** the scan again, without preview.
+- **`ax-preview-frame2-500dpi`** to **`frame6`:** the preview of each picture
+  of a strip of six.
+- **`ax-scan-frame6-2000dpi`:** the sixth picture, scanned with infrared.
+- **`ax-preview-slides-4-1-4-500dpi`:** the slide holder, empty: pictures 4, 1,
+  then 4 again. The holder slips on the last move (sense 9, 80 1d) and VueScan
+  goes on: the two pictures 4 differ.
+
+## Reading them
+
 `../usbseq.py` lists the commands of a V600 capture, or sums up its scans:
 
 ```sh
@@ -65,6 +91,6 @@ epson-v600-vuescan.pcapng: VueScan, V600: firmware upload, two previews, four fi
 |---|---|---|---|
 | `epson-v600-epson-scan.pcapng` | 168.6 MB |  | Epson Scan, V600: a preview and four film frames |
 | `epson-v600-vuescan.pcapng` | 780.2 MB |  | VueScan, V600: firmware upload, two previews, four film frames with infrared |
-| `epsonscan.pcapng` | 31.5 MB |  | Epson Scan 1, V850: a preview and a scan |
-| `epsonscan2.pcapng` | 40.9 MB |  | Epson Scan 2, V850: a preview and a scan |
+| `epsonscan.pcapng` | 22.1 MB |  | Epson Scan 1, V850: a preview and a scan |
+| `epsonscan2.pcapng` | 25.3 MB |  | Epson Scan 2, V850: a preview and a scan |
 <!-- /files -->

@@ -1,7 +1,7 @@
-27bbd991f4dd8d2f9188950e6c46d88228fa19cff0f78e41aa4cd2c02f3e78d9  ./dumps/epsonscan2.pcapng
-2e6e62cff3211a794c92cb853c8dab8436766f0745d5894cc4f674a7a39a78d5  ./dumps/epsonscan.pcapng
-ff6fc6341122aa059bdf857bed970bc7d25fbac57340c6faecf76d1bdd91e52a  ./dumps/epson-v600-epson-scan.pcapng
-4ef6b314e60108ad292fec2bfdfd634ce8672ba8a585dca1b429efed991b3f2f  ./dumps/epson-v600-vuescan.pcapng
+4ca04e60c7cce398fe711dd8763448238a0248822735bf12e138604d3fd2cade  ./dumps/epsonscan2.pcapng
+9e0c8f45b1bfdd0a1e089edf7fe3ec30e4f559e23eedb2d4e7b265975de05792  ./dumps/epsonscan.pcapng
+379ec4a0d08af4c3c13847ab454a526b7c8084bcf788cb775862c83b68d43c56  ./dumps/epson-v600-epson-scan.pcapng
+169e13dcc71137b77f8bcd49a9209fdf0fcbc87e7aa6db892da4edc4f49748ea  ./dumps/epson-v600-vuescan.pcapng
 979243280badf762cc1231e8568ea6ca295158a7c2def62979043267950d6747  ./filetable.py
 6c7226f647f512209160422ba71b8622e83347fb93c23969d5338321fba2eed2  ./film/2026-12-12_bw-120-6x7/derived/contact-escil-5944908.png
 9495a42e592a3f4735afa2cd8482c5c03df97dad16ee383197edaba7146f80cd  ./film/2026-12-12_bw-120-6x7/derived/hiker-dust.png
@@ -489,4 +489,4 @@ cdf2c48eeef3c2f02e47f618af4cffe33e339eeac6082d8b88493265e4fc7fdb  ./vuescan/port
 bb8c201d6c4bd8fbb6fe60e6063f29a21bbd05cadb22e00d20b9d0e15c1d9f25  ./vuescan/portra-400-645/neutral/2026-12-13-0001.tif
 7545bbd0db4b79b4b53edf2dd050b3f983f792c5827f461d33766b15c915e3fa  ./vuescan/portra-400-645/neutral/raw0001.tif
 863adaaa0edebc9a8040fc7435f49283c76937a3cded22e0562237ef6bf00c45  ./vuescan/usb-capture/vuescan-options.txt
-97ceee39ae5f4d8939cbc0e97c7f781f0bad25783c36e8b84b94edfef657be78  ./vuescan/usb-capture/vuescan.pcapng
+3daa7d49dcde9092f54155a0688f1b3e87fd63ae593209e9c25c2efb6bbb7f8b  ./vuescan/usb-capture/vuescan.pcapng
