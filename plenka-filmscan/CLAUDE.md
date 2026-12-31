@@ -12,7 +12,8 @@ repository's `CLAUDE.md`.
   holder; where those are all wider than long, across it, on the preview
   transposed (`detect`; sheets excepted).
 - **`crop`:** the picture in a frame scan (`--crop auto`): the picture's
-  edge against clear film (`deskew::sides`) where found, else border lines
+  edge against clear film (`deskew::sides`; the bare light of perforations dimmed
+  when it hides that edge) where found, else border lines
   that are flat and denser or clearer than the picture's middle, and at
   least past the holder's edge where the holder covers the picture (a
   straight edge with a much darker outside: the 120 holder's lip and its

@@ -200,7 +200,7 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
     // length and `s` inwards from its edge.
     let edge = |side: usize| -> Side {
         let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
-        let pixel = |t: usize, s: usize| -> f32 {
+        let at_side = |t: usize, s: usize| -> f32 {
             match side {
                 0 => at(s, t),
                 1 => at(w - 1 - s, t),
@@ -214,27 +214,41 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         if window <= 4 {
             return Side::default();
         }
-        let bands = band_edges(pixel, len, window, band, span, stop);
-        if bands.len() < MIN_BANDS || stop.stopped() {
-            return Side::default();
-        }
-        // The straight edges: lines through an edge of two bands far apart
-        // that most bands have an edge on. The picture's is the innermost
-        // (the holder's and the film's lie outside it, and need not be
-        // parallel to it).
-        let mut lines = straight_lines(&bands, tol, len as f64 / 2.0, stop);
-        // From the innermost, the first with clear film outside it: the
-        // holder's edge has opaque holder outside, and is not the picture's.
-        lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let first = |is: fn(&Levels) -> bool| -> Option<Edge> {
-            let (_, on) = lines.iter().find(|(_, on)| Levels::around(on, pixel, depth, off..deep).is_some_and(|l| is(&l)))?;
-            fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 })
+        let seen = |pixel: &(dyn Fn(usize, usize) -> f32 + Sync)| -> Side {
+            let bands = band_edges(pixel, len, window, band, span, stop);
+            if bands.len() < MIN_BANDS || stop.stopped() {
+                return Side::default();
+            }
+            // The straight edges: lines through an edge of two bands far apart
+            // that most bands have an edge on. The picture's is the innermost
+            // (the holder's and the film's lie outside it, and need not be
+            // parallel to it).
+            let mut lines = straight_lines(&bands, tol, len as f64 / 2.0, stop);
+            // From the innermost, the first with clear film outside it: the
+            // holder's edge has opaque holder outside, and is not the picture's.
+            lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let first = |is: fn(&Levels) -> bool| -> Option<Edge> {
+                let (_, on) = lines.iter().find(|(_, on)| Levels::around(on, at_side, depth, off..deep).is_some_and(|l| is(&l)))?;
+                fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 })
+            };
+            if film == Film::Positive {
+                return Side { clear: first(Levels::dark_outside), holder: None };
+            }
+            let clear = first(Levels::clear_outside);
+            Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
         };
-        if film == Film::Positive {
-            return Side { clear: first(Levels::dark_outside), holder: None };
+        let side = seen(&at_side);
+        if side.clear.is_some() || film == Film::Positive {
+            return side;
         }
-        let clear = first(Levels::clear_outside);
-        Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
+        // The bare light through perforations is much brighter than film: it hides the
+        // picture's edge in the bands that cross them. Seen again with it no brighter.
+        let bare = (len / 10..len - len / 10).step_by(step).any(|t| (0..window).step_by(step).any(|s| at_side(t, s) > GLASS));
+        if !bare {
+            return side;
+        }
+        let dimmed = seen(&|t, s| at_side(t, s).min(GLASS));
+        if dimmed.clear.is_some() { dimmed } else { side }
     };
     let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
     stop.check()?;
