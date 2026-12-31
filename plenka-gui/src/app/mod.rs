@@ -1095,6 +1095,9 @@ impl eframe::App for App {
         egui::Panel::left("column").resizable(false).exact_size(steps::COLUMN).frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(4)).show(ui, |ui| self.column(ui));
         let foot = egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() });
         if self.screen == Screen::Scan {
+            if let Some(p) = self.scan.last_taken().and_then(|p| self.frames.iter().find(|f| f.path == p)).and_then(|f| f.texture.clone()) {
+                self.scan.show_taken(p);
+            }
             egui::Panel::right("scan").default_size(320.0).show(ui, |ui| {
                 self.step_header(ui);
                 if self.scan.has_foot() {

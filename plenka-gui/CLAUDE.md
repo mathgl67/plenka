@@ -166,7 +166,9 @@ repository's `CLAUDE.md`.
   `scan/camera.rs` (beside `scan.rs`: a camera in the scanner's place, `Camera`; `Job::Watch`,
   `work::watch`; `App::start_watch`, `App::photographed`, which writes the settings each
   picture needs; `scan/tether.rs`, a camera driven by USB: `Tether` (`Focus`, whether it
-  is sharp; `exposure`, whether the film is well exposed), `work::tether`, its
+  is sharp; `sides`, whether it is parallel; `exposure`, whether the film is well exposed, and the button that sets it, `aiming` then `aimed`; both in a `part` folded once right, but
+  never by a dial; `wanted`, the values asked for and not told yet, stepped from; `tether_foot`,
+  the last frame and the release, always in sight), `work::tether`, its
   live view in a `Slot`, its pictures joining the roll as those of a folder; `Camera::connect`,
   the simulator in the tests; it counts in `ScanScreen::busy`, but holds the window's closing only while a
   picture is imported, `taking`),

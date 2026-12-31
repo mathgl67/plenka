@@ -141,8 +141,7 @@ photographier : voir
 
 ### Par USB : un Nikon ou un Fujifilm piloté par plenka
 
-Allumez l'appareil, branchez son câble USB et mettez sa molette sur **M**. Choisissez le film
-et son **format**, puis **Connecter l'appareil**. Aucune carte mémoire n'est nécessaire : les
+Allumez l'appareil et branchez son câble USB. Choisissez le film et son **format**, puis **Connecter l'appareil**. Aucune carte mémoire n'est nécessaire : les
 images passent par la mémoire de l'appareil, et une carte présente n'est ni écrite ni effacée.
 
 Un **Fujifilm** demande deux choses de plus : dans son menu, le mode de connexion **prise de
@@ -150,27 +149,54 @@ vue connectée USB automatique**, et l'extinction automatique désactivée. Il g
 mémoire interne chaque image envoyée : plenka y supprime celles qu'il a prises lui-même, une
 fois écrites sur l'ordinateur et relues, jamais une autre, jamais sur la carte.
 
-- **Ouverture**, **Vitesse**, **ISO** : ceux qu'ont l'objectif et l'appareil.
-- **Visée directe** : le film, inversé si **En positif** est coché, pour le cadrer. **3x**,
-  **6x** et **1:1** grossissent son milieu, un clic dessus aussi. Sa luminosité ne suit pas la
-  vitesse : elle ne montre pas l'exposition.
-- **Exposition** : **Tester l'exposition** prend une image, mesure ses valeurs raw et la jette.
-  plenka dit alors si le film est bien exposé, ou de combien il ne l'est pas, et propose la
-  vitesse. Les parties les plus claires du film, à droite du graphique, doivent finir dans la
-  bande colorée ; le graphique bouge avec les réglages. Si elles étaient perdues, testez à
-  nouveau après le changement. Chaque image du rouleau est mesurée aussi. Faites-le là où l'on
-  voit le bord clair du film, avant la première vue, puis gardez les mêmes réglages pour tout
-  le rouleau.
-- **Mise au point** : le bouton **Mise au point** fait passer l'objectif des deux côtés de
-  l'endroit le plus net, sur le grain au milieu de l'image, et l'y laisse : **Net** s'affiche
-  alors, au bout d'une vingtaine de secondes. Ne touchez pas au banc pendant ce temps. Les
-  flèches déplacent l'objectif à la main, plus près ou plus loin ; la barre de **netteté** est
-  au plus haut là où c'est le plus net, un clic dessus recommence. Quand rien n'est net à
-  proximité, un Nikon fait d'abord le point lui-même ; avec un Fujifilm, plenka parcourt toute
-  la course de l'objectif, une dizaine de secondes de plus.
-- **Déclencher** (<kbd>Ctrl</kbd>+<kbd>Entrée</kbd>), ou le bouton de l'appareil : la vue
-  rejoint le rouleau pendant que la visée continue. Elle est prise sans refaire le point.
-- **Déconnecter** rend ses réglages à l'appareil.
+plenka met l'appareil sur **M** et désactive son ISO automatique pour la session, et le dit ; s'il
+ne le peut pas, il vous avertit. Sur un Fujifilm, mettez la bague de diaphragme de l'objectif
+sur **A**, pour que plenka règle l'ouverture.
+
+Ce qui se fait une fois pour le rouleau est en deux parties, qui se replient quand c'est bon ;
+un clic sur leur titre les rouvre.
+
+1. **Mise au point** fait passer l'objectif des deux côtés de l'endroit le plus net, sur le
+   grain au milieu de l'image, et l'y laisse : **Net** s'affiche alors, au bout d'une vingtaine
+   de secondes. Ne touchez pas au banc pendant ce temps. Quand rien n'est net à proximité, un
+   Nikon fait d'abord le point lui-même ; avec un Fujifilm, plenka parcourt toute la course de
+   l'objectif, une dizaine de secondes de plus. **À la main** a des flèches qui déplacent
+   l'objectif, plus près ou plus loin, et la barre de **netteté**, au plus haut là où c'est le
+   plus net ; un clic dessus recommence.
+
+   **Vérifier le parallélisme**, une fois le film net, sert à régler le banc : un film qui n'est
+   pas parallèle au capteur a un côté flou, quelle que soit la mise au point. Placez une vue
+   détaillée jusqu'aux bords, puis attendez une quarantaine de secondes. plenka cherche où
+   l'objectif doit être pour que chaque côté soit le plus net, et dit lequel est plus loin de
+   l'appareil, de combien de fois l'écart admis. Bougez le film ou l'appareil, et vérifiez de
+   nouveau, jusqu'à ce que les deux sens soient **parallèles**. Fermez le diaphragme à
+   l'ouverture que vous utiliserez : elle en admet plus. L'objectif doit avoir un moteur de
+   mise au point. **Arrêter** abandonne la recherche ou la vérification.
+2. **Exposition** : choisissez l'ouverture et l'ISO, placez sous l'objectif un morceau du film
+   avec son bord clair, puis **Régler l'exposition**. plenka cherche la vitesse par quelques
+   images, 5 au plus, qui ne rejoignent pas le rouleau. Si aucune vitesse ne convient, il dit
+   s'il faut changer l'ouverture, l'ISO ou l'éclairage. Gardez ensuite les mêmes réglages pour
+   tout le rouleau : plenka ne les change pas de lui-même.
+
+Pour régler l'exposition à la main :
+
+- **Ouverture**, **Vitesse**, **ISO** ont les valeurs de l'objectif et de l'appareil. **+** donne
+  toujours plus de lumière et **-** moins, par tiers de stop ou par stop (**Pas**).
+- **Tester sans rien changer** prend une image, mesure ses valeurs raw et la jette. plenka dit
+  de combien le film n'est pas bien exposé, et propose une vitesse. Les parties les plus
+  claires du film, à droite du graphique, doivent finir dans la bande colorée ; le graphique
+  bouge avec les réglages. Si elles étaient perdues, testez à nouveau après le changement.
+
+Au-dessus de la visée directe, **3x**, **6x** et **1:1** grossissent son milieu, un clic dessus
+aussi, et **En positif** inverse le film, pour le cadrer. La visée ne dit pas si le film est
+bien exposé : seule une image le dit.
+
+Puis, pour chaque vue, **Déclencher la vue …** (<kbd>Ctrl</kbd>+<kbd>Entrée</kbd>), ou le bouton
+de l'appareil : la vue rejoint le rouleau pendant que la visée continue. Elle est prise sans
+refaire le point. La dernière est montrée au-dessus du bouton, avec son exposition, mesurée
+à chaque fois.
+
+**Déconnecter** rend ses réglages à l'appareil.
 
 Si l'appareil est dit utilisé, un autre programme le tient : `gphoto2`, ou le gestionnaire de
 fichiers du bureau ; éjectez-le là.

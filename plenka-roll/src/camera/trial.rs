@@ -24,6 +24,8 @@ pub struct Trial {
     pub seen: Option<PathBuf>,
     /// A part so many pixels of the picture wide.
     pub magnify: Option<u32>,
+    /// What it says of its exposure, and whether its live view and its meter follow it.
+    pub probe: bool,
     /// Pictures to take from here.
     pub shoot: u32,
     /// How long those taken with the camera's button are waited for.
@@ -35,6 +37,9 @@ pub struct Trial {
 /// With nothing more for this long, a release has given all its files (raw and JPEG).
 const QUIET: Duration = Duration::from_millis(1500);
 const PAUSE: Duration = Duration::from_millis(100);
+/// How long the live view takes to follow a setting, and how many of its pictures are looked at.
+const SETTLES: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 1200 });
+const VIEWS: usize = 3;
 
 /// An exposure time: `0.5`, `2`, `1/60`.
 pub fn parse_time(s: &str) -> std::result::Result<f64, String> {
@@ -87,6 +92,9 @@ fn run(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
     if t.focus.is_some() || t.seen.is_some() {
         focus(camera, t, r)?;
     }
+    if t.probe {
+        probe(camera, r)?;
+    }
     if t.shoot == 0 && t.wait.is_zero() {
         return Ok(());
     }
@@ -109,6 +117,58 @@ fn run(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
         receive(camera, &t.output, t.wait, None, r)?;
     }
     Ok(())
+}
+
+/// What the camera says of its exposure before anything, then with its live view on, at speeds
+/// two stops apart: how bright the live view is, and what its meter says. No picture is taken.
+fn probe(camera: &mut dyn Tethered, r: &dyn Report) -> Result<()> {
+    let all = |camera: &mut dyn Tethered, when: &str| -> Result<()> {
+        r.line(format!("{when}:"));
+        for &(property, name) in camera.unsure() {
+            r.line(format!("  {property:#06x} {name}: {}", camera.raw(property)?));
+        }
+        Ok(())
+    };
+    all(camera, "as it is")?;
+    camera.take_control()?;
+    for s in camera.settings()? {
+        r.line(format!("  {}: {}", s.name, s.value));
+    }
+    for dial in [Dial::Aperture, Dial::Shutter, Dial::Iso] {
+        let c = camera.choices(dial)?;
+        r.line(format!("  {dial:?} ({}): {}", if c.free { "free" } else { "read only" }, c.all.iter().map(|&v| dial.told(v)).collect::<Vec<_>>().join(", ")));
+    }
+    camera.live_view(true)?;
+    all(camera, "in live view")?;
+    let times = camera.choices(Dial::Shutter)?;
+    for preview in [false, true] {
+        if preview && !camera.preview_exposure()? {
+            r.line("no exposure preview".into());
+            break;
+        }
+        r.line(format!("the exposure's preview {}:", if preview { "on" } else { "as it was" }));
+        for to in [1.0 / 250.0, 1.0 / 60.0, 1.0 / 15.0, 1.0 / 4.0, 1.0] {
+            let Some(to) = nearest(Dial::Shutter, &times.all, to) else { continue };
+            camera.set(Dial::Shutter, to)?;
+            std::thread::sleep(SETTLES);
+            let mut light = None;
+            for _ in 0..VIEWS {
+                if let Some(v) = camera.seen()? {
+                    light = crate::import::small_jpeg(&v.jpeg).map(|(.., rgb)| rgb.iter().map(|&v| f64::from(v)).sum::<f64>() / rgb.len().max(1) as f64);
+                }
+                std::thread::sleep(PAUSE);
+            }
+            let meter = match camera.unsure().iter().find(|u| u.1 == ptp::METER_NAME) {
+                Some(u) => camera.raw(u.0)?,
+                None => "none".into(),
+            };
+            r.line(format!("  {}: live view {}, meter {meter}", Dial::Shutter.told(to), light.map_or("dark".into(), |l| format!("{l:.0} of 255"))));
+            if r.cancelled() {
+                return Err(Cancelled.into());
+            }
+        }
+    }
+    Ok(camera.live_view(false)?)
 }
 
 /// Move the focus and write what the lens sees.
@@ -181,6 +241,19 @@ mod tests {
         assert!(d.join("seen.before.jpg").exists() && d.join("seen.jpg").exists());
         // The raw file and its JPEG: all that a release gives is waited for.
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn its_exposure_is_probed_then_put_back() {
+        for fuji in [false, true] {
+            let r = Lines::default();
+            let t = Trial { probe: true, ..Trial::default() };
+            if fuji { on(FujiCamera::default(), &t, &r) } else { on(Camera::default(), &t, &r) }.unwrap();
+            let told = r.text();
+            for text in ["as it is", "in live view", "exposure preview", "preview on", "1 s: live view", if fuji { "meter none" } else { "meter -6" }] {
+                assert!(told.contains(text), "no {text} in {told}");
+            }
+        }
     }
 
     #[test]

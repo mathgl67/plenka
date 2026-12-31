@@ -1,0 +1,38 @@
+# To try before releasing 0.6.0
+
+What the tests and the simulators cannot tell. Tick a line once it is tried, with the date;
+what goes wrong is put right before the tag `v0.6.0`.
+
+## On the copy stand, a film under the camera
+
+With the D750, then the X-T3 (its aperture ring on A).
+
+- [ ] **Check the parallelism** (Vérifier le parallélisme). Focus first, at the aperture used
+      for the roll. Tilt the film on purpose, right side further, then the left, the top, the
+      bottom: the side told is the right one each time, and the number falls as the tilt does.
+- [ ] **Stop** (Arrêter) during the check: the panel is free at once, and **Focus** works again.
+- [ ] Once both ways are **parallel**, take a frame: its four corners are sharp at 1:1. If they
+      are not, or if "parallel" cannot be reached, what is allowed is wrong (`ALLOWED` in
+      `plenka-roll/src/camera/tilt.rs`, an estimate).
+- [ ] **Set the exposure** (Régler l'exposition), begun far too dark (about 1/1000 s), then far
+      too bright (about 2 s): the same speed both times, within 2/3 of a stop.
+- [ ] **Stop** (Arrêter) during that search: the speed of before is back.
+- [ ] **Focus** (Mise au point): when it says **Sharp**, the middle is sharp at 1:1 in the
+      frame taken. Frame 4 of the first trial (2026-12-31) was soft there.
+- [ ] A film photographed over its whole width, perforations included: the automatic crop
+      leaves the picture alone (tried on made-up pictures only).
+- [ ] The camera's own button, with the Scan screen connected: the frame joins the roll.
+- [ ] A whole roll, one exposure for all: the frames look alike once inverted.
+
+## On the scanner
+
+- [ ] **Turn the preview** (R), then scan the frames: they are the ones outlined, numbered as
+      usual.
+- [ ] **Even out** (Égaliser les vues) on a color roll: the default, 0.5, suits.
+- [ ] Two scanners connected: the one chosen makes the preview and the frames.
+- [x] A scan from the Flatpak (told on 2026-12-31).
+- [ ] A V600: Ctrl+C during a scan sends its carriages home (issue 1).
+
+## On the computer
+
+- [ ] **Import pictures…** with JPEGs or TIFFs from a lab.

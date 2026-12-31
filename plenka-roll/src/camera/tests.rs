@@ -37,6 +37,8 @@ fn a_camera_driven() {
     assert_eq!(left_there(&room), taken);
     assert_eq!((taken.len(), std::fs::read(&taken[0]).unwrap()), (1, b"raw".to_vec()));
     assert_eq!((last.model.as_str(), last.battery.as_str(), end), ("D750", "80%", true));
+    // Its dial is on A.
+    assert_eq!((last.mode.as_str(), last.was.as_str(), last.auto_iso), ("M", "A", false));
     assert_eq!(last.dials.iter().map(|(_, c)| c.now).collect::<Vec<_>>(), [800, 1 << 16 | 60, 100]);
     assert_eq!(shooting, [true, false]);
 }
@@ -87,7 +89,7 @@ fn the_camera_plugged_in() {
     let r = Quiet(false.into());
     let (began, mut views, mut step, mut left, mut now_on) = (Instant::now(), 0, 0, 5, State::default());
     // The speed it proposes set after each test, until one is well exposed.
-    let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (3.0, Do::Test)];
+    let plan = [(1.0, Do::Magnify(Some(640))), (1.5, Do::Focus(150)), (2.0, Do::Magnify(None)), (2.5, Do::Search), (2.7, Do::Compare), (3.0, Do::Test)];
     drive(connect().unwrap(), &out, &asked, false, &r, &mut |t| {
         let now = began.elapsed().as_secs_f64();
         if let Some((_, what)) = plan.get(step).filter(|p| now > p.0) {
@@ -105,7 +107,7 @@ fn the_camera_plugged_in() {
             Told::State(s) => now_on = s,
             Told::Shooting(on) => println!("{now:.1} s: shooting {on}"),
             Told::Taken(p) => println!("{now:.1} s: {}", p.display()),
-            Told::Levels(l) => {
+            Told::Levels { levels: l, .. } => {
                 let stops = |s: &Vec<f32>| s.chunks(PARTS).map(|p| (p.iter().sum::<f32>() * 100.0).round()).collect::<Vec<_>>();
                 println!("{now:.1} s: clear {}, burnt {}, {:?}, {:?} {:?}", l.clear, l.burnt, l.verdict(0.0), l.exposure, l.spread.each_ref().map(stops));
                 left -= 1;
@@ -118,12 +120,14 @@ fn the_camera_plugged_in() {
                     _ => left = 0,
                 }
             }
+            Told::Exposed(e) => println!("{now:.1} s: {e:?}"),
             Told::Searching => println!("{now:.1} s: searching"),
             Told::Searched(f) => println!("{now:.1} s: {f:?}"),
+            Told::Compared(c) => println!("{now:.1} s: {c:?}"),
             Told::AtTheEnd => println!("{now:.1} s: end of travel"),
             Told::Trouble(e) => println!("{now:.1} s: {e}"),
         }
-        if left == 0 || now > 60.0 {
+        if left == 0 || now > 120.0 {
             r.0.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }).unwrap();
@@ -153,6 +157,75 @@ fn a_test_does_not_join_the_roll() {
     }).unwrap();
     assert_eq!((taken, std::fs::read_dir(&*d).unwrap().count()), (1, 1));
     assert!(trouble.len() == 1 && trouble[0].contains("cannot be measured"), "{trouble:?}");
+}
+
+/// A picture for the shutter speed `v`: film whose base is at `level` for 1 s, in a light three
+/// times brighter.
+fn film(v: u32, level: f32) -> Vec<u8> {
+    use crate::import::tests::{dng_of, sensor};
+    let t = Dial::Shutter.number(v).unwrap() as f32 * level;
+    dng_of(400, 200, &sensor(400, 200, |x, y| {
+        let v = if y < 40 { 3.0 * t } else if x < 200 { t } else { t / 16.0 };
+        [v * 0.5, v, v * 0.9]
+    }), Some((v >> 16, v & 0xFFFF)), |_| ())
+}
+
+/// What a search of the exposure told, on a camera whose pictures are `lit`: its end, the speed
+/// then, how many pictures it took and the last levels told. `stop`: given up at that one.
+fn exposed(name: &str, lit: fn(u32) -> Vec<u8>, stop: usize) -> (Exposed, u32, usize, Option<Levels>, Vec<String>) {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir(name);
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Expose).unwrap();
+    let r = Quiet(false.into());
+    let (mut end, mut speed, mut shot, mut last, mut trouble) = (None, 0, 0, None, Vec::new());
+    drive(Camera::with(|c| c.lit = Some(lit)), &d, &asked, true, &r, &mut |t| match t {
+        Told::State(s) => {
+            speed = s.dials[1].1.now;
+            if end.is_some() {
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        Told::Shooting(true) => {
+            shot += 1;
+            if shot == stop {
+                ask.send(Do::Enough).unwrap();
+            }
+        }
+        Told::Levels { levels, .. } => last = Some(levels),
+        // Its state is told again within two seconds.
+        Told::Exposed(e) => end = Some(e),
+        Told::Taken(p) => panic!("{} kept", p.display()),
+        Told::Trouble(e) => trouble.push(e),
+        _ => {}
+    }).unwrap();
+    assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 0);
+    (end.unwrap(), speed, shot, last, trouble)
+}
+
+#[test]
+fn the_exposure_is_searched() {
+    // Its speeds: 1/60, 1/40 (its own), 0.4 and 1 s. Right at 0.4 s, where the light is lost.
+    let (how, speed, shot, last, trouble) = exposed("camera-expose", |v| film(v, 1.6), 0);
+    assert_eq!((how, speed, trouble), (Exposed::Right, 10 << 16 | 25, vec![]));
+    assert!((2..=5).contains(&shot), "{shot}");
+    let l = last.unwrap();
+    assert!(!l.burnt && l.light, "{}", l.clear);
+    // Darker than the slowest speed can do; brighter than the fastest.
+    assert!(matches!(exposed("camera-dark-film", |v| film(v, 0.06), 0), (Exposed::Dark(_), s, ..) if s == 1 << 16 | 1));
+    assert!(matches!(exposed("camera-bright-film", |v| film(v, 900.0), 0), (Exposed::Bright, s, ..) if s == 1 << 16 | 60));
+}
+
+#[test]
+fn a_search_of_the_exposure_given_up_leaves_the_speed() {
+    let (how, speed, shot, _, trouble) = exposed("camera-enough", |v| film(v, 1.6), 1);
+    assert_eq!((how, speed, shot, trouble), (Exposed::Stopped, 1 << 16 | 40, 1, vec![]));
+    // The speed changed already is put back.
+    let (how, speed, shot, _, trouble) = exposed("camera-enough-later", |v| film(v, 1.6), 2);
+    assert_eq!((how, speed, shot, trouble), (Exposed::Stopped, 1 << 16 | 40, 2, vec![]));
+    // Pictures that cannot be measured.
+    let (how, speed, shot, _, trouble) = exposed("camera-unread", |_| b"not one".to_vec(), 0);
+    assert_eq!((how, speed, shot, trouble.len()), (Exposed::Stopped, 1 << 16 | 40, 1, 1));
 }
 
 #[test]
@@ -296,7 +369,7 @@ fn the_focus_of_a_lens_is_found() {
         camera.take_control().unwrap();
         camera.live_view(true).unwrap();
         let (mut views, mut last) = (0, 0.0);
-        let found = find_focus(&mut *camera, None, &mut Print::new(false), &Quiet(stopped.into()), &mut |t| if let Told::Seen(s) = t { (views, last) = (views + 1, s.sharpness) }).unwrap();
+        let found = find_focus(&mut *camera, None, &mut Print::new(false), &|| stopped, &mut |t| if let Told::Seen(s) = t { (views, last) = (views + 1, s.sharpness) }).unwrap();
         let whole = camera.seen().unwrap().unwrap();
         assert_eq!(whole.shown, whole.whole);
         camera.close().unwrap();
@@ -326,4 +399,152 @@ fn a_live_view_gone_ends_the_search_alone() {
     }).unwrap();
     assert!(trouble.len() == 1 && trouble[0].starts_with("focusing"), "{trouble:?}");
     assert_eq!(found, [Found::Lost]);
+}
+
+/// A film further on its right, seen by the camera: the side is told, then the focus found again.
+#[test]
+fn the_sides_of_the_film_are_compared() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    /// Stripes sharpest at 700 on the left, 900 in the middle, 1100 on the right.
+    fn leaning(place: i16) -> Vec<u8> {
+        const W: usize = 240;
+        const H: usize = 160;
+        let rgb: Vec<u8> = (0..W * H).flat_map(|i| {
+            let best = 700.0 + 400.0 * (i % W) as f64 / W as f64;
+            let near = 1.0 / (1.0 + ((f64::from(place) - best) / 200.0).powi(2));
+            [if (i % W / 4).is_multiple_of(2) { 120.0 + 60.0 * near } else { 110.0 - 60.0 * near } as u8; 3]
+        }).collect();
+        let mut out = Vec::new();
+        jpeg_encoder::Encoder::new(&mut out, 95).encode(&rgb, W as u16, H as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+        out
+    }
+    let d = crate::testutil::tmp_dir("camera-sides");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Search).unwrap();
+    ask.send(Do::Compare).unwrap();
+    drop(ask);
+    let (mut told, mut found) = (Vec::new(), Vec::new());
+    drive(FujiCamera::with(|c| c.view = Some(leaning)), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        Told::Compared(c) => told.push(c),
+        Told::Searched(f) => found.push(f),
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    let [Compared::Sides(t)] = told[..] else { panic!("{told:?}") };
+    assert!(t.across.unwrap() > 2.0 && t.down.unwrap().abs() < 0.5, "{t:?}");
+    assert_eq!(found, [Found::Sharp; 2]);
+}
+
+/// Asked while a test is still being measured, the search does not take it for its own picture:
+/// it would release while another is on its way.
+#[test]
+fn a_test_before_the_search_is_not_the_search_s() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-test-then-expose");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Test).unwrap();
+    let r = Quiet(false.into());
+    let (mut under_way, mut shot, mut end) = (false, 0, None);
+    drive(Camera::with(|c| c.lit = Some(|v| film(v, 1.6))), &d, &asked, true, &r, &mut |t| match t {
+        Told::Shooting(on) => {
+            assert_ne!(under_way, on, "two at once");
+            under_way = on;
+            shot += usize::from(on);
+            // The test is here, not measured yet.
+            if !on && shot == 1 {
+                ask.send(Do::Expose).unwrap();
+            }
+        }
+        Told::Exposed(e) => {
+            end = Some(e);
+            r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    assert_eq!(end, Some(Exposed::Right));
+    assert!((3..=6).contains(&shot), "{shot}");
+}
+
+/// The comparison given up: told, the lens left there; what was asked meanwhile is done after.
+#[test]
+fn the_comparison_is_given_up() {
+    use plenka_drivers::ptp::simulator::FujiCamera;
+    let d = crate::testutil::tmp_dir("camera-sides-enough");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Compare).unwrap();
+    let r = Quiet(false.into());
+    let (mut views, mut told) = (0, Vec::new());
+    drive(FujiCamera::with(|c| c.view = Some(stripes)), &d, &asked, false, &r, &mut |t| match t {
+        Told::Seen(_) => {
+            views += 1;
+            assert!(views < 500, "the aperture is not set");
+            if views == 5 {
+                ask.send(Do::Set(Dial::Aperture, 800)).unwrap();
+                ask.send(Do::Enough).unwrap();
+            }
+        }
+        Told::Compared(c) => {
+            assert!(views < 12, "{views}");
+            told.push(format!("{c:?}"));
+        }
+        Told::Searched(f) => told.push(format!("{f:?}")),
+        Told::State(s) if s.dials[0].1.now == 800 => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    assert_eq!(told, ["Stopped", "Stopped"]);
+}
+
+/// What the camera refuses ends the exposure's search, never the session nor in silence.
+#[test]
+fn a_refusal_ends_the_search_of_the_exposure() {
+    use plenka_drivers::ptp::simulator::Camera;
+    type Case = (&'static str, fn(&mut Camera), usize);
+    /// The release refused; the speed; the picture. How many pictures end before.
+    const CASES: [Case; 3] = [
+        ("releasing", |c| c.refuse = Some((0x9207, 0xA004)), 0),
+        ("setting", |c| c.kept.push(0xD100), 1),
+        ("picture", |c| c.refuse = Some((0x1009, 0x2009)), 1),
+    ];
+    for (name, change, came) in CASES {
+        let d = crate::testutil::tmp_dir("camera-expose-refused");
+        let (ask, asked) = std::sync::mpsc::channel();
+        ask.send(Do::Expose).unwrap();
+        let r = Quiet(false.into());
+        let (mut shooting, mut shot, mut trouble, mut end) = (false, 0, Vec::new(), None);
+        drive(Camera::with(|c| {
+            c.lit = Some(|v| film(v, 1.6));
+            change(c);
+        }), &d, &asked, true, &r, &mut |t| match t {
+            Told::Shooting(on) => (shooting, shot) = (on, shot + usize::from(!on)),
+            Told::Trouble(e) => trouble.push(e),
+            Told::Exposed(e) => {
+                end = Some(e);
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        }).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+        assert_eq!((end, shooting, trouble.len()), (Some(Exposed::Stopped), false, 1), "{name}: {trouble:?}");
+        assert!(shot >= came, "{name}");
+    }
+}
+
+/// A lens without a motor: refused, told, nothing searched next.
+#[test]
+fn the_sides_need_a_lens_that_moves() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-sides-refused");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Compare).unwrap();
+    drop(ask);
+    let (mut trouble, mut told) = (Vec::new(), Vec::new());
+    drive(Camera::with(|c| c.refuse = Some((0x9204, 0xA004))), &d, &asked, false, &Quiet(false.into()), &mut |t| match t {
+        Told::Trouble(e) => trouble.push(e),
+        Told::Compared(c) => told.push(format!("{c:?}")),
+        Told::Searched(f) => told.push(format!("{f:?}")),
+        _ => {}
+    }).unwrap();
+    assert!(trouble.len() == 1 && trouble[0].contains("moving the focus"), "{trouble:?}");
+    assert_eq!(told, ["Stopped", "Stopped"]);
 }

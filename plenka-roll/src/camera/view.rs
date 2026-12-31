@@ -3,6 +3,7 @@
 
 //! What the camera's live view shows, made a picture of the film to frame and focus by.
 
+use super::tilt::{Parts, BANDS};
 use plenka_drivers::ptp::View;
 
 /// A picture of the live view, to show.
@@ -16,6 +17,8 @@ pub struct Seen {
     pub whole: u32,
     /// How sharp it is, against others of the same subject only.
     pub sharpness: f32,
+    /// Each part of it.
+    pub(super) parts: Parts,
 }
 
 /// The live view made a picture to show, positive or as it is.
@@ -35,14 +38,16 @@ impl Print {
     pub fn of(&mut self, v: &View) -> Option<Seen> {
         let (width, height, rgb) = crate::import::small_jpeg(&v.jpeg)?;
         let (height, mut rgb) = without_bars(width, height, rgb, v.shown);
-        let sharpness = sharpness(&rgb, width, height);
+        // Its middle: the corners of a lens are softer.
+        let sharp = |x, y| sharpness(&rgb, width, height, x, y);
+        let (sharpness, parts) = (sharp([0.2, 0.8], [0.2, 0.8]), std::array::from_fn(|p| sharp(BANDS[p % 3], BANDS[p / 3])));
         if v.shown == v.whole || self.tones.is_none() {
             self.tones = Some(tones(&rgb));
         }
         if let Some(t) = self.tones.as_ref().filter(|_| self.positive) {
             rgb.as_chunks_mut::<3>().0.iter_mut().for_each(|p| (0..3).for_each(|c| p[c] = t[c][usize::from(p[c])]));
         }
-        Some(Seen { width, height, rgb, shown: v.shown.0, whole: v.whole.0, sharpness })
+        Some(Seen { width, height, rgb, shown: v.shown.0, whole: v.whole.0, sharpness, parts })
     }
 }
 
@@ -83,13 +88,15 @@ fn tones(rgb: &[u8]) -> [[u8; 256]; 3] {
     })
 }
 
-/// The energy of the differences between neighbours, whatever the light.
-fn sharpness(rgb: &[u8], w: usize, h: usize) -> f32 {
-    // The green channel, its middle: the corners of a lens are softer.
+/// The energy of the differences between neighbours, whatever the light, in the part between
+/// these shares of the width and of the height.
+fn sharpness(rgb: &[u8], w: usize, h: usize, across: [f32; 2], down: [f32; 2]) -> f32 {
+    let part = |of: usize, [from, to]: [f32; 2]| (of as f32 * from) as usize..((of as f32 * to) as usize).min(of.saturating_sub(2));
+    // The green channel.
     let at = |x: usize, y: usize| f64::from(rgb[(y * w + x) * 3 + 1]);
     let (mut sum, mut squares, mut n) = (0.0, 0.0, 0.0f64);
-    for y in h / 5..(h * 4 / 5).min(h.saturating_sub(2)) {
-        for x in w / 5..(w * 4 / 5).min(w.saturating_sub(2)) {
+    for y in part(h, down) {
+        for x in part(w, across) {
             // Two pixels apart: less of the noise.
             let (v, dx, dy) = (at(x, y), at(x + 2, y) - at(x, y), at(x, y + 2) - at(x, y));
             sum += v;
@@ -130,6 +137,8 @@ mod tests {
 
     #[test]
     fn sharper_is_more() {
+        const MIDDLE: [f32; 2] = [0.2, 0.8];
+        let sharpness = |rgb: &[u8], w, h| sharpness(rgb, w, h, MIDDLE, MIDDLE);
         let of = |blur| sharpness(&seen_through(blur), 80, 60);
         assert!(of(0) > of(2) && of(2) > of(5) && of(5) > 0.0);
         // Not a matter of light.

@@ -302,7 +302,7 @@ fn a_dial_chosen_and_another_roll_opened() {
     h.get_by_label("f/8").click();
     h.run_steps(3);
     wait(&mut h, "f/8", |a| a.scan.dial(plenka_drivers::ptp::Dial::Aperture) == Some(800));
-    click(&mut h, "Take the picture");
+    click(&mut h, "Take frame 1");
     // Taken, on its way to the roll or there: one not taken yet would be given up.
     wait(&mut h, "the picture", |a| !a.scan.shooting());
     let other = d.join("other");
@@ -314,6 +314,32 @@ fn a_dial_chosen_and_another_roll_opened() {
     assert!(h.state().frames.is_empty() && h.state().errors.is_empty());
     let text = std::fs::read_to_string(first.join("plenka.toml")).unwrap();
     assert!(text.contains("frame-size"), "{text}");
+}
+
+/// A dial's buttons: by thirds, by stops, more light being a smaller f-number; pressed quickly,
+/// each press counts; at the end of the list, no more.
+#[test]
+fn a_dial_goes_by_steps() {
+    use plenka_drivers::ptp::Dial;
+    let d = plenka_roll::testutil::tmp_dir("gui-steps");
+    let mut h = driving(&d);
+    let is_off = |h: &Harness<'_, App>, name: &str| h.get_by_label(name).accesskit_node().is_disabled();
+    assert!(is_off(&h, "Aperture, more light"), "the lens is wide open");
+    // Two presses, the camera not having told the first.
+    for _ in 0..2 {
+        h.get_by_label("Aperture, less light").click();
+        h.step();
+    }
+    wait(&mut h, "f/5.6", |a| a.scan.dial(Dial::Aperture) == Some(560));
+    click(&mut h, "1 stop");
+    h.get_by_label("ISO, more light").click();
+    wait(&mut h, "ISO 200", |a| a.scan.dial(Dial::Iso) == Some(200));
+    h.get_by_label("Shutter, more light").click();
+    wait(&mut h, "0.4 s", |a| a.scan.dial(Dial::Shutter) == Some(10 << 16 | 25));
+    // Gone from the camera's own: told.
+    assert!(!is_off(&h, "Aperture, more light"));
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
 }
 
 /// The window closed while a camera is driven: it gets its settings back, nothing asked.
@@ -346,13 +372,20 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
     click(&mut h, "Connect the camera");
     assert!(h.state().scan.driving() && h.state().files_busy());
     until(&mut h, "D750, battery 80%");
+    until(&mut h, "Mode M, set by plenka (the camera is on A)");
+    click(&mut h, "By hand");
     until(&mut h, "sharpness");
     click(&mut h, ">>>");
     click(&mut h, ">>>");
     until(&mut h, "end of its travel");
-    click(&mut h, "Take the picture");
+    // The foot has made room for it.
+    h.run_steps(3);
+    click(&mut h, "Take frame 1");
     wait(&mut h, "the picture", |a| a.frames.len() == 1);
-    until(&mut h, "1 picture taken");
+    until(&mut h, "Frame 1 taken");
+    until(&mut h, "Take frame 2");
+    // Its positive is under the panel.
+    wait(&mut h, "its positive", |a| a.frames[0].texture.is_some() && a.scan.last_taken().is_none());
     let a = h.state();
     assert!(a.screen == Screen::Scan && a.errors.is_empty() && a.scan.driving());
     assert!(a.resolved.as_ref().unwrap().roll.film == RollFilm::Slide);
@@ -370,7 +403,7 @@ fn a_camera_driven_takes_the_roll_s_pictures() {
 pub(super) fn levels(clear: f32, burnt: bool) -> plenka_roll::camera::Levels {
     let hill = |top: f32| (0..64).map(|k| (1.0 - ((k as f32 / 8.0 - 8.0 - top + 1.5) / 1.5).powi(2)).max(0.0)).collect();
     let exposure = Some(plenka_roll::tiff::Exposure { time: (1, 40), aperture: (32, 10), iso: 100 });
-    plenka_roll::camera::Levels { exposure, spread: [hill(clear), hill(clear - 0.6), hill(clear - 1.3)], clear, burnt }
+    plenka_roll::camera::Levels { exposure, spread: [hill(clear), hill(clear - 0.6), hill(clear - 1.3)], clear, burnt, light: true }
 }
 
 /// The exposure and the focus, in words: what the last picture and the search told.
@@ -379,32 +412,140 @@ fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
     use plenka_roll::camera::{Found, Told};
     let d = plenka_roll::testutil::tmp_dir("gui-verdicts");
     let mut h = driving(&d);
-    until(&mut h, "Not checked");
+    until(&mut h, "Focus: Not checked");
     // What it says, for each of what the camera tells.
     for (told, says) in [
-        (Told::Levels(levels(-0.6, false)), "Well exposed"),
-        (Told::Levels(levels(-2.6, false)), "Underexposed by 2.0 EV"),
-        (Told::Levels(levels(-0.1, false)), "Overexposed by 0.5 EV"),
-        (Told::Levels(levels(0.0, true)), "the film's clearest parts are lost"),
-        (Told::Searching, "focusing"),
+        (Told::Levels { levels: levels(-0.6, false), test: true }, "Well exposed"),
+        (Told::Levels { levels: levels(-2.6, false), test: true }, "Underexposed by 2.0 EV"),
+        (Told::Levels { levels: levels(-0.1, false), test: true }, "Overexposed by 0.5 EV"),
+        (Told::Levels { levels: levels(0.0, true), test: true }, "the film's clearest parts are lost"),
+        (Told::Searching, "do not touch the stand"),
         (Told::Searched(Found::Nothing), "Nothing to focus on"),
-        (Told::Searched(Found::Lost), "Not sharp"),
-        (Told::Searched(Found::Sharp), "Sharp"),
+        (Told::Searched(Found::Lost), "the search failed"),
+        (Told::Searched(Found::Sharp), "Focus: Sharp"),
     ] {
         h.state_mut().scan.camera_told(told);
         until(&mut h, says);
     }
     // The lens moved: not known any more. A slower speed proposed is set.
+    assert!(h.query_by_label("Focus").is_none(), "folded, once sharp");
+    h.get_by_label_contains("Focus: ").click();
+    h.run_steps(3);
+    click(&mut h, "By hand");
+    until(&mut h, "sharpness");
     click(&mut h, ">");
-    until(&mut h, "Not checked");
-    h.state_mut().scan.camera_told(Told::Levels(levels(-4.6, false)));
+    until(&mut h, "Focus: Not checked");
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(-4.6, false), test: true });
     until(&mut h, "Underexposed by 4.0 EV");
     h.get_by_label_contains("Set the shutter to").click();
     until(&mut h, "Well exposed");
+    // By a dial, never folded: its buttons stay under the pointer.
+    assert!(h.query_by_label("Shutter, more light").is_some());
     // A test that cannot be measured is told, and joins nothing.
-    click(&mut h, "Test the exposure");
+    click(&mut h, "Test without changing anything");
     until(&mut h, "cannot be measured");
     assert!(h.state().frames.is_empty());
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
+/// What would spoil a roll in silence is told: the camera's own mode, its automatic ISO.
+#[test]
+fn a_camera_that_exposes_by_itself_is_told() {
+    use plenka_roll::camera::{Found, State, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-own-exposure");
+    let mut h = driving(&d);
+    until(&mut h, "Mode M, set by plenka (the camera is on A)");
+    // Its next state comes after two seconds.
+    let state = |mode: &str, was: &str, auto_iso| Told::State(State { model: "D750".into(), mode: mode.into(), was: was.into(), auto_iso, ..State::default() });
+    h.state_mut().scan.camera_told(state("A", "A", true));
+    h.step();
+    h.get_by_label_contains("The camera is on A, no longer on M");
+    h.get_by_label_contains("Its automatic ISO is on");
+    h.state_mut().scan.camera_told(state("M", "M", false));
+    h.step();
+    h.get_by_label("Mode M");
+    assert!(h.query_by_label_contains("automatic ISO").is_none());
+    // The focus searched from its button, then given up.
+    h.get_by_label("Focus").click();
+    h.step();
+    until(&mut h, "focusing: do not touch the stand");
+    click(&mut h, "Stop");
+    until(&mut h, "Focus: Not checked");
+    // Burnt, then a faster speed: only another picture can tell.
+    h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(0.0, true), test: false });
+    until(&mut h, "the film's clearest parts are lost");
+    until(&mut h, "Shutter, less light");
+    h.get_by_label("Shutter, less light").click();
+    until(&mut h, "It was overexposed: test the new settings");
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
+/// The film's sides compared, once it is sharp: which is further is told, and read again until
+/// the focus is searched.
+#[test]
+fn the_parallelism_is_checked() {
+    use plenka_roll::camera::{Compared, Found, Tilt, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-parallel");
+    let mut h = driving(&d);
+    assert!(h.get_by_label("Check the parallelism").accesskit_node().is_disabled(), "not focused");
+    let sides = |across, down| Told::Compared(Compared::Sides(Tilt { across, down }));
+    for (told, says) in [
+        (sides(Some(3.21), Some(0.2)), ["The right is further from the camera than the left: 3.2 times", "Top and bottom: parallel"]),
+        (sides(Some(-1.5), None), ["The left is further from the camera than the right: 1.5 times", "Top and bottom: too little detail"]),
+        (sides(None, Some(2.0)), ["Left and right: too little detail", "The bottom is further from the camera than the top"]),
+        (sides(Some(0.0), Some(-2.0)), ["Left and right: parallel", "The top is further from the camera than the bottom"]),
+    ] {
+        h.state_mut().scan.camera_told(told);
+        h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
+        until(&mut h, "Focus: Film not parallel");
+        for s in says {
+            until(&mut h, s);
+        }
+    }
+    h.state_mut().scan.camera_told(sides(Some(0.3), Some(-0.9)));
+    until(&mut h, "Focus: Sharp");
+    h.state_mut().scan.camera_told(Told::Compared(Compared::Nothing));
+    until(&mut h, "Too little detail on the sides");
+    // Asked of the simulator, then given up.
+    click(&mut h, "Check the parallelism");
+    until(&mut h, "comparing the sides");
+    click(&mut h, "Stop");
+    until(&mut h, "Focus: Not checked");
+    assert!(h.query_by_label_contains("Too little detail").is_none());
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
+/// The exposure set by itself: the dials wait meanwhile; how it ended is told, and folds the part
+/// when all is well.
+#[test]
+fn the_exposure_is_set_by_a_button() {
+    use plenka_roll::camera::{Exposed, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-expose");
+    let mut h = driving(&d);
+    // Its pictures are none: given up, the panel is free again.
+    h.get_by_label("Set the exposure").click();
+    h.step();
+    until(&mut h, "setting the exposure: picture 1");
+    assert!(h.get_by_label("Shutter, less light").accesskit_node().is_disabled());
+    assert!(h.query_by_label("Test without changing anything").is_none());
+    until(&mut h, "cannot be measured");
+    until(&mut h, "Test without changing anything");
+    assert!(h.state().frames.is_empty());
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Dark(2.0)));
+    until(&mut h, "Too dark by 2.0 EV");
+    h.get_by_label("ISO, more light").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Too dark").is_none(), "what it asked for is being done");
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Bright));
+    until(&mut h, "Still too bright");
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(-0.6, false), test: true });
+    h.state_mut().scan.camera_told(Told::Exposed(Exposed::Right));
+    h.run_steps(3);
+    assert!(h.query_by_label("Set the exposure").is_none(), "folded");
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());
 }

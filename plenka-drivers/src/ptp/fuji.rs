@@ -9,7 +9,6 @@
 //! The order of a live view's picture (described, read, deleted) and of a release is
 //! libgphoto2's (LGPL-2.1-or-later, `camlibs/ptp2`, by Marcus Meissner and others).
 
-use super::data::Reader;
 use super::*;
 
 const GET_STORE_INFO: u16 = 0x1005;
@@ -22,6 +21,10 @@ const START_LIVE_VIEW: u16 = 0x101C;
 const FOCUS_MODE: u16 = 0x500A;
 const QUALITY: u16 = 0xD018;
 const MAGNIFIER: u16 = 0xD01B;
+/// The apertures of the lens mounted, a text: `200,220,250`.
+const LENS_APERTURES: u16 = 0xD38D;
+/// The live view as bright as the picture: 1, as an X-T3 has it.
+const EXPOSURE_PREVIEW: u16 = 0xD359;
 const FOCUS_PLACE: u16 = 0xD171;
 /// Who has the settings: 1 the camera, 2 the computer.
 const PRIORITY: u16 = 0xD207;
@@ -58,6 +61,10 @@ const SECOND: i32 = 18;
 
 /// The camera's microseconds as [`Dial::Shutter`] has them; none: bulb, and the minutes.
 fn time(micros: u32) -> Option<u32> {
+    // Those over a minute are codes from there on, not microseconds.
+    if micros > 60 << 20 && micros != 64_000_000 {
+        return None;
+    }
     let thirds = (f64::from(micros.max(1)) / 1e6).log2() * 3.0;
     let at = usize::try_from(SECOND - thirds.round() as i32).ok()?;
     TIMES.get(at).map(|&(n, d)| u32::from(n) << 16 | u32::from(d))
@@ -77,6 +84,8 @@ pub struct Fuji<B: Bus> {
     /// The picture of the live view waiting there is from before a change.
     stale: bool,
     magnified: u8,
+    /// The apertures the lens has, once asked; none: it does not say.
+    apertures: Option<Vec<u32>>,
     /// The lens' travel and where it was put.
     travel: Option<(i32, i32)>,
     place: i32,
@@ -96,7 +105,7 @@ impl<B: Bus> Fuji<B> {
     /// [`Fuji::open`], once the camera has said what it is.
     pub(super) fn start(mut ptp: Ptp<B>, info: DeviceInfo) -> Result<Fuji<B>> {
         ptp.start()?;
-        Ok(Fuji { ptp, info, before: Before::default(), live: None, resume: false, stale: false, magnified: 1, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
+        Ok(Fuji { ptp, info, before: Before::default(), live: None, resume: false, stale: false, magnified: 1, apertures: None, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
     }
 
     /// One operation, again while the camera is busy, `limit` at most.
@@ -151,7 +160,14 @@ impl<B: Bus> Fuji<B> {
 
     /// What it writes for `dial`, beside what it stands for.
     fn values(&mut self, dial: Dial) -> Result<(Choices, Vec<(u32, u32)>)> {
-        let c = self.ptp.describe(property(dial))?;
+        let mut c = self.ptp.describe(property(dial))?;
+        if dial == Dial::Aperture {
+            // The camera's own list is the same with any lens.
+            let lens = self.lens_apertures()?;
+            if !lens.is_empty() {
+                c.all = lens;
+            }
+        }
         let known = |v: u32| match dial {
             Dial::Shutter => time(v),
             // Beyond: automatic, or the extended ones.
@@ -166,6 +182,21 @@ impl<B: Bus> Fuji<B> {
         }
         let now = known(c.now).unwrap_or(if dial == Dial::Shutter { BULB } else { 0 });
         Ok((Choices { now, free: c.free, all: all.iter().map(|a| a.1).collect() }, all))
+    }
+
+    /// The apertures of the lens; none if it does not tell them, as one without contacts.
+    fn lens_apertures(&mut self) -> Result<Vec<u32>> {
+        if let Some(a) = &self.apertures {
+            return Ok(a.clone());
+        }
+        let a = match self.ptp.run(GET_VALUE, &[LENS_APERTURES.into()], None)? {
+            (OK, data) => Reader(&data).text().ok().and_then(|t| t.split(',').map(|v| v.trim().parse::<u16>().ok().filter(|v| *v > 0).map(u32::from)).collect::<Option<Vec<u32>>>()).unwrap_or_default(),
+            // Asked again later.
+            (BUSY, _) => return Ok(Vec::new()),
+            _ => Vec::new(),
+        };
+        self.apertures = Some(a.clone());
+        Ok(a)
     }
 
     /// The pictures it holds; the live view's is not one.
@@ -283,7 +314,8 @@ impl<B: Bus> Tethered for Fuji<B> {
         let has = |c: &Self, p: u16| c.info.properties.contains(&p);
         if has(self, EXPOSURE_MODE) {
             let v = Reader(&self.ptp.value(EXPOSURE_MODE)?).u16()?;
-            all.push(Setting { name: "mode", value: mode(v) });
+            // Its own number for P.
+            all.push(Setting { name: "mode", value: mode(if v == 6 { 2 } else { v }) });
         }
         for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
             // Not all are in its list, though it has them.
@@ -336,6 +368,22 @@ impl<B: Bus> Tethered for Fuji<B> {
             self.set(Dial::Iso, v)?;
         }
         Ok(())
+    }
+
+    fn unsure(&self) -> &'static [(u16, &'static str)] {
+        &[(EXPOSURE_PREVIEW, "exposure preview"), (LENS_APERTURES, "the lens' apertures"), (0x5007, "aperture"), (0x500D, "time"), (0x500B, "metering"), (0xD177, "live view's exposure"), (0xD01A, "live view's brightness"), (0xD212, "state")]
+    }
+
+    fn raw(&mut self, property: u16) -> Result<String> {
+        self.ptp.raw(property)
+    }
+
+    fn preview_exposure(&mut self) -> Result<bool> {
+        match self.change("the live view as the picture", EXPOSURE_PREVIEW, &[1, 0]) {
+            Ok(()) => Ok(true),
+            Err(Error::Refused { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     fn choices(&mut self, dial: Dial) -> Result<Choices> {
@@ -529,7 +577,7 @@ mod tests {
         for (micros, as_written) in [(9843, "1/100 s"), (12401, "1/80 s"), (15625, "1/60 s"), (1_000_000, "1 s"), (500_000, "1/2 s"), (2_519_842, "2.5 s"), (30, "1/32000 s"), (32_000_000, "30 s"), (64_000_000, "60 s")] {
             assert_eq!(told(micros).as_deref(), Some(as_written), "{micros}");
         }
-        assert_eq!([told(64_000_030 * 2), told(u32::MAX), told(0)], [None, None, None]);
+        assert_eq!([told(64_000_030), told(64_000_120), told(u32::MAX), told(0)], [const { None }; 4]);
     }
 
     #[test]
@@ -537,7 +585,7 @@ mod tests {
         let mut c = Fuji::open(FujiCamera::default()).unwrap();
         assert!(c.can_shoot());
         let all: Vec<String> = c.settings().unwrap().iter().map(|s| format!("{} {}", s.name, s.value)).collect();
-        assert_eq!(all, ["mode 0x0006", "shutter 1/100 s", "aperture f/2.2", "ISO automatic", "focus AF-C"]);
+        assert_eq!(all, ["mode P", "shutter 1/100 s", "aperture f/2.2", "ISO automatic", "focus AF-C"]);
         c.close().unwrap();
         assert!(c.ptp.bus.written.is_empty());
     }
@@ -559,6 +607,27 @@ mod tests {
         assert_eq!((&c.ptp.bus.settings, c.ptp.bus.session, c.ptp.bus.live), (&start, false, false));
         // The priority after all the others.
         assert_eq!(c.ptp.bus.written.last(), Some(&u32::from(PRIORITY)));
+    }
+
+    /// The camera proposes the same apertures whatever the lens; one that says nothing has them.
+    #[test]
+    fn the_apertures_are_the_lens_s() {
+        let of = |lens: Option<&str>| {
+            let mut c = Fuji::open(FujiCamera::with(|c| c.lens = lens.map(String::from))).unwrap();
+            c.take_control().unwrap();
+            c.choices(Dial::Aperture).unwrap().all
+        };
+        assert_eq!(of(Some("280,800,2600")), [280, 800, 2600]);
+        for silent in [None, Some(""), Some("f/2,f/8"), Some("0")] {
+            assert_eq!(of(silent), [200, 220, 560, 800], "{silent:?}");
+        }
+        let mut c = Fuji::open(FujiCamera::with(|c| c.lens = Some("200,800,3200".into()))).unwrap();
+        c.take_control().unwrap();
+        c.set(Dial::Aperture, 3200).unwrap();
+        assert!(c.set(Dial::Aperture, 560).is_err());
+        assert_eq!(c.raw(LENS_APERTURES).unwrap(), "\"200,800,3200\"");
+        assert_eq!(c.raw(0x500B).unwrap(), "code 0x200a");
+        assert!(c.preview_exposure().unwrap());
     }
 
     #[test]

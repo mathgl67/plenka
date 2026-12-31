@@ -21,7 +21,7 @@
 //! Slides have dark film outside the picture instead of clear film.
 
 use crate::stop::{Stop, Stopped};
-use crate::crop::max_trim_mm;
+use crate::crop::{max_trim_mm, FURTHER_MM};
 use crate::frames::Film;
 use crate::negative::unblack;
 use crate::simd::{self, versions};
@@ -35,7 +35,9 @@ pub const MIN_DEGREES: f64 = 0.05;
 /// Band length along a side, in mm.
 const BAND_MM: f64 = 1.0;
 /// How far past the crop's largest trim an edge is searched, in mm.
-const MARGIN_MM: f64 = 0.3;
+pub(crate) const MARGIN_MM: f64 = 0.3;
+/// The short side of a scan wider than any roll film: a sheet's.
+const SHEET_MM: f64 = 80.0;
 /// The span an edge's gradient is measured over, in mm.
 const GRADIENT_MM: f64 = 0.03;
 /// An edge is strong from this share of the band's strongest gradient.
@@ -192,13 +194,13 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
     let at = |x: usize, y: usize| -> f32 { planes.iter().enumerate().map(|(c, p)| unblack(p[y * w + x], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32 };
     let band = ((BAND_MM * px).round() as usize).max(2);
     let span = ((GRADIENT_MM * px).round() as usize).max(1);
-    let margin = ((max_trim_mm(film) + MARGIN_MM) * px).round() as usize;
+    let margin = |more: f64| ((max_trim_mm(film) + more + MARGIN_MM) * px).round() as usize;
     let tol = INLIER_MM * px;
     let off = ((0.05 * px).round() as usize).max(2);
     let deep = ((0.15 * px).round() as usize).max(off + 2);
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
-    let edge = |side: usize| -> Side {
+    let edge = |side: usize, margin: usize| -> Side {
         let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
         let pixel = |t: usize, s: usize| -> f32 {
             match side {
@@ -214,7 +216,10 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         if window <= 4 {
             return Side::default();
         }
-        let bands = band_edges(pixel, len, window, band, span, stop);
+        // The bare light through perforations is much brighter than film: as it is, it would
+        // hide the picture's edge in the bands that cross them.
+        let dimmed = |t: usize, s: usize| if film == Film::Positive { pixel(t, s) } else { pixel(t, s).min(GLASS) };
+        let bands = band_edges(dimmed, len, window, band, span, stop);
         if bands.len() < MIN_BANDS || stop.stopped() {
             return Side::default();
         }
@@ -236,7 +241,18 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         let clear = first(Levels::clear_outside);
         Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
     };
-    let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
+    // Sheets have no perforations, and take seconds.
+    let sheet = w.min(h) as f64 > SHEET_MM * px;
+    let found: Vec<Side> = (0..4).into_par_iter().map(|side| {
+        let near = edge(side, margin(0.0));
+        if near.clear.is_some() || film == Film::Positive || sheet {
+            return near;
+        }
+        // Film photographed over its whole width. Only where none is near: further in, the picture's own
+        // lines may look like its edge.
+        let far = edge(side, margin(FURTHER_MM));
+        if far.clear.is_some() { far } else { near }
+    }).collect();
     stop.check()?;
     Ok(std::array::from_fn(|side| found[side]))
 }

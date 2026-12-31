@@ -22,7 +22,8 @@ pub enum Found {
 
 const COARSE: i32 = 40;
 const FINE: i32 = 15;
-const PLAY: i32 = 200;
+/// The play of the motor, at most.
+pub(super) const PLAY: i32 = 200;
 /// How far before where it is the search begins, and goes back again.
 const BEFORE: i32 = 240;
 /// The most coarse steps of a pass.

@@ -109,7 +109,7 @@ pub enum Msg {
     Watched { path: PathBuf, result: Result<Box<Imported>, String> },
     WatchDone(Result<(), String>),
     /// A camera driven, but its live view (`Slot`).
-    Camera(Told),
+    Camera(Box<Told>),
     /// The frames are scanned (or the scan failed, or was stopped).
     ScanDone(Result<(), String>),
 }
@@ -1168,7 +1168,7 @@ pub fn tether(args: ImportArgs, connect: Connect, asked: std::sync::mpsc::Receiv
                     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                     to.ctx.request_repaint();
                 }
-                t => to.send(Msg::Camera(t)),
+                t => to.send(Msg::Camera(Box::new(t))),
             })
         });
         drop(taken);

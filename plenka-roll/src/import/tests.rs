@@ -713,7 +713,7 @@ fn dng(w: u32, h: u32, v: &[u16], edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>))
 }
 
 /// The same, exposed for `time`, a fraction of a second.
-fn dng_of(w: u32, h: u32, v: &[u16], time: Option<(u32, u32)>, edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
+pub(crate) fn dng_of(w: u32, h: u32, v: &[u16], time: Option<(u32, u32)>, edit: impl Fn(&mut Vec<(u16, u16, u32, u32)>)) -> Vec<u8> {
     let mut d = b"II\x2a\0\0\0\0\0".to_vec();
     let put = |d: &mut Vec<u8>, b: &[u8]| {
         let at = d.len() as u32;
@@ -751,7 +751,7 @@ fn dng_of(w: u32, h: u32, v: &[u16], time: Option<(u32, u32)>, edit: impl Fn(&mu
 }
 
 /// The sensor's values of light `f` (0 to 1) at each pixel.
-fn sensor(w: u32, h: u32, f: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u16> {
+pub(crate) fn sensor(w: u32, h: u32, f: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u16> {
     (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| (600.0 + 14920.0 * f(x, y)[[0, 1, 1, 2][(x % 2 + 2 * (y % 2)) as usize]]).round().min(16383.0) as u16).collect()
 }
 
@@ -883,6 +883,8 @@ fn the_exposure_of_a_picture() {
     let l = of(0.7, 1.9);
     assert!((l.clear - 0.7f32.log2()).abs() < 0.15 && !l.burnt, "{}", l.clear);
     assert_eq!((l.verdict(0.0), l.exposure.unwrap().time), (Verdict::Right, (1, 4)));
+    // Perforations that do not saturate cannot be told from the film.
+    assert_eq!((l.light, of(0.3, 0.6).light), (true, false));
     assert!(matches!(of(0.1, 0.12).verdict(0.0), Verdict::Under(by) if (2.0..3.2).contains(&by)));
     assert_eq!(of(1.05, 1.9).verdict(0.0), Verdict::Burnt);
     // White everywhere.

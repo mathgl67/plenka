@@ -25,8 +25,14 @@
   other cameras are welcome.
 - **A Nikon or a Fujifilm driven by USB** (tried on a D750 and an X-T3): live view, as a positive and magnified, focus,
   aperture, shutter speed, ISO and release from the Scan screen, without a memory card.
-  A test picture tells whether the film is well exposed and proposes the shutter speed; the
-  focus is searched on the film's grain, and said sharp or not.
+  **Set the exposure** searches the shutter speed by a few test pictures (not tried on a real
+  film yet); the dials go by a third of a stop or a stop; the focus is searched on the film's
+  grain, and said sharp or not.
+  **Check the parallelism** says which side of the film is further from the camera, to set a
+  stand up (tried on simulated cameras only).
+- **Automatic crop**: the picture's edge is found beside perforations that let the bare light
+  through, as on film photographed with a camera, and up to 6 mm in, for film photographed
+  over its whole width. Black strips left on some scans are gone too.
 - **The guide says which side of the film to scan**: the emulsion towards the
   sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the

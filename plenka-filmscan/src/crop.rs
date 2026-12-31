@@ -30,6 +30,9 @@ use rayon::prelude::*;
 /// Most trimmed from each side, in mm: the scan margin, the frame edge and
 /// the rebate between frames.
 pub const MAX_TRIM_MM: f64 = 2.5;
+/// How much further the picture's own edge is searched where none is nearer: 35 mm film
+/// photographed with a camera over its whole width, perforations included, has 5.5 mm there.
+pub(crate) const FURTHER_MM: f64 = 3.2;
 /// The same on slides: their dark rebate is told from the picture more
 /// surely, and an end of film may show the whole of it.
 const MAX_TRIM_SLIDE_MM: f64 = 8.0;
@@ -119,10 +122,11 @@ impl Borders {
     /// - one edge found: the other at the size from it;
     /// - none: the size centred (`scan-frames` centres its margin).
     ///
-    /// A side is never trimmed past [`MAX_TRIM_MM`] (more on slides).
+    /// A side placed by the size is not trimmed further than the picture's own edge is
+    /// searched.
     pub fn place(&self, size: (Option<f64>, Option<f64>)) -> Rect {
         let px = self.dpi / 25.4;
-        let max = (max_trim_mm(self.film) * px) as usize;
+        let max = ((max_trim_mm(self.film) + if self.film == Film::Negative { FURTHER_MM + crate::deskew::MARGIN_MM + SOFT_EDGE_MM } else { 0.0 }) * px) as usize;
         let tol = SIZE_TOLERANCE_MM * px;
         let axis = |n: usize, a: Option<usize>, b: Option<usize>, exact: (bool, bool), size: Option<f64>| -> (usize, usize) {
             let fits = |t: f64| (t >= 0.0 && t <= max as f64).then_some(t.round() as usize);
@@ -260,9 +264,14 @@ pub fn borders_with(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f3
         Some(f) => *f,
         None => crate::deskew::sides(planes, w, h, dpi, black, film),
     };
-    let past = |e: Option<crate::deskew::Edge>, n: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(max.min(n / 4)));
-    let holder: [Option<usize>; 4] = std::array::from_fn(|i| past(found[i].holder, if i < 2 { w } else { h }));
-    let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n) {
+    let past = |e: Option<crate::deskew::Edge>, most: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(most));
+    let holder: [Option<usize>; 4] = std::array::from_fn(|i| {
+        let n = if i < 2 { w } else { h };
+        past(found[i].holder, max.min(n / 4))
+    });
+    // The picture's own edge is searched further than the flat lines: where it is seen, all
+    // that is outside goes.
+    let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n / 4) {
         Some(s) => Some(s),
         None => match (flat, holder[i]) {
             (Some(f), Some(hd)) => Some(f.max(hd)),
@@ -573,6 +582,68 @@ mod tests {
             let t = side.unwrap();
             assert!(b.at_edge[i] && (60..=72).contains(&t), "side {i}: {t}");
         }
+    }
+
+    /// Film photographed on a stand: along the bottom, perforations full of bare light, six
+    /// times brighter than the film, then clear film up to the picture; on the right, clear
+    /// film a little wider than the largest trim.
+    #[test]
+    fn perforations_do_not_hide_the_picture_s_edge() {
+        // 1000 dpi, 39.4 px a mm: holes of 2.8 mm every 4.75, seen 0.6 mm deep.
+        let (w, h) = (1400, 1000);
+        let p: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let (right, up) = (w - 1 - x, h - 1 - y);
+                if up < 8 {
+                    0.001
+                } else if up < 24 && x % 187 < 110 {
+                    1.0
+                } else if up < 55 || right < 103 || x < 50 || y < 50 {
+                    0.16
+                } else {
+                    0.06 + 0.02 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos())
+                }
+            })
+            .collect();
+        let b = borders(&[&p], w, h, 1000.0, &[0.0], Film::Negative);
+        assert_eq!(b.at_edge, [true; 4], "{b:?}");
+        let [_, right, _, bottom] = b.sides.map(Option::unwrap);
+        assert!((55..=66).contains(&bottom) && (103..=114).contains(&right), "{b:?}");
+    }
+
+    /// The whole width of the film in the frame: its edge, the perforations, then the picture
+    /// 5.5 mm in. A side whose edge cannot be seen is placed by the picture's size.
+    #[test]
+    fn film_photographed_over_its_whole_width() {
+        // 600 dpi, 23.6 px a mm: 40 x 35 mm.
+        let (w, h) = (945, 827);
+        let film = |dark: bool| -> Vec<f32> {
+            (0..w * h)
+                .map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let (across, along) = (y.min(h - 1 - y), x.min(w - 1 - x));
+                    if (47..94).contains(&across) && x % 112 < 66 {
+                        1.0
+                    } else if across < 130 || along < 47 || (dark && y > h / 2) {
+                        0.16
+                    } else {
+                        0.06 + 0.02 * ((x as f32 * 0.07).sin() * (y as f32 * 0.05).cos())
+                    }
+                })
+                .collect()
+        };
+        let p = film(false);
+        let b = borders(&[&p], w, h, 600.0, &[0.0], Film::Negative);
+        assert_eq!(b.at_edge, [true; 4], "{b:?}");
+        let r = b.rect();
+        assert!((130..=138).contains(&r.y) && (130..=138).contains(&(h - r.y - r.height)), "{r:?}");
+        // The lower half as clear as the film.
+        let p = film(true);
+        let b = borders(&[&p], w, h, 600.0, &[0.0], Film::Negative);
+        assert!(!b.at_edge[3], "{b:?}");
+        let placed = b.place((None, Some(r.height as f64 * 25.4 / 600.0)));
+        assert!(placed.y.abs_diff(r.y) <= 2 && placed.height.abs_diff(r.height) <= 4, "{placed:?} {r:?}");
     }
 
     #[test]

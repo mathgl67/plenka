@@ -86,6 +86,8 @@ pub struct Camera {
     /// What it gives for each picture, and in its live view: extensions and files, a JPEG.
     pub files: Vec<(&'static str, Vec<u8>)>,
     pub view: Vec<u8>,
+    /// Its raw file for a shutter speed, instead of `files`.
+    pub lit: Option<fn(u32) -> Vec<u8>>,
     /// The settings written, by their numbers; those of the start are in `value`.
     pub settings: BTreeMap<u32, Vec<u8>>,
     pub controlled: bool,
@@ -94,6 +96,8 @@ pub struct Camera {
     pub focus: i32,
     /// Whether a setting was ever written.
     pub changed: bool,
+    /// Settings it does not let write.
+    pub kept: Vec<u32>,
     /// An operation refused, with which code.
     pub refuse: Option<(u16, u16)>,
     /// Operations it is too busy for: which, how many more times it does them, then how many
@@ -136,6 +140,8 @@ impl Camera {
             0x500A => 0x8010u16.to_le_bytes().to_vec(),
             0x500E => 3u16.to_le_bytes().to_vec(),
             0x500F => 100u16.to_le_bytes().to_vec(),
+            0xD054 | 0xD056 | 0xD1A5 | 0xD1B0 | 0xD1B3 | 0xD1A4 => vec![0],
+            0xD1B1 => vec![250],
             0xD100 => (1u32 << 16 | 40).to_le_bytes().to_vec(),
             0xD10B => vec![self.media],
             0xD1A3 => vec![0],
@@ -149,7 +155,8 @@ impl Camera {
             return;
         }
         let raw_only = self.value(0x5004) == [4];
-        let files = if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
+        let speed = u32::from_le_bytes(self.value(0xD100).try_into().unwrap());
+        let files = if let Some(lit) = self.lit { vec![("NEF", lit(speed))] } else if self.files.is_empty() { vec![("JPG", vec![0xA5; 1000]), ("NEF", vec![0xA5; NEF])] } else { self.files.clone() };
         for (ext, bytes) in files.into_iter().filter(|f| !(raw_only && f.0 == "JPG")) {
             self.taken += 1;
             let n = self.taken + if ext == "NEF" { 0x0F00_0000 } else { 0x2F00_0000 };
@@ -215,13 +222,15 @@ impl Camera {
             0x1014 => {
                 let now = self.value(first);
                 let (kind, all): (u16, &[u32]) = match first {
+                    0xD1B1 => (1, &[]),
+                    0xD054 | 0xD056 | 0xD1A5 | 0xD1B0 | 0xD1B3 | 0xD1A4 => (2, &[0, 1]),
                     0x5004 => (2, &[0, 1, 2, 4, 5, 6]),
                     0x5007 => (4, &[320, 400, 560, 800]),
                     0x500F => (4, &[100, 200, 1600]),
                     0xD100 => (6, &[1 << 16 | 60, 1 << 16 | 40, 10 << 16 | 25, 1 << 16 | 1, 0xFFFF_FFFF]),
                     _ => panic!("description of {first:#x}"),
                 };
-                let mut d = [&(first as u16).to_le_bytes()[..], &kind.to_le_bytes(), &[1], &now, &now, &[2]].concat();
+                let mut d = [&(first as u16).to_le_bytes()[..], &kind.to_le_bytes(), &[u8::from(first != 0xD1B1 && (first != 0xD1A5 || self.live))], &now, &now, &[2]].concat();
                 d.extend((all.len() as u16).to_le_bytes());
                 all.iter().for_each(|v| d.extend(&v.to_le_bytes()[..now.len()]));
                 data = Some(d);
@@ -259,7 +268,7 @@ impl Camera {
                 if self.focus == to { OK } else { 0xA00C }
             }
             0x90CA => {
-                data = Some(codes(&[0xD100, 0xD10B]));
+                data = Some(codes(&[0xD100, 0xD10B, 0xD054, 0xD1A5, 0xD1B1]));
                 OK
             }
             0x90C7 => {
@@ -301,12 +310,17 @@ impl Bus for Camera {
                 self.changed = true;
                 let m = self.value(0x500E) == [1, 0];
                 let allowed = match property {
+                    p if self.kept.contains(&p) => false,
                     0xD10B => {
                         self.media = value[0];
                         true
                     }
                     0x500E => self.controlled,
                     0xD100 => m,
+                    0xD1A5 if !self.live => {
+                        self.wire.put(RESPONSE, 0xA00B, id, &[]);
+                        return Ok(());
+                    }
                     _ => true,
                 };
                 if allowed && property != 0xD10B {
