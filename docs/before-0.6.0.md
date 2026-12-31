@@ -30,7 +30,7 @@ With the D750, then the X-T3 (its aperture ring on A).
       usual.
 - [ ] **Even out** (Égaliser les vues) on a color roll: the default, 0.5, suits.
 - [ ] Two scanners connected: the one chosen makes the preview and the frames.
-- [ ] A scan from the Flatpak.
+- [x] A scan from the Flatpak (told on 2026-12-31).
 - [ ] A V600: Ctrl+C during a scan sends its carriages home (issue 1).
 
 ## On the computer
