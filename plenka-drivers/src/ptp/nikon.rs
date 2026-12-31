@@ -25,10 +25,10 @@ const MAGNIFIER: u16 = 0xD1A3;
 
 /// The camera changes the ISO by itself, in M too: 0 no, 1 yes.
 const AUTO_ISO: u16 = 0xD054;
-/// The live view as bright as the picture: 0 no, 1 yes (libgphoto2's name; not tried).
+/// The live view as bright as the picture: 0 no, 1 yes. Written in live view only.
 const EXPOSURE_PREVIEW: u16 = 0xD1A5;
 
-/// How far from its own exposure the camera is, twelfths of a stop.
+/// How far from its own exposure the camera is, sixths of a stop on a D750.
 const METER: u16 = 0xD1B1;
 
 /// Where the pictures go: 0 the card, 1 the camera's memory.
@@ -55,6 +55,8 @@ pub struct Nikon<B: Bus> {
     before: Before,
     controlled: bool,
     live: bool,
+    /// [`EXPOSURE_PREVIEW`] was turned on here: off again before the live view ends.
+    previewed: bool,
     open: bool,
 }
 
@@ -72,7 +74,7 @@ impl<B: Bus> Nikon<B> {
             let own = ptp.ask("listing its settings", GET_OWN_SETTINGS, &[], None)?;
             info.properties.extend(Reader(&own).codes()?);
         }
-        Ok(Nikon { ptp, info, before: Before::default(), controlled: false, live: false, open: true })
+        Ok(Nikon { ptp, info, before: Before::default(), controlled: false, live: false, previewed: false, open: true })
     }
 
     /// Write a setting, and keep what it was to put it back at the end.
@@ -192,7 +194,11 @@ impl<B: Bus> Tethered for Nikon<B> {
         if !self.info.properties.contains(&EXPOSURE_PREVIEW) || !self.ptp.describe(EXPOSURE_PREVIEW)?.free {
             return Ok(false);
         }
-        self.change("the live view as the picture", EXPOSURE_PREVIEW, &[1]).map(|()| true)
+        if self.ptp.value(EXPOSURE_PREVIEW)? != [1] {
+            self.ptp.ask("the live view as the picture", SET_VALUE, &[EXPOSURE_PREVIEW.into()], Some(&[1]))?;
+            self.previewed = true;
+        }
+        Ok(true)
     }
 
     fn choices(&mut self, dial: Dial) -> Result<Choices> {
@@ -213,6 +219,13 @@ impl<B: Bus> Tethered for Nikon<B> {
     fn live_view(&mut self, on: bool) -> Result<()> {
         const WHAT: &str = "live view";
         if on != self.live {
+            if std::mem::take(&mut self.previewed) && !on {
+                match self.ptp.ask(WHAT, SET_VALUE, &[EXPOSURE_PREVIEW.into()], Some(&[0])) {
+                    // It ended by itself, and the preview with it.
+                    Ok(_) | Err(Error::Refused { .. }) => {}
+                    Err(e) => return Err(e),
+                }
+            }
             self.ptp.ask(WHAT, if on { START_LIVE_VIEW } else { END_LIVE_VIEW }, &[], None)?;
             self.live = on;
             self.ptp.while_busy(WHAT, DEVICE_READY, SOON)?;

@@ -313,6 +313,10 @@ impl Bus for Camera {
                     }
                     0x500E => self.controlled,
                     0xD100 => m,
+                    0xD1A5 if !self.live => {
+                        self.wire.put(RESPONSE, 0xA00B, id, &[]);
+                        return Ok(());
+                    }
                     p if self.kept.contains(&p) => false,
                     _ => true,
                 };

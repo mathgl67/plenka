@@ -29,11 +29,16 @@ What the D750 does:
   mode is M: `0x90C2` with 1 gives the settings to the computer, then `0x500E` = 1 is M
   whatever the mode dial says; all is put back at the end. With the dial on M,
   none of it is needed, and the camera's dials stay usable. Seen in the picture's EXIF.
+- **Automatic ISO:** `0xD054` = 1, on M too: turned off with the exposure taken over, put back at the
+  end.
+- **Meter:** `0xD1B1`, 6 a stop (libgphoto2 says 12): -40, -28, -16, -4, 6 at the five speeds above.
 - **Live view:** `0x9201`, `0x9202`; `0x9203` gives a JPEG of 640 x 424 after a header of
   384 bytes, faster than it changes (112 a second asked). `0xD1A3` magnifies: 3, 5, 6, 7
   show 1920, 960, 640 (1:1) and 320 pixels of the width; the header says what is shown
-  (big-endian, from byte 12: whole, shown, middle). Its brightness does not follow the
-  shutter speed set (1/60 and 1 s look alike): it cannot judge the exposure. A picture can be
+  (big-endian, from byte 12: whole, shown, middle). Its brightness follows the
+  shutter speed only with the exposure preview, `0xD1A5` = 1 (tried on 2026-12-31): the JPEG's mean
+  was 5, 15, 33, 70, 123 at 1/250, 1/60, 1/15, 1/4 and 1 s, and 97 at all of them without it. It
+  can be written in live view only, and the camera keeps it: put back before the end. A picture can be
   taken without leaving it (0.6 s, the raw file there 1.7 s later), and it goes on.
 - **Focus:** `0x9204` (1 nearer, 2 further; steps), in live view only; `0xA00C` at the end
   of the travel. Works with the AF Micro-Nikkor 60 mm f/2.8 D, moved by the body's motor:
