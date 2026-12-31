@@ -129,6 +129,8 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   sizes read from them are checked before allocating (`tiff::parse_within`,
   `esci::job::check_size`), text goes to the terminal through
   `progress::printable`; the `damaged_*` tests change bytes by a fixed seed.
+- **Before 0.6.0:** `docs/before-0.6.0.md`, what the user has to try by hand; not tagged until
+  it is gone through.
 - **Release:** a tag `v*`, the workspace's version, runs `ci.yml` first;
   the archives hold `THIRD-PARTY.txt` (`licenses/third-party.py`).
 - **Workflows:** actions pinned to commit SHAs (dependabot proposes updates);
