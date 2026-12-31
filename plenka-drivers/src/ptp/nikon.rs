@@ -5,7 +5,6 @@
 //! released from here or by its button, and are read from there. Nothing is ever erased:
 //! the operation that does it is not here.
 
-use super::data::Reader;
 use super::*;
 
 /// Nikon's own: its settings beyond the standard's, the events since the last time, whether it is ready, the release.
@@ -23,6 +22,14 @@ const MOVE_FOCUS: u16 = 0x9204;
 
 const QUALITY: u16 = 0x5004;
 const MAGNIFIER: u16 = 0xD1A3;
+
+/// The camera changes the ISO by itself, in M too: 0 no, 1 yes.
+const AUTO_ISO: u16 = 0xD054;
+/// The live view as bright as the picture: 0 no, 1 yes (libgphoto2's name; not tried).
+const EXPOSURE_PREVIEW: u16 = 0xD1A5;
+
+/// How far from its own exposure the camera is, twelfths of a stop.
+const METER: u16 = 0xD1B1;
 
 /// Where the pictures go: 0 the card, 1 the camera's memory.
 const RECORDING_MEDIA: u16 = 0xD10B;
@@ -111,12 +118,13 @@ impl<B: Bus> Tethered for Nikon<B> {
 
     fn settings(&mut self) -> Result<Vec<Setting>> {
         type Told = fn(&mut Reader) -> Result<String>;
-        let known: [(u16, &'static str, Told); 7] = [
+        let known: [(u16, &'static str, Told); 8] = [
             (0x5001, "battery", |r| Ok(format!("{}%", r.u8()?))),
             (EXPOSURE_MODE, "mode", |r| Ok(mode(r.u16()?))),
             (property(Dial::Shutter), "shutter", |r| Ok(Dial::Shutter.told(r.u32()?))),
             (property(Dial::Aperture), "aperture", |r| Ok(Dial::Aperture.told(r.u16()?.into()))),
             (property(Dial::Iso), "ISO", |r| Ok(Dial::Iso.told(r.u16()?.into()))),
+            (AUTO_ISO, AUTO_ISO_NAME, |r| Ok(if r.u8()? == 0 { "off" } else { "on" }.into())),
             (0x500A, "focus", |r| Ok(match r.u16()? {
                 1 => "manual".into(),
                 0x8010 => "AF-S".into(),
@@ -155,14 +163,36 @@ impl<B: Bus> Tethered for Nikon<B> {
 
     fn take_control(&mut self) -> Result<()> {
         const WHAT: &str = "giving its settings to the computer";
-        if self.ptp.value(EXPOSURE_MODE)? == MANUAL {
+        if self.ptp.value(EXPOSURE_MODE)? != MANUAL {
+            if !self.controlled {
+                self.ptp.ask(WHAT, CONTROL, &[1], None)?;
+                self.controlled = true;
+            }
+            self.change(WHAT, EXPOSURE_MODE, &MANUAL)?;
+        }
+        if !self.info.properties.contains(&AUTO_ISO) {
             return Ok(());
         }
-        if !self.controlled {
-            self.ptp.ask(WHAT, CONTROL, &[1], None)?;
-            self.controlled = true;
+        // Refused, the pictures can still be taken: `settings` tells that it is on.
+        match self.change(WHAT, AUTO_ISO, &[0]) {
+            Err(Error::Refused { .. }) => Ok(()),
+            other => other,
         }
-        self.change(WHAT, EXPOSURE_MODE, &MANUAL)
+    }
+
+    fn unsure(&self) -> &'static [(u16, &'static str)] {
+        &[(AUTO_ISO, "automatic ISO"), (0xD056, "exposure step"), (EXPOSURE_PREVIEW, "exposure preview"), (METER, METER_NAME), (0xD1B0, "meter shown"), (0xD1B3, "meter lit"), (0xD1A4, "live view prohibited")]
+    }
+
+    fn raw(&mut self, property: u16) -> Result<String> {
+        self.ptp.raw(property)
+    }
+
+    fn preview_exposure(&mut self) -> Result<bool> {
+        if !self.info.properties.contains(&EXPOSURE_PREVIEW) || !self.ptp.describe(EXPOSURE_PREVIEW)?.free {
+            return Ok(false);
+        }
+        self.change("the live view as the picture", EXPOSURE_PREVIEW, &[1]).map(|()| true)
     }
 
     fn choices(&mut self, dial: Dial) -> Result<Choices> {
@@ -281,7 +311,7 @@ mod tests {
         assert_eq!((c.info().maker.as_str(), c.info().model.as_str()), ("Nikon Corporation", "D750"));
         assert!(c.can_shoot());
         let all: Vec<String> = c.settings().unwrap().iter().map(|s| format!("{} {}", s.name, s.value)).collect();
-        assert_eq!(all, ["battery 80%", "mode A", "shutter 1/40 s", "aperture f/3.2", "ISO 100", "focus AF-S", "pictures go to the card"]);
+        assert_eq!(all, ["battery 80%", "mode A", "shutter 1/40 s", "aperture f/3.2", "ISO 100", "automatic ISO off", "focus AF-S", "pictures go to the card"]);
         // Nothing was changed to know it.
         assert!(!c.ptp.bus.changed);
     }
@@ -370,6 +400,47 @@ mod tests {
         assert_eq!(c.arrived().unwrap().len(), 1);
         c.end().unwrap();
         assert_eq!(c.ptp.bus.settings[&QUALITY.into()], [6]);
+    }
+
+    /// It would undo the exposure, with the dial on M too.
+    #[test]
+    fn the_automatic_iso_is_off_until_the_end() {
+        for mode in [3u16, 1] {
+            let on = |c: &mut Camera| {
+                c.settings.insert(EXPOSURE_MODE.into(), mode.to_le_bytes().to_vec());
+                c.settings.insert(AUTO_ISO.into(), vec![1]);
+            };
+            let auto = |c: &mut Nikon<Camera>| c.settings().unwrap().into_iter().find(|s| s.name == AUTO_ISO_NAME).unwrap().value;
+            let mut c = Nikon::open(Camera::with(on)).unwrap();
+            assert_eq!(auto(&mut c), "on");
+            c.take_control().unwrap();
+            assert_eq!(auto(&mut c), "off");
+            c.end().unwrap();
+            assert_eq!((&c.ptp.bus.settings[&AUTO_ISO.into()], &c.ptp.bus.settings[&EXPOSURE_MODE.into()]), (&vec![1], &mode.to_le_bytes().to_vec()));
+            // Kept by the camera: the session goes on, and it is told.
+            let mut c = Nikon::open(Camera::with(|c| {
+                on(c);
+                c.kept.push(AUTO_ISO.into());
+            })).unwrap();
+            c.take_control().unwrap();
+            assert_eq!(auto(&mut c), "on");
+        }
+    }
+
+    #[test]
+    fn what_is_not_sure_is_read_as_it_is() {
+        let mut c = Nikon::open(Camera::default()).unwrap();
+        assert_eq!(c.raw(property(Dial::Iso)).unwrap(), "100 (free) of [100, 200, 1600]");
+        assert_eq!(c.raw(METER).unwrap(), "-6 (read only) of []");
+        // Its own in the live view only.
+        assert!(!c.preview_exposure().unwrap());
+        c.live_view(true).unwrap();
+        assert!(c.preview_exposure().unwrap());
+        c.end().unwrap();
+        assert_eq!(c.ptp.bus.settings[&EXPOSURE_PREVIEW.into()], [0]);
+        c.ptp.bus.session = true;
+        c.ptp.bus.refuse = Some((GET_DESCRIPTION, 0x200A));
+        assert_eq!(c.raw(METER).unwrap(), "code 0x200a");
     }
 
     #[test]

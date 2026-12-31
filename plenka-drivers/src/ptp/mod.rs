@@ -22,6 +22,7 @@ pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
 pub use usb::{Bus, UsbBus};
+use data::Reader;
 
 /// The makers' USB vendor IDs.
 pub const NIKON_VID: u16 = 0x04b0;
@@ -99,6 +100,17 @@ pub trait Tethered {
     /// until the end of the session. On M already, nothing: its dials stay usable.
     fn take_control(&mut self) -> Result<()>;
 
+    /// The settings that tell of the exposure beyond the [`Dial`]s, of which little is
+    /// known: for `plenka dev camera --probe`.
+    fn unsure(&self) -> &'static [(u16, &'static str)];
+
+    /// What the camera says of the setting `property`, in words.
+    fn raw(&mut self, property: u16) -> Result<String>;
+
+    /// Ask for a live view as bright as the picture would be; `false`: the camera has no
+    /// such setting, or keeps it for itself now.
+    fn preview_exposure(&mut self) -> Result<bool>;
+
     /// What `dial` is on, and what it can be on with this lens and in this mode.
     fn choices(&mut self, dial: Dial) -> Result<Choices>;
 
@@ -163,6 +175,10 @@ const GET_OBJECT: u16 = 0x1009;
 const GET_DESCRIPTION: u16 = 0x1014;
 const GET_VALUE: u16 = 0x1015;
 const SET_VALUE: u16 = 0x1016;
+
+/// The [`Setting`]s of the automatic ISO, "on" or "off", and of the light meter.
+pub const AUTO_ISO_NAME: &str = "automatic ISO";
+pub const METER_NAME: &str = "meter";
 
 const EXPOSURE_MODE: u16 = 0x500E;
 /// Of the exposure, and of a Fujifilm's focus.
@@ -269,6 +285,26 @@ impl<B: Bus> Ptp<B> {
 
     fn describe(&mut self, property: u16) -> Result<Choices> {
         Choices::parse(&self.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
+    }
+
+    /// A setting whatever its kind: its description, else its bytes.
+    fn raw(&mut self, property: u16) -> Result<String> {
+        let data = match self.run(GET_DESCRIPTION, &[property.into()], None)? {
+            (OK, data) => data,
+            (code, _) => return Ok(reason(code)),
+        };
+        if let Ok(c) = Choices::parse(&data) {
+            let signed = |v: &u32| (*v as i32).to_string();
+            let all: Vec<String> = c.all.iter().map(signed).collect();
+            return Ok(format!("{} ({}) of [{}]", signed(&c.now), if c.free { "free" } else { "read only" }, all.join(", ")));
+        }
+        Ok(match self.run(GET_VALUE, &[property.into()], None)? {
+            (OK, data) => match Reader(&data).text() {
+                Ok(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_graphic() || c == ' ') => format!("\"{t}\""),
+                _ => data.iter().take(64).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
+            },
+            (code, _) => reason(code),
+        })
     }
 
     /// The value of `property`, if it is another than `to`, to be written there.

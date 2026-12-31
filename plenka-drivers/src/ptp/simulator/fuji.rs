@@ -20,6 +20,8 @@ pub struct FujiCamera {
     pub none: bool,
     /// Its focus fails.
     pub blurred: bool,
+    /// The apertures of its lens, as it tells them.
+    pub lens: Option<String>,
     /// Half pressed.
     half: bool,
     /// The kind of its store: 3 its memory, 4 a card.
@@ -48,6 +50,7 @@ impl Default for FujiCamera {
             (0xD20C, short(4)),
             (0xD018, short(2)),
             (0xD01B, short(1)),
+            (0xD359, short(2)),
             (0xD171, short(480)),
             (0x500E, short(6)),
             (0x500A, short(0x8002)),
@@ -62,6 +65,7 @@ impl Default for FujiCamera {
             live: false,
             none: false,
             blurred: false,
+            lens: None,
             half: false,
             store: 3,
             file: vec![0x5A; RAF],
@@ -167,13 +171,22 @@ impl FujiCamera {
                     ref other => panic!("{other:x?}"),
                 }
             }
+            0x1014 if first == 0xD38D && self.lens.is_some() => {
+                data = Some([&(first as u16).to_le_bytes()[..], &[0xFF, 0xFF, 0]].concat());
+                OK
+            }
+            0x1015 if first == 0xD38D && self.lens.is_some() => {
+                data = self.lens.as_deref().map(text);
+                OK
+            }
+            0x1014 | 0x1015 if !self.settings.contains_key(&first) => 0x200A,
             0x1014 => {
                 let now = self.settings[&first].clone();
                 let (kind, all): (u16, Vec<i32>) = match first {
                     0x5007 => (4, vec![200, 220, 560, 800]),
                     0x500D => (6, vec![1_000_000, 15625, 9843, -1]),
                     0x500F => (5, vec![-1, -2, -3, 160, 200, 1600]),
-                    0xD018 => (4, vec![1, 2, 3]),
+                    0xD018 | 0xD359 => (4, vec![1, 2, 3]),
                     // Told in manual focus only.
                     0xD171 if self.settings[&0x500A] != [1, 0] => (3, vec![0; 6]),
                     0xD171 => (3, vec![-13, 1364, 140, 225, 5, 0]),

@@ -177,6 +177,7 @@ impl Choices {
         r.u16()?;
         let kind = r.u16()?;
         let value = |r: &mut Reader| match kind {
+            1 => r.u8().map(|v| i32::from(v as i8) as u32),
             2 => r.u8().map(u32::from),
             // With a sign: its bits, extended.
             3 => r.u16().map(|v| i32::from(v as i16) as u32),

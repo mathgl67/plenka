@@ -226,6 +226,10 @@ enum DevCommand {
         /// Magnify it: a part this many pixels of the picture wide (1920, 960, 640, 320)
         #[arg(long, value_name = "PIXELS", requires = "seen")]
         magnify: Option<u32>,
+        /// What it says of its exposure, and whether its live view and its meter follow it; no
+        /// picture is taken
+        #[arg(long)]
+        probe: bool,
         /// Take this many pictures from here, without focusing
         #[arg(long, value_name = "N", default_value_t = 0)]
         shoot: u32,
@@ -461,7 +465,7 @@ fn run() -> Result<()> {
                 print!("{}", printable(&device::v600_command(device.get(), firmware.as_deref(), &trial, r)?));
                 Ok(())
             }
-            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, magnify, shoot, wait, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, magnify, shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
+            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
             DevCommand::Perf { paths } => dev::perf(paths, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),
