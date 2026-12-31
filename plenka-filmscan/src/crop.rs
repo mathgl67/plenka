@@ -126,7 +126,7 @@ impl Borders {
     /// searched.
     pub fn place(&self, size: (Option<f64>, Option<f64>)) -> Rect {
         let px = self.dpi / 25.4;
-        let max = ((max_trim_mm(self.film) + if self.film == Film::Negative { FURTHER_MM + 0.3 + SOFT_EDGE_MM } else { 0.0 }) * px) as usize;
+        let max = ((max_trim_mm(self.film) + if self.film == Film::Negative { FURTHER_MM + crate::deskew::MARGIN_MM + SOFT_EDGE_MM } else { 0.0 }) * px) as usize;
         let tol = SIZE_TOLERANCE_MM * px;
         let axis = |n: usize, a: Option<usize>, b: Option<usize>, exact: (bool, bool), size: Option<f64>| -> (usize, usize) {
             let fits = |t: f64| (t >= 0.0 && t <= max as f64).then_some(t.round() as usize);
@@ -265,7 +265,10 @@ pub fn borders_with(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f3
         None => crate::deskew::sides(planes, w, h, dpi, black, film),
     };
     let past = |e: Option<crate::deskew::Edge>, most: usize| e.map(|e| (e.inner().ceil() as usize + soft).min(most));
-    let holder: [Option<usize>; 4] = std::array::from_fn(|i| past(found[i].holder, max.min(if i < 2 { w } else { h } / 4)));
+    let holder: [Option<usize>; 4] = std::array::from_fn(|i| {
+        let n = if i < 2 { w } else { h };
+        past(found[i].holder, max.min(n / 4))
+    });
     // The picture's own edge is searched further than the flat lines: where it is seen, all
     // that is outside goes.
     let side = |i: usize, n: usize, flat: Option<usize>| match past(found[i].clear, n / 4) {

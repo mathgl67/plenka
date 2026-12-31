@@ -9,6 +9,7 @@ use crate::atomic::{write_with, Durable};
 use crate::progress::Report;
 use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::ptp::{self, find_cameras, Bus, Choices, Dial, Error, ObjectInfo, Picture, Tethered, UsbBus};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ pub enum Do {
     /// The shutter speed searched that exposes the film well, by such pictures; then
     /// [`Told::Exposed`].
     Expose,
-    /// That search given up.
+    /// That search given up, or the focus', or the comparison.
     Enough,
 }
 
@@ -152,7 +153,7 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     let was = setting(&camera.settings()?, "mode");
     camera.take_control()?;
     let (measured, levels) = std::sync::mpsc::channel();
-    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), measured, shutter: None, aiming: None };
+    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), asked, later: Default::default(), measured, tests: 0, shutter: None, aiming: None };
     s.state()?;
     // Without live view (its battery low, too warm), it still takes pictures.
     s.live = refused(s.camera.live_view(true), s.tell)?.is_some();
@@ -162,7 +163,8 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     while !r.cancelled() || s.expects() {
         let round = Instant::now();
         loop {
-            match asked.try_recv() {
+            let next = s.later.borrow_mut().pop_front();
+            match next.map_or_else(|| asked.try_recv(), Ok) {
                 Ok(what) => s.obey(what)?,
                 Err(TryRecvError::Disconnected) if !s.expects() => return Ok(()),
                 Err(_) => break,
@@ -173,16 +175,21 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
             looked = Instant::now();
         }
         while let Ok((test, l)) = levels.try_recv() {
+            // One of before says nothing to the exposure's search.
+            let last = test == Some(s.tests);
+            let test = test.is_some();
             match l {
                 Ok(levels) => {
                     (s.tell)(Told::Levels { levels: levels.clone(), test });
-                    if test {
+                    if last {
                         s.aim(&levels)?;
                     }
                 }
                 Err(e) if test => {
                     (s.tell)(Told::Trouble(format!("the picture cannot be measured: {e:#}")));
-                    s.give_up();
+                    if last {
+                        s.give_up();
+                    }
                 }
                 // Its import tells what is wrong with it.
                 Err(_) => {}
@@ -227,8 +234,13 @@ struct Session<'a> {
     /// When the shutter was released from here, for a test or not: its picture is to come.
     since: Option<(Instant, bool)>,
     waiting: VecDeque<Waiting>,
-    /// Pictures are measured apart: the live view goes on.
-    measured: Sender<(bool, Result<Levels>)>,
+    asked: &'a Receiver<Do>,
+    /// What was asked while the lens was moving: done after.
+    later: RefCell<VecDeque<Do>>,
+    /// Pictures are measured apart, a test with its number: the live view goes on.
+    measured: Sender<(Option<usize>, Result<Levels>)>,
+    /// The tests released.
+    tests: usize,
     /// The speeds, as last told.
     shutter: Option<Choices>,
     aiming: Option<Aiming>,
@@ -252,6 +264,15 @@ impl Session<'_> {
     }
 
     fn obey(&mut self, what: Do) -> Result<()> {
+        let (r, asked, later) = (self.r, self.asked, &self.later);
+        // While the lens goes through the focus.
+        let stop = || r.cancelled() || asked.try_iter().any(|what| {
+            let enough = what == Do::Enough;
+            if !enough {
+                later.borrow_mut().push_back(what);
+            }
+            enough
+        });
         match what {
             Do::Set(dial, v) => {
                 refused(self.camera.set(dial, v), self.tell)?;
@@ -264,16 +285,16 @@ impl Session<'_> {
             }
             Do::Search => {
                 (self.tell)(Told::Searching);
-                let found = refused(find_focus(self.camera, self.wide, &mut self.print, self.r, self.tell), self.tell)?;
+                let found = refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?;
                 (self.tell)(Told::Searched(found.unwrap_or(Found::Lost)));
             }
             Do::Compare => {
                 (self.tell)(Told::Searching);
-                let compared = refused(compare_sides(self.camera, &mut self.print, self.r, self.tell), self.tell)?;
+                let compared = refused(compare_sides(self.camera, &mut self.print, &stop, self.tell), self.tell)?;
                 (self.tell)(Told::Compared(compared.unwrap_or(Compared::Stopped)));
                 // Refused, the search would be too.
                 let found = match compared {
-                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, self.wide, &mut self.print, self.r, self.tell), self.tell)?.unwrap_or(Found::Lost),
+                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?.unwrap_or(Found::Lost),
                     _ => {
                         refused(self.camera.magnify(self.wide), self.tell)?;
                         Found::Stopped
@@ -305,6 +326,7 @@ impl Session<'_> {
     /// The shutter released, for a test or not.
     fn release(&mut self, test: bool) -> Result<()> {
         (self.tell)(Told::Shooting(true));
+        self.tests += usize::from(test);
         // Those of its button before it are not the test.
         let shot = if test {
             self.camera.arrived().and_then(|before| {
@@ -426,7 +448,7 @@ impl Session<'_> {
             let path = save(self.camera, w.number, &p, self.to)?;
             (self.tell)(Told::Taken(path));
         }
-        let (measured, test) = (self.measured.clone(), w.test);
+        let (measured, test) = (self.measured.clone(), w.test.then_some(self.tests));
         std::thread::spawn(move || measured.send((test, crate::import::levels(&p.data))));
         if w.asked {
             (self.tell)(Told::Shooting(false));
@@ -492,14 +514,14 @@ fn keep(camera: &mut dyn Tethered, number: u32, path: &Path, data: &[u8]) -> Res
 
 /// The lens moved by `steps`, then what is seen: how sharp its middle is and its parts, over a
 /// few views, shown meanwhile, and whether the lens was stopped by the end of its travel.
-/// `whole`: only the views of the whole picture. None: stopped by `r`.
-fn look(camera: &mut dyn Tethered, steps: i32, whole: bool, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Option<(f32, tilt::Parts, bool)>, Error> {
+/// `whole`: only the views of the whole picture. None: stopped by `stop`.
+fn look(camera: &mut dyn Tethered, steps: i32, whole: bool, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Option<(f32, tilt::Parts, bool)>, Error> {
     /// The live view follows the lens after this; then so many are looked at. The tests'
     /// has no lens to wait for.
     const SETTLES: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 150 });
     const NEXT: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 35 });
     const VIEWS: usize = 4;
-    if r.cancelled() {
+    if stop() {
         return Ok(None);
     }
     let end = !camera.move_focus(steps)?;
@@ -528,10 +550,10 @@ fn look(camera: &mut dyn Tethered, steps: i32, whole: bool, print: &mut Print, r
 
 /// Compare the film's sides on the whole picture, the live view shown meanwhile. The lens is
 /// left near its best, the whole picture shown.
-fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Compared, Error> {
+fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Compared, Error> {
     camera.magnify(None)?;
     let mut failed = None;
-    let compared = tilt::compare(&mut |steps| match look(camera, steps, true, print, r, tell) {
+    let compared = tilt::compare(&mut |steps| match look(camera, steps, true, print, stop, tell) {
         Ok(v) => Ok(v.map(|(_, parts, end)| (parts, end))),
         Err(e) => {
             failed = Some(e);
@@ -543,13 +565,13 @@ fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, r: &dyn Report, t
 
 /// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
 /// is magnified again.
-fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, r: &dyn Report, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
     const PIXELS: u32 = 640;
     camera.magnify(Some(PIXELS))?;
     let mut failed = None;
     let at_the_end = std::cell::Cell::new(false);
     let mut go = |camera: &mut dyn Tethered, steps: i32| -> std::result::Result<Option<f32>, Error> {
-        Ok(look(camera, steps, false, print, r, tell)?.map(|(middle, _, end)| {
+        Ok(look(camera, steps, false, print, stop, tell)?.map(|(middle, _, end)| {
             at_the_end.set(end);
             middle
         }))

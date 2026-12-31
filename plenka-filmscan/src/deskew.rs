@@ -35,7 +35,7 @@ pub const MIN_DEGREES: f64 = 0.05;
 /// Band length along a side, in mm.
 const BAND_MM: f64 = 1.0;
 /// How far past the crop's largest trim an edge is searched, in mm.
-const MARGIN_MM: f64 = 0.3;
+pub(crate) const MARGIN_MM: f64 = 0.3;
 /// The short side of a scan wider than any roll film: a sheet's.
 const SHEET_MM: f64 = 80.0;
 /// The span an edge's gradient is measured over, in mm.

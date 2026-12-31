@@ -163,7 +163,7 @@ un clic sur leur titre les rouvre.
    l'appareil, de combien de fois l'écart admis. Bougez le film ou l'appareil, et vérifiez de
    nouveau, jusqu'à ce que les deux sens soient **parallèles**. Fermez le diaphragme à
    l'ouverture que vous utiliserez : elle en admet plus. L'objectif doit avoir un moteur de
-   mise au point.
+   mise au point. **Arrêter** abandonne la recherche ou la vérification.
 2. **Exposition** : choisissez l'ouverture et l'ISO, placez sous l'objectif un morceau du film
    avec son bord clair, puis **Régler l'exposition**. plenka cherche la vitesse par quelques
    images, 5 au plus, qui ne rejoignent pas le rouleau. Si aucune vitesse ne convient, il dit

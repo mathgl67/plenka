@@ -464,6 +464,9 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
         Focus::Changed => drop(ui.label(egui::RichText::new(tr!("As after another frame is put in place. If the stand moved, focus again")).weak())),
         Focus::Unknown | Focus::Sharp(..) => {}
     }
+    if t.focus == Focus::Searching && wide(ui, true, tr!("Stop")).on_hover_text(tr!("The lens stays where it is: focus again")).clicked() {
+        t.ask(Do::Enough);
+    }
     let free = t.free();
     if wide(ui, free, tr!("Focus")).on_hover_text(tr!("The lens is moved to both sides of the sharpest place, then left there: on the film's grain, in the middle of the picture. About 20 seconds")).clicked() {
         (t.focus, t.compared) = (Focus::Searching, None);

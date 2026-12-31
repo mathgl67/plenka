@@ -449,6 +449,40 @@ fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
     wait(&mut h, "the end", |a| !a.scan.watching());
 }
 
+/// What would spoil a roll in silence is told: the camera's own mode, its automatic ISO.
+#[test]
+fn a_camera_that_exposes_by_itself_is_told() {
+    use plenka_roll::camera::{Found, State, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-own-exposure");
+    let mut h = driving(&d);
+    until(&mut h, "Mode M, set by plenka (the camera is on A)");
+    // Its next state comes after two seconds.
+    let state = |mode: &str, was: &str, auto_iso| Told::State(State { model: "D750".into(), mode: mode.into(), was: was.into(), auto_iso, ..State::default() });
+    h.state_mut().scan.camera_told(state("A", "A", true));
+    h.step();
+    h.get_by_label_contains("The camera is on A, no longer on M");
+    h.get_by_label_contains("Its automatic ISO is on");
+    h.state_mut().scan.camera_told(state("M", "M", false));
+    h.step();
+    h.get_by_label("Mode M");
+    assert!(h.query_by_label_contains("automatic ISO").is_none());
+    // The focus searched from its button, then given up.
+    h.get_by_label("Focus").click();
+    h.step();
+    until(&mut h, "focusing: do not touch the stand");
+    click(&mut h, "Stop");
+    until(&mut h, "Focus: Not checked");
+    // Burnt, then a faster speed: only another picture can tell.
+    h.state_mut().scan.camera_told(Told::Searched(Found::Sharp));
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(0.0, true), test: false });
+    until(&mut h, "the film's clearest parts are lost");
+    until(&mut h, "Shutter, less light");
+    h.get_by_label("Shutter, less light").click();
+    until(&mut h, "It was overexposed: test the new settings");
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
 /// The film's sides compared, once it is sharp: which is further is told, and read again until
 /// the focus is searched.
 #[test]
@@ -478,6 +512,8 @@ fn the_parallelism_is_checked() {
     // Asked of the simulator, then given up.
     click(&mut h, "Check the parallelism");
     until(&mut h, "comparing the sides");
+    click(&mut h, "Stop");
+    until(&mut h, "Focus: Not checked");
     assert!(h.query_by_label_contains("Too little detail").is_none());
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());

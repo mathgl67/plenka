@@ -310,6 +310,7 @@ impl Bus for Camera {
                 self.changed = true;
                 let m = self.value(0x500E) == [1, 0];
                 let allowed = match property {
+                    p if self.kept.contains(&p) => false,
                     0xD10B => {
                         self.media = value[0];
                         true
@@ -320,7 +321,6 @@ impl Bus for Camera {
                         self.wire.put(RESPONSE, 0xA00B, id, &[]);
                         return Ok(());
                     }
-                    p if self.kept.contains(&p) => false,
                     _ => true,
                 };
                 if allowed && property != 0xD10B {

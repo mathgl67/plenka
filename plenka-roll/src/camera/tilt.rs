@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn the_further_side_is_told() {
         // As a 60 mm at f/4.5 may be; stopped down; wide open.
-        for half in [420.0, 800.0, 150.0] {
+        for half in [420.0, 800.0, 150.0, 60.0] {
             let one = (ALLOWED * 2.0 * half * 0.64) as i32;
             for (across, down) in [(0, 0), (3, 0), (-3, 2), (0, -4)] {
                 let mut l = film(across * one, down * one, one, half);
