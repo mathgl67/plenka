@@ -60,7 +60,8 @@ Un autre film, une autre place ou un autre format choisi ensuite : l'aperçu est
 assombri, **Périmé**, et il est à refaire.
 
 **Sans aperçu** (FS4000US seulement) s'en passe : les images du porte-film sont toujours
-aux mêmes places, à cocher à l'étape suivante.
+aux mêmes places, à cocher à l'étape suivante, comme les
+[panoramiques](scanners.md#le-canon-canoscan-fs4000us), sur deux d'entre elles.
 
 **Tourner l'aperçu** (<kbd>R</kbd>, <kbd>Maj</kbd>+<kbd>R</kbd>) le montre tourné par
 quarts de tour, pour voir les images à l'endroit. À l'écran seulement : les vues

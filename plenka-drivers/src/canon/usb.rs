@@ -21,6 +21,11 @@ pub trait Wire {
     fn sleep(&mut self, time: Duration) {
         std::thread::sleep(time);
     }
+    /// The time, from any origin.
+    fn now(&self) -> Duration {
+        static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        ORIGIN.get_or_init(std::time::Instant::now).elapsed()
+    }
 }
 
 /// The scanner answers a command once it is done: a focus takes 6 s, a move
@@ -104,6 +109,10 @@ impl<W: Wire + ?Sized> Wire for Box<W> {
     fn sleep(&mut self, time: Duration) {
         (**self).sleep(time)
     }
+
+    fn now(&self) -> Duration {
+        (**self).now()
+    }
 }
 
 /// Every exchange printed to stderr, the image told by its length.
@@ -130,5 +139,9 @@ impl<W: Wire> Wire for Trace<W> {
 
     fn sleep(&mut self, time: Duration) {
         self.0.sleep(time)
+    }
+
+    fn now(&self) -> Duration {
+        self.0.now()
     }
 }

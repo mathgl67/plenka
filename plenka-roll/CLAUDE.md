@@ -24,6 +24,10 @@ a library (the GUI is to use it too).
   scanner, chosen by `choose` (`Place`: VID, PID, USB ports; `id`, what
   `--device` takes; `Can`, what the interface offers for it); `scanner_lines` and `info` return text, notes go to the
   report: nothing in `plenka-roll` prints.
+- **`canon.rs`, `pieces.rs`:** the FS4000US; a panoramic picture (`--pictures 1+2`,
+  `scanning::Chosen`) scanned in pieces, each laid over the one before by
+  `plenka_filmscan::join`, its infrared as the picture. `scanning::warmed`: a lamp waited
+  for before each scan (`Scanner::warm_up`, `Event::Warming`).
 - **`awake.rs`:** no sleep while a scanner works: `awake::keep()`, a guard
   held by `preview`, `scan_batch`, `scan`, `scan_ice` (nothing in the tests).
   **`sandbox.rs`:** `flatpak_id`, whether plenka runs in a Flatpak: `awake.rs` then asks

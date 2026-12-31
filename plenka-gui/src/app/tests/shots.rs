@@ -568,7 +568,7 @@ fn shots() {
         shot(&mut h, name);
     }
     // A holder scanned without a preview.
-    let canon = plenka_roll::device::Connected { id: "04a9:3042@3".into(), name: "Canon CanoScan FS4000US".into(), can: plenka_roll::device::Can { glass: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ..plenka_roll::device::Can::ALL } };
+    let canon = plenka_roll::device::Connected { id: "04a9:3042@3".into(), name: "Canon CanoScan FS4000US".into(), can: plenka_roll::device::Can { glass: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true, ..plenka_roll::device::Can::ALL } };
     let scan = &mut h.state_mut().scan;
     scan.device = None;
     scan.receive(crate::work::Msg::Scanners(Ok(vec![canon])), &ctx).ok().unwrap();

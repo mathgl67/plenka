@@ -223,3 +223,51 @@ fn what_it_cannot_do() {
     assert_eq!([1, 500, 600, 4000].map(|r| native(r).unwrap()), [500, 500, 1000, 4000]);
     assert!(native(0).is_err() && native(4800).is_err());
 }
+
+#[test]
+fn the_lamp_is_warm_before_a_picture() {
+    let w = World::new(gray);
+    w.borrow_mut().cold = true;
+    let mut s = open(&w);
+    let req = request(500, Some((0.0, 0.0, 0.9, 1.4)));
+    let mut go = || true;
+    assert!(s.warm_up(&request(500, None), &mut go).unwrap() && told(&w).is_empty(), "not for a preview");
+    assert!(s.warm_up(&req, &mut go).unwrap());
+    let power = w.borrow().power();
+    assert!(power > 0.99 && w.borrow().time < WARM_AT_MOST, "{power} at {:?}", w.borrow().time);
+    // Warm: the next pictures wait for nothing more.
+    s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+    let time = w.borrow().time;
+    assert!(s.warm_up(&req, &mut go).unwrap());
+    assert_eq!(w.borrow().time, time);
+    // Unless the infrared came between.
+    s.scan_ice(&req, ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+    let time = w.borrow().time;
+    assert!(s.warm_up(&req, &mut go).unwrap());
+    assert_eq!(w.borrow().time - time, AFTER_INFRARED);
+}
+
+#[test]
+fn a_lamp_never_steady_or_a_wait_stopped() {
+    let w = World::new(gray);
+    let req = request(500, Some((0.0, 0.0, 0.9, 1.4)));
+    // Stopped as it begins, then as the light is read.
+    for times in [0, 2] {
+        let mut asked = 0;
+        let mut s = open(&w);
+        assert!(!s.warm_up(&req, &mut || { asked += 1; asked <= times }).unwrap());
+        assert!(s.state().is_ok(), "the scanner is free");
+    }
+    // Its light goes on changing: not waited for without end.
+    w.borrow_mut().cold = true;
+    let mut s = open(&w);
+    let start = w.borrow().time;
+    let world = w.clone();
+    let mut go = || { let mut w = world.borrow_mut(); w.warmth = if w.warmth.is_zero() { Duration::from_secs(300) } else { Duration::ZERO }; true };
+    assert!(s.warm_up(&req, &mut go).unwrap());
+    let took = w.borrow().time - start;
+    assert!(took < WARM_AT_MOST + Duration::from_secs(30), "{took:?}");
+    // No light at all.
+    w.borrow_mut().film = |_, _, _| 0.0;
+    assert!(open(&w).warm_up(&req, &mut || true).unwrap());
+}

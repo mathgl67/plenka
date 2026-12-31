@@ -15,6 +15,9 @@ use std::time::Duration;
 /// and its top, as plenka sees it), 0 to 1, by color (3: infrared).
 pub type Film = fn(f64, f64, usize) -> f64;
 
+/// What an image takes, whatever its size.
+const IMAGE_TIME: Duration = Duration::from_secs(15);
+
 /// The scanner and what it was told, shared with the test.
 pub struct World {
     pub film: Film,
@@ -29,6 +32,12 @@ pub struct World {
     /// Every command, in hex as in `testdata/`.
     pub told: Vec<String>,
     pub lamp: [u8; 2],
+    /// Its clock: pauses, and the time an image takes.
+    pub time: Duration,
+    /// How long the visible lamp was lit, and whether it was cold: its
+    /// light then rises, and falls as it is off.
+    pub warmth: Duration,
+    pub cold: bool,
     position: u16,
     window: [u32; 5],
     speed: u8,
@@ -48,6 +57,9 @@ impl World {
             focus: 0x76,
             told: Vec::new(),
             lamp: [0, 0],
+            time: Duration::ZERO,
+            warmth: Duration::ZERO,
+            cold: false,
             position: 0,
             window: [0; 5],
             speed: 0,
@@ -55,6 +67,16 @@ impl World {
             image: Vec::new(),
             sent: 0,
         }))
+    }
+
+    fn pass_time(&mut self, time: Duration) {
+        self.time += time;
+        self.warmth = if self.lamp == [1, 0] { self.warmth + time } else { self.warmth.saturating_sub(time) };
+    }
+
+    /// Of the light of a warm lamp: 0.9 when cold.
+    pub fn power(&self) -> f64 {
+        if self.cold { 1.0 - 0.1 * (-self.warmth.as_secs_f64() / 35.0).exp() } else { 1.0 }
     }
 
     fn dpi(&self) -> u32 {
@@ -68,6 +90,8 @@ impl World {
 
     /// What the sensor reads of the window.
     fn scan(&mut self) {
+        self.pass_time(IMAGE_TIME);
+        let power = if self.lamp == [1, 0] { self.power() } else { 1.0 };
         let step = DPI / self.dpi();
         let [_, x0, y0, width, lines] = self.window;
         let top = (self.position as f64 - POSITIONS[0] as f64) * 12.5;
@@ -85,7 +109,7 @@ impl World {
                         let (h, v) = ((WIDTH - x0) as f64 - ((x - 40) * step) as f64, top + SEEN as f64 - seen);
                         (self.film)(h / DPI as f64, v / DPI as f64, if self.lamp == [0, 1] { 3 } else { c })
                     };
-                    let v = black as f64 + light * 2000.0 * self.speed as f64;
+                    let v = black as f64 + light * power * 2000.0 * self.speed as f64;
                     self.image.extend_from_slice(&(v.min(16383.0) as u16).to_le_bytes());
                 }
             }
@@ -187,5 +211,11 @@ impl Wire for Sim {
         Ok(())
     }
 
-    fn sleep(&mut self, _: Duration) {}
+    fn sleep(&mut self, time: Duration) {
+        self.0.borrow_mut().pass_time(time);
+    }
+
+    fn now(&self) -> Duration {
+        self.0.borrow().time
+    }
 }

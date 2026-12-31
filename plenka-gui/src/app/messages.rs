@@ -363,7 +363,7 @@ impl App {
                 m @ (Msg::Picture { .. } | Msg::ImportAt { .. } | Msg::Imported { .. }) => self.import_told(ctx, m),
                 Msg::SupportWritten(r) => self.support_written(r),
                 // The scan's, taken above.
-                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::FrameScanned(_) | Msg::ScanDone(_) | Msg::WatchBegins(_) | Msg::Watched { .. } | Msg::WatchDone(_) | Msg::Camera(_) => {}
+                Msg::Ask(_) | Msg::Ejected(_) | Msg::Scanners(_) | Msg::HolderPreview(_) | Msg::ScanFrame { .. } | Msg::Transfer(_) | Msg::Warming | Msg::FrameScanned(_) | Msg::ScanDone(_) | Msg::WatchBegins(_) | Msg::Watched { .. } | Msg::WatchDone(_) | Msg::Camera(_) => {}
             }
         }
         let new = !scanned.is_empty();

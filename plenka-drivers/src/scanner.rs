@@ -14,6 +14,9 @@ pub struct Pictures {
     /// Left, top, width and height in the holder, inches, in the order the
     /// holder goes through the scanner.
     pub areas: Vec<(f64, f64, f64, f64)>,
+    /// Those of a panoramic picture, each over two of the others: the first
+    /// and the second, the third and the fourth...
+    pub wide: Vec<(f64, f64, f64, f64)>,
     /// What the scanner reads of its opaque holder, of full scale.
     pub black: [f32; 3],
 }
@@ -36,6 +39,12 @@ pub trait Scanner {
     /// preview.
     fn pictures(&self) -> Option<Pictures> {
         None
+    }
+
+    /// Wait until the lamp's light is steady enough for `req`; `more` is
+    /// asked all along whether to go on. `false`: it said no.
+    fn warm_up(&mut self, _req: &ScanRequest, _more: &mut dyn FnMut() -> bool) -> Result<bool> {
+        Ok(true)
     }
 
     /// Run a scan; `None` when it was cancelled.

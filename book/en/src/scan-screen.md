@@ -58,7 +58,8 @@ If you then choose another film, place or format, the preview is dimmed and
 marked **Out of date**: make it again.
 
 **Without a preview** (FS4000US only) goes without: the holder's pictures are always at
-the same places, to tick in the next step.
+the same places, to tick in the next step, as well as the
+[panoramic ones](scanners.md#the-canon-canoscan-fs4000us), over two of them.
 
 **Turn the preview** (<kbd>R</kbd>, <kbd>Shift</kbd>+<kbd>R</kbd>) shows it turned by
 quarters, to see the pictures upright. It is on the screen only: the frames are

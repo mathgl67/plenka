@@ -24,7 +24,7 @@ const SURE: f32 = 7.0;
 const SLIGHT: f64 = 0.002;
 
 /// The logarithm of `v` over what is around.
-fn detail(v: &[f32], w: usize, h: usize, dpi: f64) -> Vec<f32> {
+pub(crate) fn detail(v: &[f32], w: usize, h: usize, dpi: f64) -> Vec<f32> {
     let log: Vec<f32> = v.iter().map(|v| (v.max(0.0) + 1e-3).ln()).collect();
     let around = blur_until(&log, w, h, (dpi * AROUND) as f32, Stop::NEVER).expect("never stopped");
     log.iter().zip(around).map(|(l, a)| l - a).collect()

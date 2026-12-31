@@ -121,8 +121,16 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
 - Do not touch the holder while it scans: moved between a picture and its
   infrared, the dust cannot be cleaned. plenka then says so, and the picture is
   to be scanned again.
-- It sees one picture at a time: a panoramic picture across two windows
-  cannot be scanned in one piece.
+- A panoramic picture (24 x 65 mm, an XPan's) fits in one of the holder's three
+  openings: under pictures 1 and 2, 3 and 4, or 5 and 6, never across the bars between
+  them. The preview finds it. If it does not, or without a
+  preview, choose the **xpan** format, or tick **1+2**, **3+4** or **5+6** (`--pictures 1+2`). The scanner sees one
+  picture at a time, so plenka reads it in two or three pieces that overlap and puts them
+  together: count two to three times the time of a picture.
+  Without a preview the whole opening is scanned: crop its empty end by hand.
+- Its lamp warms up before the pictures, until its light is steady: two to three
+  minutes from cold, and less than one after each infrared pass, which cools it.
+  Without this wait, one end of a picture would be up to 10 % darker.
 - Its USB is slow: count a minute and a half for the preview, and at 2000 dpi
   four minutes for a picture with its infrared. At 4000 dpi, count nine and a
   half: the grain is finer, with little more detail than at 2000.

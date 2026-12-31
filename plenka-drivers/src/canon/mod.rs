@@ -87,6 +87,17 @@ const BUSY_PAUSE: Duration = Duration::from_millis(500);
 /// holder in).
 const BUSY_TIMES: usize = 120;
 
+/// The lamp's light is steady when it changes by less than this in a second.
+/// From cold it gains 10 % and more in two minutes.
+const STEADY: f64 = 0.0003;
+/// The longest it is waited for.
+const WARM_AT_MOST: Duration = Duration::from_secs(180);
+/// The lamp back at its light, once lit again after an infrared pass, which
+/// cools it by 10 %.
+const AFTER_INFRARED: Duration = Duration::from_secs(50);
+/// What is read of a picture, again and again, to see its light change.
+const BAND: (u32, u32) = (2400, 1000);
+
 /// The film holder in the scanner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct State {
@@ -104,6 +115,10 @@ pub struct Canon<W: Wire> {
     focused: Option<(u16, u16)>,
     /// It let a command without an answer: it is told nothing more.
     mute: bool,
+    /// Since when the visible lamp is lit, without a pause.
+    lit: Option<Duration>,
+    /// Its light was seen steady.
+    warm: bool,
 }
 
 /// The resolution scanned for `dpi`.
@@ -140,7 +155,7 @@ pub fn check(req: &ScanRequest, ice: bool) -> Result<()> {
 impl<W: Wire> Canon<W> {
     /// The scanner behind `wire`, checked to be one that is known.
     pub fn new(wire: W) -> Result<Canon<W>> {
-        let mut s = Canon { wire, focused: None, mute: false };
+        let mut s = Canon { wire, focused: None, mute: false, lit: None, warm: false };
         let name = s.name()?;
         if !name.contains("IX-40015") {
             return Err(Error::Protocol(format!("an unknown scanner: {name}")));
@@ -243,9 +258,24 @@ impl<W: Wire> Canon<W> {
         Ok(true)
     }
 
+    fn light(&mut self, light: [u8; 2]) -> Result<()> {
+        self.send(op::LAMP, &light)?;
+        self.lit = if light == VISIBLE { self.lit.or(Some(self.wire.now())) } else { None };
+        Ok(())
+    }
+
+    /// The light through the band of the picture at `position`.
+    fn level(&mut self, position: u16, more: &mut dyn FnMut() -> bool) -> Result<Option<f64>> {
+        let (y, lines) = BAND;
+        let band = Window { position, x: 0, y, width: WIDTH, lines };
+        let dpi = holder::RESOLUTIONS[0];
+        let seen = self.pass(&band, dpi, VISIBLE, PREVIEW_SPEED, USUAL_FOCUS, &mut |_| more())?;
+        Ok(seen.map(|(data, dark)| Raw { data: &data, dark, width: (WIDTH * dpi / DPI) as usize, step: DPI / dpi }.light()))
+    }
+
     /// The lamp, the place and the exposure of what follows.
     fn aim(&mut self, position: u16, light: [u8; 2], window: &[u8; 72], speed: u8) -> Result<()> {
-        self.send(op::LAMP, &light)?;
+        self.light(light)?;
         self.send(op::MODE, &[0, 0, 0, 0, 3, 6, 0, 0, 0x0f, 0xa0, 0, 0])?;
         let [high, low] = position.to_be_bytes();
         self.send(op::MOVE, &[1, 4, high, low, 0])?;
@@ -268,8 +298,16 @@ impl<W: Wire> Canon<W> {
         Ok(found)
     }
 
+    /// Scan `area` with the focus just found: the next piece of a picture,
+    /// which has the same size only so.
+    pub fn focus_kept(&mut self, area: (f64, f64, f64, f64)) -> Result<()> {
+        let position = Window::of(area)?.position;
+        self.focused = self.focused.map(|(_, f)| (position, f));
+        Ok(())
+    }
+
     fn finish(&mut self) -> Result<()> {
-        self.send(op::LAMP, &VISIBLE)?;
+        self.light(VISIBLE)?;
         self.send(op::END, &[1])
     }
 
@@ -401,6 +439,38 @@ fn exposure(speed: u8) -> [u8; 38] {
 impl<W: Wire> Scanner for Canon<W> {
     fn check(&self, req: &ScanRequest, ice: bool) -> Result<()> {
         check(req, ice)
+    }
+
+    /// The focus is searched meanwhile. Not for the whole holder: its frames
+    /// are found whatever the light.
+    fn warm_up(&mut self, req: &ScanRequest, more: &mut dyn FnMut() -> bool) -> Result<bool> {
+        check(req, false)?;
+        let Some(area) = req.area else { return Ok(true) };
+        if !more() {
+            return Ok(false);
+        }
+        let w = Window::of(area)?;
+        self.focus(&w)?;
+        if self.warm {
+            while self.lit.is_some_and(|lit| self.wire.now().saturating_sub(lit) < AFTER_INFRARED) {
+                if !more() {
+                    return Ok(false);
+                }
+                self.wire.sleep(BUSY_PAUSE);
+            }
+            return Ok(true);
+        }
+        let start = self.wire.now();
+        let mut last: Option<(f64, Duration)> = None;
+        while !self.warm {
+            let Some(level) = self.level(w.position, more)? else { return Ok(false) };
+            // Under one level, no light comes through: nothing to compare.
+            let (level, now) = (level.max(1.0), self.wire.now());
+            let steady = last.is_some_and(|(l, at)| (level / l - 1.0).abs() <= STEADY * (now - at).as_secs_f64());
+            self.warm = steady || now.saturating_sub(start) > WARM_AT_MOST;
+            last = Some((level, now));
+        }
+        Ok(true)
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {

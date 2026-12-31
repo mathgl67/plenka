@@ -195,6 +195,10 @@ repository's `CLAUDE.md`.
   by the same `cover`.
 - **`align`:** `slipped`, by how many lines the dust of an infrared image is off
   its picture's (the FS4000's holder, moved between the two passes).
+- **`frames::panoramic`:** after `frames::windows`, one frame where a picture 55 to
+  69 mm long goes over two windows (`Opening`), or as `--frame-size xpan` says.
+- **`join`:** `lay`, how a piece of a picture lies over the one before, from what both
+  show (patches compared, a shift that changes across the width: `Lay`).
 - **`deblur`:** `--deblur` (µm): Richardson-Lucy on each linear plane of
   the scan, first thing in `convert::render`; each value held within the
   scan's local range (no halo); nothing under 0.4 px (previews).

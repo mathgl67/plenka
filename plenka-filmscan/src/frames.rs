@@ -291,6 +291,79 @@ pub fn windows(img: &Gray, opt: &Options) -> Detection {
     det
 }
 
+/// Two windows of a holder with nothing between them, rows of its preview:
+/// those between `unseen.0` and `unseen.1` were not scanned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opening {
+    pub top: usize,
+    pub unseen: (usize, usize),
+    pub bottom: usize,
+}
+
+/// A panoramic picture's length, mm: 65 for an XPan, 58 for a turning lens.
+/// Two ordinary ones that touch are 72 long. How alike the lines on both
+/// sides of what was not scanned are does not tell: as much from a picture to
+/// another as within one.
+const PANORAMIC_MM: (f64, f64) = (55.0, 69.0);
+
+/// `det`, from [`windows`], with one frame where a panoramic picture goes over
+/// the two windows of an opening: no film base (or no opaque gap, slides)
+/// between them, as far as its length. Given `frame_size` as long, every
+/// opening with film in it has one.
+pub fn panoramic(img: &Gray, mut det: Detection, openings: &[Opening], opt: &Options) -> Detection {
+    let long = |mm: f64| (PANORAMIC_MM.0..=PANORAMIC_MM.1).contains(&mm);
+    let asked = opt.frame_size.map(|f| !f.sheet && long(f.along_mm));
+    if asked == Some(false) {
+        return det;
+    }
+    for o in openings {
+        let within = |r: &Rect| (o.top..o.bottom).contains(&(r.y + r.height / 2));
+        let strips: Vec<Rect> = det.strips.iter().copied().filter(within).collect();
+        let (Some(left), Some(right)) = (strips.iter().map(|s| s.x).min(), strips.iter().map(|s| s.x + s.width).max()) else { continue };
+        if asked.is_none() && strips.len() < 2 || o.bottom > img.height || !(o.top < o.unseen.0 && o.unseen.0 <= o.unseen.1 && o.unseen.1 < o.bottom) {
+            continue;
+        }
+        let found = picture_across(img, o, (left, right), opt).filter(|(from, to)| long((to - from) as f64 / img.dpi * 25.4));
+        let (from, to) = match (found, asked) {
+            (Some(f), _) => f,
+            // Its ends not seen: all of the opening.
+            (None, Some(_)) => (o.top, o.bottom),
+            _ => continue,
+        };
+        let margin = img.px(opt.margin_mm.max(0.0));
+        let (x, y) = (left.saturating_sub(margin), from.saturating_sub(margin).max(o.top));
+        let frame = Rect { x, y, width: (right + margin).min(img.width) - x, height: (to + margin).min(o.bottom) - y };
+        let kept: Vec<(Rect, Fit)> = det.frames.iter().copied().zip(det.fits.iter().copied()).filter(|(f, _)| !within(f)).collect();
+        let at = kept.iter().filter(|(f, _)| f.y < y).count();
+        (det.frames, det.fits) = kept.into_iter().unzip();
+        det.frames.insert(at, frame);
+        det.fits.insert(at, Fit::Found);
+    }
+    det
+}
+
+/// The rows of the picture that is at the middle of `o`, up to what
+/// separates it from the next ones on each side.
+fn picture_across(img: &Gray, o: &Opening, (left, right): (usize, usize), opt: &Options) -> Option<(usize, usize)> {
+    // The perforated edges and the holder's sides left out.
+    let edge = (right - left) / 7;
+    let rows = row_stats(img, Rect { x: left, y: o.top, width: right - left, height: o.bottom - o.top }, (left + edge, right - edge));
+    let mut levels: Vec<f32> = rows.iter().map(|r| r.0).filter(|&m| m > opt.opaque).collect();
+    if levels.is_empty() {
+        return None;
+    }
+    levels.sort_by(f32::total_cmp);
+    let usual = levels[levels.len() / 2];
+    // The light without film is one too.
+    let apart = |y: usize| {
+        let r = rows[y - o.top];
+        uniform(r) && if opt.film == Film::Positive { r.0 < 0.3 * usual } else { r.0 > 1.3 * usual }
+    };
+    let up = (o.top..o.unseen.0).rev().find(|&y| apart(y)).map_or(o.top, |y| y + 1);
+    let down = (o.unseen.1..o.bottom).find(|&y| apart(y)).unwrap_or(o.bottom);
+    Some((up, down))
+}
+
 /// Frames (row ranges in a strip) fitted to a pitch: frames `along` long
 /// with `gap` between them, in pixels.
 /// - a run about k frames long (touching frames, a dark night shot) is
@@ -1071,6 +1144,71 @@ mod tests {
         let det = detect(&img, &Options { margin_mm: 0.0, ..Default::default() });
         assert_eq!(det.frames.len(), 2);
         assert_eq!(det.frames[0].height, 280);
+    }
+
+    /// A holder of two openings of two windows at 100 dpi, 3 rows unseen in
+    /// the middle of each: `level` by opening and row, over a texture.
+    fn openings(level: impl Fn(usize, usize) -> Option<f32>) -> (Gray, [Opening; 2]) {
+        let (w, h) = (100, 620);
+        let mut img = Gray { width: w, height: h, dpi: 100.0, data: vec![0.0006; w * h] };
+        for y in 0..h {
+            let (k, r) = (y / 310, y % 310);
+            if !(3..294).contains(&r) || (147..150).contains(&r) {
+                continue;
+            }
+            for x in 4..96 {
+                // Pictures change along the film, slowly; the rest is even.
+                img.data[y * w + x] = level(k, r).unwrap_or(0.08 + 0.05 * (x as f32 / 6.0 + r as f32 / 40.0).sin());
+            }
+        }
+        (img, [0, 310].map(|t| Opening { top: t, unseen: (t + 147, t + 150), bottom: t + 297 }))
+    }
+
+    #[test]
+    fn a_panoramic_picture_over_two_windows() {
+        let opt = Options { margin_mm: 0.0, ..Default::default() };
+        // One 65 mm long after 7 mm without film, then two ordinary ones.
+        let (img, o) = openings(|k, r| match (k, r) {
+            (0, 0..30) => Some(0.75),
+            (0, 30..35 | 291..) => Some(0.26),
+            (1, 150..156) => Some(0.26),
+            (1, 156..) => Some(0.05 + 0.0002 * r as f32),
+            _ => None,
+        });
+        let det = windows(&img, &opt);
+        assert_eq!(det.frames.len(), 4);
+        let one = panoramic(&img, det.clone(), &o, &opt);
+        assert_eq!((one.frames.len(), one.fits.len()), (3, 3));
+        assert_eq!((one.frames[0].y, one.frames[0].height), (35, 256));
+        assert_eq!(one.frames[1..], det.frames[2..]);
+        // The format decides: none in a roll of ordinary ones, one in each opening of an XPan's.
+        let of = |name: &str| panoramic(&img, det.clone(), &o, &Options { frame_size: Some(FrameSize::parse(name).unwrap()), ..opt.clone() }).frames;
+        assert_eq!(of("135"), det.frames);
+        let all = of("xpan");
+        assert_eq!((all.len(), all[0].height, all[1].y, all[1].height), (2, 256, 310, 297));
+        // Slides: black between the pictures.
+        let (img, o) = openings(|k, r| match (k, r) {
+            (0, 0..30 | 288..) | (1, 144..156) => Some(0.006),
+            _ => None,
+        });
+        let opt = Options { film: Film::Positive, ..opt };
+        let one = panoramic(&img, windows(&img, &opt), &o, &opt);
+        assert_eq!((one.frames.len(), one.frames[0].y, one.frames[0].height), (3, 30, 258));
+    }
+
+    #[test]
+    fn two_pictures_that_touch_are_not_a_panoramic_one() {
+        // Nothing between them, but they are longer.
+        let (img, o) = openings(|_, r| if r < 10 { Some(0.26) } else { None });
+        let opt = Options::default();
+        let det = windows(&img, &opt);
+        let same = panoramic(&img, det.clone(), &o[..1], &opt);
+        assert_eq!(same.frames, det.frames);
+        // An empty opening, and one out of the image.
+        let dark = Gray { data: vec![0.0006; img.data.len()], ..img.clone() };
+        assert!(panoramic(&dark, windows(&dark, &opt), &o, &opt).frames.is_empty());
+        let out = Opening { bottom: 5000, ..o[0] };
+        assert_eq!(panoramic(&img, det.clone(), &[out], &opt).frames, det.frames);
     }
 
     #[test]

@@ -37,6 +37,8 @@ pub enum Event<'a> {
     /// Something the person at the scanner has to do, one of
     /// [`crate::plustek::ASKS`].
     Ask(&'static str),
+    /// The scanner's lamp is waited for; a transfer ends it.
+    Warming,
     /// An import reaches picture `index` (from 0) of `count`.
     Import { index: usize, count: usize },
     /// Work on a roll's parity reaches this step; its transfers follow.
@@ -50,6 +52,7 @@ impl fmt::Display for Event<'_> {
         match self {
             Event::Line(s) => f.write_str(s),
             Event::Ask(s) => f.write_str(s),
+            Event::Warming => f.write_str("  warming the lamp up, until its light is steady..."),
             Event::Parity(s) => write!(f, "{s}"),
             Event::Frame { input, .. } => write!(f, "{}:", input.display()),
             Event::Positive { output, width, height, format, seconds, .. } => {

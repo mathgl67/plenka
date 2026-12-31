@@ -124,8 +124,16 @@ porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
 - Ne touchez pas au porte-film pendant la numérisation : s'il bouge entre une
   vue et son infrarouge, les poussières ne peuvent pas être nettoyées. plenka le
   dit alors, et la vue est à numériser de nouveau.
-- Il voit une vue à la fois : une vue panoramique à cheval sur deux fenêtres
-  ne peut pas être numérisée d'un seul tenant.
+- Une vue panoramique (24 x 65 mm, celle d'un XPan) tient dans l'une des trois
+  ouvertures du porte-film : sous les vues 1 et 2, 3 et 4 ou 5 et 6, jamais à cheval sur
+  les barres entre elles. L'aperçu la trouve. Sinon, ou sans aperçu, choisissez le
+  format **xpan**, ou cochez **1+2**, **3+4** ou **5+6** (`--pictures 1+2`). Le
+  scanner voit une vue à la fois : plenka la lit donc en deux ou trois morceaux qui se
+  recouvrent, puis les assemble. Comptez deux à trois fois le temps d'une vue.
+  Sans aperçu, toute l'ouverture est numérisée : recadrez à la main le bout vide.
+- Sa lampe chauffe avant les vues, jusqu'à ce que sa lumière soit stable : deux à trois
+  minutes à froid, et moins d'une après chaque passe infrarouge, qui la refroidit.
+  Sans cette attente, un bout de la vue serait jusqu'à 10 % plus sombre.
 - Son USB est lent : comptez une minute et demie pour l'aperçu, et à 2000 dpi
   quatre minutes par vue avec son infrarouge. À 4000 dpi, comptez neuf
   minutes et demie : le grain est plus fin, avec à peine plus de détails qu'à 2000.

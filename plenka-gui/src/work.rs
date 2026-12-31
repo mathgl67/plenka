@@ -77,6 +77,8 @@ pub enum Msg {
     ScanFrame { index: usize, count: usize },
     /// A transfer from the scanner, percent done.
     Transfer(f64),
+    /// The scanner's lamp warms up, until the next transfer.
+    Warming,
     /// A frame's scan is written (with its infrared pass): the roll can
     /// show it while the next ones are scanned.
     FrameScanned(std::path::PathBuf),
@@ -136,6 +138,10 @@ impl Report for ToApp {
             Event::Ask(what) => {
                 self.send(Msg::Line(what.to_string()));
                 self.send(Msg::Ask(what));
+            }
+            Event::Warming => {
+                self.send(Msg::Line(e.to_string()));
+                self.send(Msg::Warming);
             }
             Event::Transfer { got, total } => self.send(Msg::Transfer(plenka_roll::progress::percent(got, total))),
             _ => self.send(Msg::Line(e.to_string())),
@@ -1258,8 +1264,6 @@ pub struct HolderPreview {
     pub scanner: Option<String>,
     /// What `--device` calls it: the frames are scanned on this one.
     pub device: String,
-    /// Whether the scanner drew the holder in, and can give it back.
-    pub ejects: bool,
     /// The holder's black level (color film).
     pub black: Option<[f32; 3]>,
     /// Its file.
@@ -1326,7 +1330,7 @@ pub fn scan_preview(open: Opener, list: Lister, mut a: ScanFramesArgs, prefix: S
             }
             let Session { scanner: mut s, model, id } = open(&a, &to)?;
             let p = scanning::preview(s.as_mut(), &a, &prefix, &batch, &to)?;
-            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, ejects: model.is_some_and(|m| m.contains("OpticFilm 135") || m.contains("FS4000")), fits: p.detection.fits, scanner: model.map(str::to_string), device: id, path: p.path }))
+            Ok(Box::new(HolderPreview { image: linear_image(&p.image), dpi: p.image.resolution as f64, areas: p.areas_mm(), black: p.black, fits: p.detection.fits, scanner: model.map(str::to_string), device: id, path: p.path }))
         });
         to.send(Msg::HolderPreview(result.map_err(|e| format!("{e:#}"))));
     });

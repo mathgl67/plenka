@@ -49,6 +49,7 @@ pub mod gpu;
 pub mod grain;
 pub mod ice;
 pub mod dust;
+pub mod join;
 pub mod negative;
 pub mod orient;
 pub mod overlay;

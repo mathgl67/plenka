@@ -32,6 +32,13 @@ impl Raw<'_> {
         std::array::from_fn(|c| (0..lines).flat_map(|y| (0..self.dark).map(move |x| (y, x))).map(|(y, x)| self.at(y * self.stride() + 3 * x + c) as f64).sum::<f64>() / n)
     }
 
+    /// The mean of the light read, in the sensor's levels, all colors together.
+    pub fn light(&self) -> f64 {
+        let pixels = self.data.len() / 6 / (self.dark + self.width) * self.width;
+        let sum: f64 = (0..self.data.len() / 2).filter(|i| i % self.stride() >= 3 * self.dark).map(|i| self.at(i) as f64).sum();
+        (sum / pixels.max(1) as f64 - self.black().iter().sum::<f64>()) / 3.0
+    }
+
     /// The lines that the three colors see.
     pub fn lines(&self) -> usize {
         (self.data.len() / 2 / self.stride()).saturating_sub(2 * (COLOR_LINES / self.step) as usize)

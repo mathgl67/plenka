@@ -332,6 +332,7 @@ repository's `CLAUDE.md`.
   `a_roll_scanned_from_the_interface`); `scanner_row`: which scanner, shown when
   there are several (`Lister`, none in the tests); `can`: what it can do
   (`device::Can`), the only choices offered and sent, the others kept for another scanner;
+  `ejector`: the holder given back at any time at rest, by the scanner to be used;
   `without_preview`: the holder's pictures at their known places (FS4000US), a drawing in the preview's place; the frames go to the preview's (`on`);
   areas edited by hand in mm
   of the scanner's axes, on the preview turned (`turned`, in `Choices`, on the screen

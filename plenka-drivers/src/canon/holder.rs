@@ -36,6 +36,16 @@ const GRID: u32 = 8;
 /// (the margins around a picture found, over the holder's bars).
 const SPARE: u32 = 800;
 
+/// What two pieces of a panoramic picture share at least: 5 mm, to lay one
+/// over the other.
+const SHARED: u32 = 800;
+/// From a piece to the next, a multiple of it: whole steps of the carriage,
+/// whole pixels at every resolution.
+const PIECE_STEP: u32 = 200;
+/// The longest picture scanned in pieces: an opening of the holder, two
+/// pictures and what is between them.
+const LONGEST: u32 = 6000 + SEEN;
+
 /// Resolutions scanned.
 pub const RESOLUTIONS: [u32; 4] = [500, 1000, 2000, 4000];
 
@@ -56,7 +66,9 @@ const BLACK: f32 = 0.0006;
 pub fn pictures() -> Pictures {
     let inches = |units: f64| units / DPI as f64;
     let areas = POSITIONS.iter().map(|&p| (0.0, inches(top(p)), inches(WIDTH as f64), inches(SEEN as f64))).collect();
-    Pictures { areas, black: [BLACK; 3] }
+    // Nothing in the holder is between the first and the second, and so on.
+    let wide = POSITIONS.chunks(2).map(|p| (0.0, inches(top(p[0])), inches(WIDTH as f64), inches(LONGEST as f64))).collect();
+    Pictures { areas, wide, black: [BLACK; 3] }
 }
 
 /// A window to scan: the carriage's position, and the place in the picture
@@ -117,6 +129,51 @@ impl Window {
     }
 }
 
+/// The pieces that an area longer than a window is scanned in, along the
+/// film, and where it begins in them, all in units.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pieces {
+    /// The tops of the pieces, each of the whole height seen.
+    pub tops: Vec<u32>,
+    /// The area's top and height.
+    pub from: u32,
+    pub height: u32,
+}
+
+impl Pieces {
+    /// Those of an area in inches; `None` when a window shows it.
+    pub fn of((_, from, _, height_in): (f64, f64, f64, f64)) -> Result<Option<Pieces>> {
+        let units = |inches: f64| (inches * DPI as f64).round().clamp(0.0, height() as f64) as u32;
+        if !(from.is_finite() && height_in.is_finite()) {
+            return Ok(None);
+        }
+        let (y0, y1) = (units(from), units(from + height_in));
+        if y1.saturating_sub(y0) <= SEEN + SPARE {
+            return Ok(None);
+        }
+        // Its margins are cut off, at both ends.
+        let over = (y1 - y0).saturating_sub(LONGEST);
+        if over > SPARE {
+            return Err(Error::Invalid(format!("an area {:.1} mm high: a panoramic picture is {:.1} mm at most", (y1 - y0) as f64 / DPI as f64 * 25.4, LONGEST as f64 / DPI as f64 * 25.4)));
+        }
+        let (y0, y1) = (y0 + over / 2, y1 - over.div_ceil(2));
+        // On a step of the carriage; high enough for the last piece to be too.
+        let lowest = height() - SEEN;
+        let first = (y0 / 25 * 25).min(lowest / 25 * 25);
+        let span = (y1 - SEEN - first).div_ceil(PIECE_STEP) * PIECE_STEP;
+        let (first, span) = if first + span > lowest { (lowest.saturating_sub(span) / 25 * 25, span) } else { (first, span) };
+        let n = span.div_ceil(SEEN - SHARED).max(1);
+        let tops = (0..=n).map(|i| first + (span * i / n + PIECE_STEP / 2) / PIECE_STEP * PIECE_STEP).collect();
+        let grid = |v: u32| v / GRID * GRID;
+        Ok(Some(Pieces { tops, from: first + grid(y0 - first), height: grid(y1 - y0) }))
+    }
+
+    /// The area of a piece, `area` across, in inches.
+    pub fn area(&self, i: usize, area: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+        (area.0, self.tops[i] as f64 / DPI as f64, area.2, SEEN as f64 / DPI as f64)
+    }
+}
+
 /// The picture `far` is the least for.
 fn nearest(far: impl Fn(usize) -> f64) -> usize {
     (0..6).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(0)
@@ -152,6 +209,38 @@ mod tests {
         assert!(Window::of((0.0, 0.0, 1.0, 3.0)).unwrap_err().to_string().contains("one picture at a time"));
         for empty in [(0.0, 0.0, 0.0, 1.0), (2.0, 0.0, 1.0, 1.0), (0.0, 50.0, 1.0, 1.0), (0.0, f64::NAN, 1.0, 1.0)] {
             assert!(Window::of(empty).is_err(), "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn a_panoramic_picture_in_pieces() {
+        let p = pictures();
+        assert_eq!(p.wide.len(), 3);
+        for (k, area) in p.wide.iter().enumerate() {
+            let pieces = Pieces::of(*area).unwrap().unwrap();
+            let (a, b) = (top(POSITIONS[2 * k]) as u32, top(POSITIONS[2 * k + 1]) as u32);
+            assert_eq!((pieces.tops.first(), pieces.tops.last(), pieces.tops.len()), (Some(&a), Some(&b), 3));
+            assert_eq!((pieces.from, pieces.height), (a, LONGEST));
+        }
+        // A window shows an ordinary picture.
+        assert_eq!(Pieces::of(p.areas[2]).unwrap(), None);
+        assert_eq!(Pieces::of((0.0, f64::NAN, 1.0, 1.0)).unwrap(), None);
+        assert!(Pieces::of((0.0, 0.0, 1.0, 3.3)).unwrap_err().to_string().contains("panoramic"));
+        // An XPan's takes two; wherever it is, all of it is seen.
+        for k in 0..500 {
+            let (from, h) = (k as f64 * 0.013, 65.0 / 25.4);
+            let area = (0.1, from, 0.8, h);
+            let Some(p) = Pieces::of(area).unwrap() else { continue };
+            assert_eq!(p.tops.len(), 2 + (p.tops[p.tops.len() - 1] - p.tops[0] > SEEN - SHARED) as usize, "{p:?}");
+            for t in p.tops.windows(2) {
+                assert!(t[0] + SEEN >= t[1] + SHARED - PIECE_STEP && (t[1] - t[0]) % PIECE_STEP == 0, "{p:?}");
+            }
+            let (end, asked) = (p.tops[p.tops.len() - 1] + SEEN, ((from * 4000.0) as u32).min(height()));
+            assert!(p.from.abs_diff(asked) <= 32 && p.from + p.height <= end, "{p:?} at {asked}");
+            for (i, &t) in p.tops.iter().enumerate() {
+                let w = Window::of(p.area(i, area)).unwrap();
+                assert_eq!((top(w.position), w.y, w.lines), (t as f64, 0, LINES), "{p:?}");
+            }
         }
     }
 

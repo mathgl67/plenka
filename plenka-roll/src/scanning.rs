@@ -52,7 +52,8 @@ pub fn holder_black(preview: &Image, det: &plenka_filmscan::frames::Detection) -
 fn throttled<'a>(r: &'a dyn Report, every: Duration, mut done: impl FnMut() + 'a) -> impl FnMut(u64, u64) -> bool + 'a {
     let mut last = Instant::now();
     move |got, total| {
-        if last.elapsed() > every || got >= total {
+        // Nothing sent yet: only asked whether to go on.
+        if (last.elapsed() > every || got >= total) && (got > 0 || total == 0) {
             last = Instant::now();
             r.event(Event::Transfer { got, total });
             if got >= total {
@@ -78,6 +79,19 @@ fn timed_scan<T>(s: &mut dyn Scanner, frame: Option<usize>, f: impl FnOnce(&mut 
     result
 }
 
+/// The lamp of `s` made ready for `req`; `progress`: of the scan that follows.
+fn warmed(s: &mut dyn Scanner, req: &ScanRequest, r: &dyn Report, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
+    let _stage = perf::stage("warm-up", 0);
+    let mut told = false;
+    let ready = s.warm_up(req, &mut || {
+        if !std::mem::replace(&mut told, true) {
+            r.event(Event::Warming);
+        }
+        progress(0, 1)
+    })?;
+    if ready { Ok(()) } else { Err(Cancelled.into()) }
+}
+
 /// Scan with infrared to `output`; `ir`: the infrared pass' depth, and
 /// whether it is Epson's "ICE Lite".
 pub fn scan_ice(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, ir: (u8, bool), output: &std::path::Path, c: Compression, r: &dyn Report) -> Result<()> {
@@ -91,7 +105,10 @@ pub fn scan_ice(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, i
         pass += 1;
         r.line(format!("  pass {pass} done at {:.0} s", start.elapsed().as_secs_f64()));
     });
-    let (rgb, ir) = timed_scan(s, None, |s| Ok(s.scan_ice(req, ir_color, lite, &mut progress)?.ok_or(Cancelled)?))?;
+    let (rgb, ir) = timed_scan(s, None, |s| {
+        warmed(s, req, r, &mut progress)?;
+        Ok(s.scan_ice(req, ir_color, lite, &mut progress)?.ok_or(Cancelled)?)
+    })?;
     write_scan(&rgb, &meta_of(scanner, req), c, output)?;
     let irp = ir_path(output);
     write_scan(&ir, &tiff::ScanMeta::default(), c, &irp)?;
@@ -162,7 +179,10 @@ pub fn scan(s: &mut dyn Scanner, scanner: Option<&str>, req: &ScanRequest, outpu
     let start = Instant::now();
     let mut progress = throttled(r, Duration::from_millis(250), || {});
     r.line(format!("Scanning {:?} {:?} at {} dpi...", req.source, req.color, req.resolution));
-    let image = timed_scan(s, None, |s| Ok(s.scan_image(req, &mut progress)?.ok_or(Cancelled)?))?;
+    let image = timed_scan(s, None, |s| {
+        warmed(s, req, r, &mut progress)?;
+        Ok(s.scan_image(req, &mut progress)?.ok_or(Cancelled)?)
+    })?;
     r.line(format!("Got {} x {} px in {:.1} s", image.width, image.height, start.elapsed().as_secs_f64()));
     write_scan(&image, &meta_of(scanner, req), c, output)?;
     r.line(format!("Saved {}", output.display()));
@@ -412,23 +432,69 @@ impl Preview {
 
 /// The pictures of the holder of `s`, mm, and its black level: scanned
 /// without a preview.
-fn pictures(s: &dyn Scanner) -> Result<(Vec<AreaMm>, [f32; 3])> {
-    let p = s.pictures().context("--pictures: this scanner's holder does not have its pictures at known places; leave it out")?;
-    Ok((in_mm(&p), p.black))
+fn pictures(s: &dyn Scanner) -> Result<plenka_drivers::scanner::Pictures> {
+    s.pictures().context("--pictures: this scanner's holder does not have its pictures at known places; leave it out")
 }
 
-/// The places of `p`, mm.
-pub fn in_mm(p: &plenka_drivers::scanner::Pictures) -> Vec<AreaMm> {
-    p.areas.iter().map(|&(l, t, w, h)| (l * 25.4, t * 25.4, w * 25.4, h * 25.4)).collect()
+/// Places of a holder's pictures, in mm.
+pub fn in_mm(areas: &[(f64, f64, f64, f64)]) -> Vec<AreaMm> {
+    areas.iter().map(|&(l, t, w, h)| (l * 25.4, t * 25.4, w * 25.4, h * 25.4)).collect()
 }
 
-/// Those of `all` that `which` names, in the holder's order: it never moves
-/// back.
-fn chosen(which: &crate::renumber::Ranges, all: &[AreaMm]) -> Result<Vec<AreaMm>> {
-    if let Some((_, most)) = which.0.iter().find(|(_, to)| *to as usize > all.len()) {
-        bail!("--pictures: the holder has {} pictures, not {most}", all.len());
+/// The frames of a holder with a window for each, whose light without film
+/// is `open`; panoramic ones over two of `known`.
+pub(crate) fn frames_of_holder(img: &Image, a: &ScanFramesArgs, open: f32, known: Option<&plenka_drivers::scanner::Pictures>) -> plenka_filmscan::frames::Detection {
+    let (gray, opt) = (to_gray(img), plenka_filmscan::frames::Options { open, ..detect_options(&a.detect) });
+    let openings = known.map_or_else(Vec::new, |p| openings(p, gray.dpi));
+    plenka_filmscan::frames::panoramic(&gray, plenka_filmscan::frames::windows(&gray, &opt), &openings, &opt)
+}
+
+/// The openings of a holder over two of its pictures, in rows at `dpi`.
+fn openings(p: &plenka_drivers::scanner::Pictures, dpi: f64) -> Vec<plenka_filmscan::frames::Opening> {
+    let row = |inches: f64| inches * dpi;
+    p.areas.as_chunks::<2>().0.iter().take(p.wide.len()).map(|[a, b]| {
+        // A row seen in part is not one of the picture.
+        let unseen = (row(a.1 + a.3).floor() as usize, row(b.1).ceil() as usize);
+        plenka_filmscan::frames::Opening { top: row(a.1).ceil() as usize, unseen, bottom: row(b.1 + b.3).floor() as usize }
+    }).collect()
+}
+
+/// `--pictures`: pictures of the holder, and pairs of them (each told by its
+/// first) that one panoramic picture covers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    alone: crate::renumber::Ranges,
+    pairs: Vec<u32>,
+}
+
+/// `1-6`, `1+2,3,5-6`.
+pub fn parse_pictures(s: &str) -> std::result::Result<Chosen, String> {
+    let (pairs, alone): (Vec<&str>, Vec<&str>) = s.split(',').partition(|p| p.contains('+'));
+    let pair = |p: &str| {
+        let (a, b) = p.split_once('+')?;
+        let (a, b) = (a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?);
+        (a % 2 == 1 && a.checked_add(1) == Some(b)).then_some(a)
+    };
+    let pairs = pairs.into_iter().map(|p| pair(p).ok_or_else(|| format!("{p}: a panoramic picture is over 1+2, 3+4 or 5+6"))).collect::<std::result::Result<Vec<_>, _>>()?;
+    let alone = if alone.is_empty() { crate::renumber::Ranges::these([]) } else { crate::renumber::parse_frames(&alone.join(","))? };
+    if let Some(a) = pairs.iter().find(|&&a| alone.contains(a) || alone.contains(a + 1)) {
+        return Err(format!("{a}+{}: one of them is asked alone too", a + 1));
     }
-    Ok(all.iter().zip(1..).filter(|(_, n)| which.0.iter().any(|(from, to)| (from..=to).contains(&n))).map(|(&a, _)| a).collect())
+    Ok(Chosen { alone, pairs })
+}
+
+/// Those of `all` that `which` names, mm, in the holder's order: it never
+/// moves back.
+fn chosen(which: &Chosen, all: &plenka_drivers::scanner::Pictures) -> Result<Vec<AreaMm>> {
+    let n = all.areas.len();
+    if let Some(most) = which.alone.0.iter().map(|(_, to)| *to).chain(which.pairs.iter().map(|a| a + 1)).find(|&most| most as usize > n) {
+        bail!("--pictures: the holder has {n} pictures, not {most}");
+    }
+    let alone = in_mm(&all.areas).into_iter().zip(1..).filter(|(_, n)| which.alone.contains(*n));
+    let wide = in_mm(&all.wide).into_iter().zip((1..).step_by(2)).filter(|(_, n)| which.pairs.contains(n));
+    let mut areas: Vec<AreaMm> = alone.chain(wide).map(|(a, _)| a).collect();
+    areas.sort_by(|a, b| a.1.total_cmp(&b.1));
+    Ok(areas)
 }
 
 /// Scan the preview of a batch (`batch`: the suffix of its files, empty
@@ -448,7 +514,7 @@ pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &st
         &image
     };
     let detection = match s.windows() {
-        Some(open) => plenka_filmscan::frames::windows(&to_gray(small), &plenka_filmscan::frames::Options { open, ..detect_options(&a.detect) }),
+        Some(open) => frames_of_holder(small, a, open, s.pictures().as_ref()),
         None => frames_in(small, &a.detect),
     };
     frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));
@@ -489,6 +555,7 @@ fn scan_passes(s: &mut dyn Scanner, a: &ScanFramesArgs, area: AreaMm, path: &Pat
     let req = frame_request(a, area);
     let start = Instant::now();
     let (img, ir) = timed_scan(s, frame_number(path, 0).checked_sub(1).map(|n| n as usize), |s| {
+        warmed(s, &req, r, progress)?;
         let scanned = if a.ice {
             s.scan_ice(&req, ModeArg::Gray.format(a.ir_depth), false, progress)?.map(|(img, ir)| (img, Some(ir)))
         } else {
@@ -695,11 +762,11 @@ pub fn scan_frames_with(s: &mut dyn Scanner, a: &ScanFramesArgs, given: &Layer, 
     let (areas, black) = match &a.pictures {
         Some(which) => {
             let all = pictures(s)?;
-            let areas = chosen(which, &all.0)?;
+            let areas = chosen(which, &all)?;
             for (l, t, w, h) in &areas {
                 r.line(format!("picture: --area {l:.1},{t:.1},{w:.1},{h:.1}"));
             }
-            (areas, (detect.film != FilmArg::Bw).then_some(all.1))
+            (areas, (detect.film != FilmArg::Bw).then_some(all.black))
         }
         None => {
             let preview = preview(s, a, prefix, &batch, r)?;

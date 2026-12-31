@@ -60,11 +60,13 @@ pub struct Can {
     pub resolutions: &'static [u32],
     /// The pictures of its holder are at known places: no preview needed.
     pub pictures: bool,
+    /// It draws the holder in, and gives it back when asked.
+    pub ejects: bool,
 }
 
 impl Can {
     /// What is offered before the scanner is known.
-    pub const ALL: Can = Can { glass: true, infrared: true, samples: true, resolutions: &[], pictures: false };
+    pub const ALL: Can = Can { glass: true, infrared: true, samples: true, resolutions: &[], pictures: false, ejects: false };
 
     fn of(m: &plenka_drivers::Model) -> Can {
         let esci = m.command_set == CommandSet::Esci;
@@ -73,7 +75,9 @@ impl Can {
             CommandSet::OpticFilm => plustek::of(m).map_or(&[][..], |f| f.resolutions()),
             _ => &[],
         };
-        Can { glass: esci, infrared: m.has_ice, samples: esci, resolutions, pictures: m.command_set == CommandSet::Canon }
+        let canon = m.command_set == CommandSet::Canon;
+        let ejects = canon || plustek::of(m).is_some_and(|f| f != plenka_drivers::plustek::OpticFilm::Of8200i);
+        Can { glass: esci, infrared: m.has_ice, samples: esci, resolutions, pictures: canon, ejects }
     }
 }
 
@@ -605,6 +609,12 @@ mod tests {
     /// A device at `ports`.
     fn at(pid: u16, ports: &[u8]) -> Place {
         Place { vid: 0x04b8, pid, ports: ports.to_vec(), model: plenka_drivers::MODELS.iter().find(|m| m.pid == pid) }
+    }
+
+    #[test]
+    fn only_a_scanner_that_draws_the_holder_in_gives_it_back() {
+        let ejects: Vec<_> = plenka_drivers::MODELS.iter().filter(|m| Can::of(m).ejects).map(|m| m.name).collect();
+        assert_eq!(ejects, ["Plustek OpticFilm 135", "Plustek OpticFilm 135i", "Canon CanoScan FS4000US"]);
     }
 
     #[test]

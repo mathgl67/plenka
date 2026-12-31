@@ -255,8 +255,8 @@ pub struct ScanScreen {
     job: Option<Job>,
     /// What the person has to do for the work to go on.
     asked: Option<&'static str>,
-    /// The scanner of the last preview drew the holder in.
-    ejects: bool,
+    /// The scanner's lamp is waited for.
+    warming: bool,
     cancel: Arc<AtomicBool>,
     pub status: Option<Result<String, String>>,
     pub opener: Opener,
@@ -309,7 +309,7 @@ impl ScanScreen {
             turned: Orient::default(),
             job: None,
             asked: None,
-            ejects: false,
+            warming: false,
             cancel: Arc::new(AtomicBool::new(false)),
             status: None,
             opener,
@@ -472,6 +472,11 @@ impl ScanScreen {
         all.iter().find(|c| Some(&c.id) == self.device.as_ref()).or(all.first())
     }
 
+    /// The scanner to be used, if it can give its holder back.
+    fn ejector(&self) -> Option<String> {
+        self.used(self.connected.as_deref()?).filter(|c| c.can.ejects).map(|c| c.id.clone())
+    }
+
     fn on_glass(&self) -> bool {
         self.glass && self.can().glass
     }
@@ -505,8 +510,10 @@ impl ScanScreen {
         // Whatever comes next, it is done (or given up).
         if matches!(m, Msg::Transfer(_) | Msg::HolderPreview(_) | Msg::ScanDone(_)) {
             self.asked = None;
+            self.warming = false;
         }
         match m {
+            Msg::Warming => self.warming = true,
             Msg::Ask(what) => self.asked = Some(what),
             Msg::Ejected(r) => {
                 self.job = None;
@@ -518,8 +525,8 @@ impl ScanScreen {
                 self.job = None;
                 match r {
                     Ok(p) => {
-                        let HolderPreview { image, dpi, areas, black, ejects, fits, scanner, device, path } = *p;
-                        (self.ejects, self.scanner, self.on) = (ejects, scanner, Some(device));
+                        let HolderPreview { image, dpi, areas, black, fits, scanner, device, path } = *p;
+                        (self.scanner, self.on) = (scanner, Some(device));
                         self.fits = areas.iter().copied().zip(fits).collect();
                         let [w, h] = image.resolution();
                         let size_mm = (w as f64 / dpi * 25.4, h as f64 / dpi * 25.4);
@@ -642,31 +649,55 @@ impl ScanScreen {
     fn without_preview(&mut self, ctx: &egui::Context) {
         let all = self.connected.as_deref().unwrap_or_default();
         let Some(one) = self.used(all).filter(|c| c.can.pictures).cloned() else { return };
-        self.areas = scanning::in_mm(&holder::pictures());
+        self.areas = self.usual_pictures();
         let size_mm = (holder::WIDTH as f64 / holder::DPI as f64 * 25.4, holder::height() as f64 / holder::DPI as f64 * 25.4);
         let texture = ctx.load_texture("holder-preview", drawing(&self.areas, size_mm), egui::TextureOptions::LINEAR);
         self.shown = Some(Shown { texture, size_mm, key: self.key(), chosen: self.device.clone(), path: None });
-        (self.ejects, self.scanner, self.on) = (true, Some(one.name), Some(one.id));
+        (self.scanner, self.on) = (Some(one.name), Some(one.id));
         (self.fits, self.black, self.selected, self.zoom, self.status) = (Vec::new(), None, None, Zoom::default(), None);
+    }
+
+    /// The holder's pictures for the format chosen.
+    fn usual_pictures(&self) -> Vec<AreaMm> {
+        let p = holder::pictures();
+        scanning::in_mm(if self.frame_size == "xpan" { &p.wide } else { &p.areas })
     }
 
     /// Which of the holder's pictures are scanned, ticked.
     fn pictures_row(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let p = holder::pictures();
         ui.label(tr!("Pictures of the holder"));
         ui.add_enabled_ui(idle, |ui| ui.horizontal_wrapped(|ui| {
-            for (i, area) in scanning::in_mm(&holder::pictures()).into_iter().enumerate() {
-                let mut on = self.areas.contains(&area);
-                if crate::widgets::checkbox(ui, &mut on, (i + 1).to_string()).changed() {
-                    self.areas.retain(|a| *a != area);
-                    if on {
-                        self.areas.push(area);
-                    }
-                    // The holder never moves back.
-                    self.areas.sort_by(|a, b| a.1.total_cmp(&b.1));
-                    self.selected = None;
-                }
+            for (i, area) in scanning::in_mm(&p.areas).into_iter().enumerate() {
+                self.picture_tick(ui, area, (i + 1).to_string());
             }
         }));
+        let hint = tr!("A picture as long as two, such as an XPan's: scanned in three pieces, put together");
+        ui.label(tr!("Panoramic, over two")).on_hover_text(hint);
+        ui.add_enabled_ui(idle, |ui| ui.horizontal_wrapped(|ui| {
+            for (i, area) in scanning::in_mm(&p.wide).into_iter().enumerate() {
+                self.picture_tick(ui, area, format!("{}+{}", 2 * i + 1, 2 * i + 2)).on_hover_text(hint);
+            }
+        }));
+    }
+
+    /// Whether the picture at `area` is scanned; ticked, it takes the place of
+    /// those it covers.
+    fn picture_tick(&mut self, ui: &mut egui::Ui, area: AreaMm, label: String) -> egui::Response {
+        let mut on = self.areas.contains(&area);
+        let r = crate::widgets::checkbox(ui, &mut on, label);
+        if r.changed() {
+            // Two neighbours are less than a millimetre apart.
+            let apart = |a: &AreaMm| a.1 + a.3 <= area.1 || area.1 + area.3 <= a.1;
+            self.areas.retain(apart);
+            if on {
+                self.areas.push(area);
+            }
+            // The holder never moves back.
+            self.areas.sort_by(|a, b| a.1.total_cmp(&b.1));
+            self.selected = None;
+        }
+        r
     }
 
     /// Scan the frames.
@@ -856,11 +887,16 @@ impl ScanScreen {
                 ui.end_row();
             }
             let combo_label = ui.label(tr!("Format"));
+            let before = self.frame_size.clone();
             egui::ComboBox::from_id_salt("format").selected_text(if self.frame_size == "auto" { tr!("auto").to_string() } else { self.frame_size.clone() }).show_ui(ui, |ui| {
                 for name in std::iter::once("auto").chain(plenka_filmscan::frames::FRAME_SIZES.iter().map(|f| f.0)) {
                     ui.selectable_value(&mut self.frame_size, name.to_string(), if name == "auto" { tr!("auto") } else { name });
                 }
             }).response.labelled_by(combo_label.id);
+            // The drawing's ticks follow, from or to panoramic pictures.
+            if self.drawn() && before != self.frame_size && [&before, &self.frame_size].iter().any(|f| *f == "xpan") {
+                (self.areas, self.selected) = (self.usual_pictures(), None);
+            }
             ui.end_row();
         });
     }
@@ -1132,7 +1168,11 @@ impl ScanScreen {
             }
             Some(Job::Frames { at, count, percent, .. }) => {
                 let done = (*at as f64 + percent / 100.0) / (*count).max(1) as f64;
-                ui.add(egui::ProgressBar::new(done as f32).desired_width(200.0).text(tr!("scanning frame {} of {}, {} %", at + 1, count, format!("{percent:.0}"))));
+                let text = if self.warming { tr!("frame {} of {}: the lamp warms up", at + 1, count) } else { tr!("scanning frame {} of {}, {} %", at + 1, count, format!("{percent:.0}")) };
+                let bar = ui.add(egui::ProgressBar::new(done as f32).desired_width(200.0).text(text));
+                if self.warming {
+                    bar.on_hover_text(tr!("Its light must be steady: two to three minutes from cold, less than one after an infrared pass"));
+                }
             }
             Some(Job::Eject) => {
                 ui.spinner();
@@ -1142,11 +1182,13 @@ impl ScanScreen {
         if let Some(what) = self.asked {
             ui.strong(i18n::t(what));
         }
-        if self.ejects && !self.busy() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
+        // Whatever became of the preview: one stopped leaves the holder in.
+        let ejector = self.ejector().filter(|_| !self.busy());
+        if ejector.is_some() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
             self.job = Some(Job::Eject);
             self.status = None;
             let to = self.job_report(tx, ctx);
-            work::eject(self.on.clone(), to);
+            work::eject(ejector, to);
         }
         if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
             self.stop();
@@ -1458,7 +1500,7 @@ mod tests {
         let areas = vec![(1.0, 1.0, 56.0, 56.0), (1.0, 60.0, 56.0, 56.0), (1.0, 120.0, 56.0, 30.0)];
         let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
         let fits = vec![Fit::Found, Fit::Blank, Fit::Found];
-        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, ejects: false, fits, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() }))), &ctx).ok().unwrap();
+        s.receive(Msg::HolderPreview(Ok(Box::new(HolderPreview { image, dpi: 1.0, areas: areas.clone(), black: None, fits, scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() }))), &ctx).ok().unwrap();
         assert!(s.takes().unwrap().contains(" in all") && !s.takes().unwrap().contains("Time"));
         // The last one short, the second blank; one moved was looked at.
         assert_eq!(s.doubts(), [(1, DOUBTS[1]), (2, DOUBTS[0])]);
@@ -1538,7 +1580,7 @@ mod tests {
         s.set_folder(Some(Path::new("roll")));
         let image = egui::ColorImage::new([100, 50], vec![egui::Color32::GRAY; 5000]);
         let areas = vec![(1.0, 1.0, 24.0, 36.0), (30.0, 1.0, 24.0, 36.0), (60.0, 1.0, 24.0, 36.0)];
-        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), ejects: true, fits: Vec::new(), scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() })));
+        let preview = |areas: Vec<AreaMm>| Msg::HolderPreview(Ok(Box::new(HolderPreview { image: image.clone(), dpi: 100.0, areas, black: Some([0.001; 3]), fits: Vec::new(), scanner: Some("V850".into()), device: "04b8:0151@1".into(), path: PathBuf::new() })));
         s.job = Some(waiting());
         assert!(s.receive(preview(Vec::new()), &ctx).ok().unwrap().is_none());
         assert_eq!(s.status, Some(Ok("no frames found: draw them on the preview".into())));
@@ -1553,7 +1595,10 @@ mod tests {
         s.running = Some(("roll/roll".into(), 1));
         s.set_folder(Some(Path::new("other")));
         s.receive(Msg::ScanFrame { index: 0, count: 3 }, &ctx).ok().unwrap();
+        s.receive(Msg::Warming, &ctx).ok().unwrap();
+        assert!(s.warming);
         s.receive(Msg::Transfer(40.0), &ctx).ok().unwrap();
+        assert!(!s.warming);
         assert!(matches!(s.job, Some(Job::Frames { at: 0, percent: 40.0, .. })));
         s.receive(Msg::ScanFrame { index: 1, count: 3 }, &ctx).ok().unwrap();
         let first = s.receive(Msg::FrameScanned("roll/roll-01.tiff".into()), &ctx).ok().unwrap().unwrap();
@@ -1632,7 +1677,7 @@ mod tests {
         };
         let previewed = |s: &mut ScanScreen| {
             let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
-            let p = HolderPreview { image, dpi: 1.0, areas: vec![(1.0, 1.0, 24.0, 36.0)], black: None, ejects: false, fits: vec![Fit::Found], scanner: Some("V850".into()), device: "04b8:0151@2".into(), path: PathBuf::new() };
+            let p = HolderPreview { image, dpi: 1.0, areas: vec![(1.0, 1.0, 24.0, 36.0)], black: None, fits: vec![Fit::Found], scanner: Some("V850".into()), device: "04b8:0151@2".into(), path: PathBuf::new() };
             s.receive(Msg::HolderPreview(Ok(Box::new(p))), &egui::Context::default()).ok().unwrap();
         };
         // The first found, which was the second one: kept for the frames,
@@ -1680,7 +1725,7 @@ mod tests {
     fn only_what_the_scanner_can_do() {
         use egui_kittest::{kittest::{By, Queryable}, Harness};
         use egui::accesskit::Role;
-        let can = Can { glass: false, infrared: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true };
+        let can = Can { glass: false, infrared: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true };
         assert_eq!(resolutions(can), [500, 1000, 2000, 4000]);
         assert_eq!(resolutions(Can::ALL), RESOLUTIONS);
         let mut s = ScanScreen::new(work::usb_scanner());
@@ -1716,13 +1761,39 @@ mod tests {
         assert_eq!(h.state().args("x").unwrap().resolution, 4000);
     }
 
+    /// The holder is given back before any preview, and after one stopped, not
+    /// while the scanner works nor by one that has none to give.
+    #[test]
+    fn a_holder_given_back_without_a_preview() {
+        use egui_kittest::{kittest::Queryable, Harness};
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.set_folder(Some(Path::new("roll")));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut h = Harness::new_ui_state(move |ui, s: &mut ScanScreen| s.foot(ui, &tx), s);
+        let offered = |h: &mut Harness<ScanScreen>| {
+            h.run_steps(3);
+            h.query_by_label("Eject the holder").is_some()
+        };
+        assert!(!offered(&mut h), "no scanner known");
+        let can = Can { ejects: true, ..Can::ALL };
+        h.state_mut().connected = Some([vec![Connected { id: "04a9:3042@3".into(), name: "FS4000US".into(), can }], two()].concat());
+        assert!(offered(&mut h));
+        h.state_mut().job = Some(waiting());
+        assert!(!offered(&mut h));
+        let stopped = Msg::HolderPreview(Err(plenka_roll::progress::Cancelled.to_string()));
+        h.state_mut().receive(stopped, &egui::Context::default()).ok().unwrap();
+        assert!(offered(&mut h));
+        h.state_mut().device = Some(two()[0].id.clone());
+        assert!(!offered(&mut h), "a flatbed has none to give back");
+    }
+
     /// The six pictures at once, one left out by its tick; a preview made on
     /// another scanner is asked there.
     #[test]
     fn a_holder_not_previewed() {
         use egui_kittest::{kittest::{By, Queryable}, Harness};
         use egui::accesskit::Role;
-        let can = Can { pictures: true, ..Can::ALL };
+        let can = Can { pictures: true, ejects: true, ..Can::ALL };
         let mut s = ScanScreen::new(work::usb_scanner());
         s.set_folder(Some(Path::new("roll")));
         s.lister = Arc::new(|| anyhow::bail!("not asked"));
@@ -1744,6 +1815,25 @@ mod tests {
         assert_eq!(h.state().areas, [&all[..1], &all[2..]].concat());
         tick(&mut h, "2");
         assert_eq!(h.state().areas, all, "in the holder's order");
+        // A panoramic picture takes the place of the two it covers, and gives it back.
+        tick(&mut h, "3+4");
+        assert_eq!(h.state().areas.len(), 5);
+        assert!((h.state().areas[2].1 - all[2].1).abs() < 1e-9 && h.state().areas[2].3 > 75.0);
+        tick(&mut h, "4");
+        assert_eq!(h.state().areas, [&all[..2], &all[3..]].concat());
+        tick(&mut h, "3");
+        assert_eq!(h.state().areas, all);
+        // An XPan's film: three panoramic ones at once.
+        let format = |h: &mut Harness<ScanScreen>, name: &str| {
+            h.get(By::new().role(Role::ComboBox).label("Format")).click();
+            h.run_steps(3);
+            h.get(By::new().role(Role::Button).label(name)).click();
+            h.run_steps(3);
+        };
+        format(&mut h, "xpan");
+        assert!(h.state().areas.len() == 3 && h.state().areas.iter().all(|a| a.3 > 75.0) && h.state().ready());
+        format(&mut h, "135");
+        assert_eq!(h.state().areas, all);
         // Another film changes nothing to where they are.
         h.state_mut().film = Film::Bw;
         assert!(h.state().ready() && h.state().batch_seen().is_none());

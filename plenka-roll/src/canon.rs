@@ -6,10 +6,11 @@
 
 use crate::imageops::plane;
 use crate::perf;
+use crate::pieces::joined;
 use crate::settings::AreaMm;
 use crate::v600::{at_resolution, on_8_bits, on_gray};
 use anyhow::{Context, Result};
-use plenka_drivers::canon::{self, Canon, Wire};
+use plenka_drivers::canon::{self, holder::Pieces, Canon, Wire};
 use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
 use plenka_drivers::scanner::Pictures;
 use plenka_drivers::Scanner;
@@ -32,7 +33,20 @@ fn as_asked(img: Image, req: &ScanRequest) -> Image {
 
 /// Whether the scanner can do `req`, with infrared or not; nothing is sent.
 pub fn check(req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
-    canon::check(&native(req)?, ice)
+    let req = native(req)?;
+    match pieces(&req)? {
+        Some((parts, area)) => (0..parts.tops.len()).try_for_each(|i| canon::check(&ScanRequest { area: Some(parts.area(i, area)), ..req.clone() }, ice)),
+        None => canon::check(&req, ice),
+    }
+}
+
+/// Left, top, width and height, inches.
+type Area = (f64, f64, f64, f64);
+
+/// The pieces of a panoramic picture, and its area.
+fn pieces(req: &ScanRequest) -> plenka_drivers::Result<Option<(Pieces, Area)>> {
+    let Some(area) = req.area else { return Ok(None) };
+    Ok(Pieces::of(area)?.map(|p| (p, area)))
 }
 
 /// An FS4000US that takes the resolutions the other scanners do, and what was
@@ -53,6 +67,51 @@ fn slipped(rgb: &Image, ir: &Image) -> Option<String> {
     ))
 }
 
+impl<W: Wire> Fs4000<W> {
+    /// A picture as the driver reads it, `req` at one of its resolutions, and
+    /// its infrared with `ice`; a panoramic one piece by piece, the holder
+    /// only moving forward.
+    fn picture(&mut self, req: &ScanRequest, ice: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Option<Image>)>> {
+        let Some((parts, area)) = pieces(req)? else { return self.piece(req, ice, progress) };
+        let (mut seen, mut infrared) = (Vec::new(), Vec::new());
+        let n = parts.tops.len() as u64;
+        for i in 0..n {
+            let req = ScanRequest { area: Some(parts.area(i as usize, area)), ..req.clone() };
+            if i > 0 {
+                self.0.focus_kept(parts.area(i as usize, area))?;
+                // The infrared before let the lamp cool.
+                if !self.0.warm_up(&req, &mut || progress(0, 1))? {
+                    return Ok(None);
+                }
+            }
+            let mut of_all = |got, total| progress(i * total + got, n * total);
+            let Some((rgb, ir)) = self.piece(&req, ice, &mut of_all)? else { return Ok(None) };
+            seen.push(rgb);
+            infrared.extend(ir);
+        }
+        let step = canon::holder::DPI / req.resolution;
+        let line = |v: u32| (v / step) as usize;
+        let tops: Vec<usize> = parts.tops.iter().map(|t| line(t - parts.tops[0])).collect();
+        let how = joined(&seen, &tops);
+        if how.blind {
+            self.1.push("warning: the pieces of this panoramic picture have too little in common to be laid one over the other: look at the joins".into());
+        }
+        let whole = |images: &[Image]| how.image(images, line(parts.from - parts.tops[0]), line(parts.height));
+        Ok(Some((whole(&seen), ice.then(|| whole(&infrared)))))
+    }
+
+    fn piece(&mut self, req: &ScanRequest, ice: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Option<Image>)>> {
+        if !ice {
+            return Ok(self.0.scan_image(req, progress)?.map(|i| (i, None)));
+        }
+        let images = self.0.scan_ice(req, ColorFormat::Gray16, false, progress)?;
+        Ok(images.map(|(rgb, ir)| {
+            self.1.extend(slipped(&rgb, &ir));
+            (rgb, Some(ir))
+        }))
+    }
+}
+
 impl<W: Wire> Scanner for Fs4000<W> {
     fn check(&self, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
         check(req, ice)
@@ -69,16 +128,26 @@ impl<W: Wire> Scanner for Fs4000<W> {
         Some(canon::holder::pictures())
     }
 
-    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
-        Ok(self.0.scan_image(&native(req)?, progress)?.map(|i| as_asked(i, req)))
+    fn warm_up(&mut self, req: &ScanRequest, more: &mut dyn FnMut() -> bool) -> plenka_drivers::Result<bool> {
+        let mut req = native(req)?;
+        if let Some((parts, area)) = pieces(&req)? {
+            req.area = Some(parts.area(0, area));
+        }
+        self.0.warm_up(&req, more)
     }
 
-    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
-        let images = self.0.scan_ice(&native(req)?, ir_color, lite, progress)?;
-        Ok(images.map(|(rgb, ir)| {
-            self.1.extend(slipped(&rgb, &ir));
-            let ir = at_resolution(ir, req.resolution);
-            (as_asked(rgb, req), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir })
+    fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
+        let native = native(req)?;
+        // The whole holder, or a picture.
+        let image = if native.area.is_none() { self.0.scan_image(&native, progress)? } else { self.picture(&native, false, progress)?.map(|(i, _)| i) };
+        Ok(image.map(|i| as_asked(i, req)))
+    }
+
+    fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, _lite: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
+        let images = self.picture(&native(req)?, true, progress)?;
+        Ok(images.and_then(|(rgb, ir)| {
+            let ir = at_resolution(ir?, req.resolution);
+            Some((as_asked(rgb, req), if ir_color == ColorFormat::Gray8 { on_8_bits(ir) } else { ir }))
         }))
     }
 
@@ -184,12 +253,117 @@ mod tests {
             let top = crate::tiff::read_meta(&path).unwrap().position_mm.unwrap().1;
             assert!((top - 38.02 * i as f64).abs() < 0.2, "{top}");
         }
+        // A panoramic picture and another, whatever the order asked.
+        run(&["--pictures", "6,3+4"], "color").unwrap();
+        for (n, h, i) in [(4, 743, 2), (5, 368, 5)] {
+            let path = d.join(format!("0{n}.tiff"));
+            assert_eq!(crate::tiff::read(&path).unwrap().height, h);
+            assert!((crate::tiff::read_meta(&path).unwrap().position_mm.unwrap().1 - 38.02 * i as f64).abs() < 0.2);
+        }
+        for (wrong, said) in [("2+3", "1+2, 3+4 or 5+6"), ("1+2,2", "alone too"), ("+", "1+2, 3+4 or 5+6"), ("1,x", "expected frame numbers")] {
+            assert!(crate::scanning::parse_pictures(wrong).unwrap_err().contains(said), "{wrong}");
+        }
+        assert!(run(&["--pictures", "7+8"], "color").unwrap_err().contains("the holder has 6 pictures, not 8"));
         assert!(run(&["--pictures", "7"], "color").unwrap_err().contains("the holder has 6 pictures, not 7"));
         // Each window is the scanner's own, whole.
         let p = canon::holder::pictures();
         for (area, at) in p.areas.iter().zip(canon::holder::POSITIONS) {
             let w = canon::holder::Window::of(*area).unwrap();
             assert_eq!((w.position, w.x, w.width), (at, 0, canon::holder::WIDTH));
+        }
+    }
+
+    /// A panoramic picture over two windows: one image, as if seen at once.
+    #[test]
+    fn a_panoramic_picture() {
+        /// Shapes everywhere, 65 mm of film in the first opening.
+        fn film(x: f64, y: f64, c: usize) -> f64 {
+            if !(0.02..0.98).contains(&x) || !(0.3..2.9).contains(&y) {
+                return 0.0;
+            }
+            let (i, j) = ((x * 170.0) as u64, (y * 170.0) as u64);
+            let grain = ((i << 32 ^ j).wrapping_mul(0x9e3779b97f4a7c15) >> 29).wrapping_mul(0x9e3779b97f4a7c15) >> 44;
+            (if c == 3 { 0.12 } else { 0.25 }) + 0.1 * grain as f64 / (1u64 << 20) as f64
+        }
+        let d = tmp_dir("canon-panoramic");
+        let world = World::new(film);
+        world.borrow_mut().cold = true;
+        let mut s = open(Sim(world.clone())).unwrap();
+        let a = scan_frames_args(&["--film", "color", "-r", "500", "--ice", "--ir-depth", "16", "-o", &format!("{}/", d.display())]).unwrap();
+        let area = (0.0, 5.0, 25.4, 65.0);
+        check_areas(&s, &a, &[area]).unwrap();
+        let ends = std::cell::Cell::new((0, 0));
+        let req = frame_request(&a, area);
+        assert!(s.warm_up(&req, &mut || true).unwrap());
+        let (rgb, ir) = s.scan_ice(&req, ColorFormat::Gray16, false, &mut |got, total| { ends.set((got, total)); true }).unwrap().unwrap();
+        assert_eq!(ends.get().0, ends.get().1);
+        assert_eq!((rgb.width, rgb.height, ir.width, ir.height), (500, 1279, 500, 1279));
+        assert!(s.take_warnings().is_empty());
+        // Against the film itself.
+        let level = |i: &Image, x: usize, y: usize| { let n = i.color.samples_per_pixel() as usize; let o = 2 * ((y * 500 + x) * n + n / 2); u16::from_le_bytes([i.data[o], i.data[o + 1]]) as f64 };
+        let mut off: Vec<f64> = (60..1200).flat_map(|y| (60..440).step_by(7).map(move |x| (x, y)))
+            .map(|(x, y)| level(&rgb, x, y) / film((x as f64 + 0.5) / 500.0, (y as f64 + 0.5) / 500.0 + 5.0 / 25.4, 1)).collect();
+        off.sort_by(f64::total_cmp);
+        let (low, middle, high) = (off[off.len() / 10], off[off.len() / 2], off[off.len() * 9 / 10]);
+        assert!(high / middle < 1.03 && low / middle > 0.97, "{low} {middle} {high}");
+        // The infrared, made 1 % larger by the driver, lies elsewhere here: its light.
+        let bands: Vec<f64> = (0..12).map(|k| (100 * k..100 * k + 100).flat_map(|y| (60..440).map(move |x| (x, y))).map(|(x, y)| level(&ir, x, y)).sum()).collect();
+        assert!(bands[1..].iter().all(|b| (b / bands[1] - 1.0).abs() < 0.03), "{bands:?}");
+        // Only forward, and one focus for the pieces.
+        let told = world.borrow().told.clone();
+        assert_eq!(told.iter().filter(|c| c.starts_with("> e0 01")).count(), 1);
+        // Stopped in the second piece.
+        assert!(s.scan_image(&req, &mut |got, total| 3 * got < 2 * total).unwrap().is_none());
+        assert!(check(&frame_request(&a, (0.0, 0.0, 25.4, 100.0)), true).is_err());
+        // Film without light in common.
+        world.borrow_mut().film = |_, _, _| 0.2;
+        s.scan_image(&req, &mut |_, _| true).unwrap().unwrap();
+        assert!(s.take_warnings()[0].contains("too little in common"));
+    }
+
+    /// Found on the preview, among ordinary pictures.
+    #[test]
+    fn a_panoramic_picture_previewed() {
+        /// 65 mm from 8 mm on, no film before; then ordinary pictures.
+        fn film(x: f64, y: f64, _: usize) -> f64 {
+            let (mm, along) = (y * 25.4, (y * 25.4) % 38.02);
+            let picture = || 0.08 + 0.05 * (x * 14.0 + y).sin();
+            match () {
+                _ if !(0.03..0.97).contains(&x) => 0.0,
+                _ if mm < 75.5 && !(7.0..73.5).contains(&mm) => 0.26,
+                _ if mm < 75.5 => picture(),
+                _ if !(1.0..36.5).contains(&along) => 0.26,
+                _ => picture() + 0.03 * ((mm / 38.02).floor() * 2.0 + x * 40.0).sin(),
+            }
+        }
+        let d = tmp_dir("canon-panoramic-preview");
+        let prefix = format!("{}/", d.display());
+        let rec = Recorder::default();
+        let mut s = open(Sim(World::new(film))).unwrap();
+        let find = |s: &mut Fs4000<Sim>, size: &[&str]| {
+            let a = scan_frames_args(&[&["--film", "color", "-r", "500", "-o", &prefix], size].concat()).unwrap();
+            let areas = preview(s, &a, &prefix, "", &rec).unwrap().areas_mm();
+            check_areas(s, &a, &areas).unwrap();
+            areas
+        };
+        let areas = find(&mut s, &[]);
+        assert_eq!(areas.len(), 5, "{areas:?}");
+        assert!((areas[0].1 - 6.0).abs() < 0.6 && (areas[0].3 - 68.5).abs() < 0.8, "{areas:?}");
+        assert_eq!(find(&mut s, &["--frame-size", "135"]).len(), 6);
+        assert_eq!(find(&mut s, &["--frame-size", "xpan"]).len(), 3);
+    }
+
+    /// The previews scanned, `PLENKA_PREVIEWS`, and the frames found on them.
+    #[test]
+    #[ignore = "needs the scans"]
+    fn scanned_previews() {
+        for path in std::env::var("PLENKA_PREVIEWS").unwrap().split(':') {
+            let image = crate::tiff::read(Path::new(path)).unwrap();
+            for size in ["auto", "xpan"] {
+                let a = scan_frames_args(if size == "auto" { &["--film", "color", "-r", "500"][..] } else { &["--film", "color", "-r", "500", "--frame-size", "xpan"][..] }).unwrap();
+                let found = crate::scanning::frames_of_holder(&image, &a, 0.95, Some(&canon::holder::pictures()));
+                println!("{path} {size}: {:?}", found.frames.iter().map(|f| f.to_mm(image.resolution as f64)).collect::<Vec<_>>());
+            }
         }
     }
 

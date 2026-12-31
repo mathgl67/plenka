@@ -248,13 +248,14 @@ pub struct ScanFramesArgs {
     /// found on it reduced to 100 dpi
     #[arg(long, value_name = "DPI", default_value_t = 100, value_parser = parse_preview_resolution, help_heading = "Scan")]
     pub preview_resolution: u32,
-    /// Scan these pictures of the holder without a preview: 1-6, or 1,3-5
+    /// Scan these pictures of the holder without a preview: 1-6, or 1+2,3-5
     ///
     /// Scan these pictures of the holder (1-6, or 1,3-5) without a preview:
     /// for a scanner whose holder has them at known places (FS4000US). Each
-    /// is scanned whole; the conversion crops it
-    #[arg(long, value_name = "PICTURES", value_parser = crate::renumber::parse_frames, help_heading = "Scan")]
-    pub pictures: Option<crate::renumber::Ranges>,
+    /// is scanned whole; the conversion crops it. 1+2, 3+4 and 5+6: a
+    /// panoramic picture over the two
+    #[arg(long, value_name = "PICTURES", value_parser = crate::scanning::parse_pictures, help_heading = "Scan")]
+    pub pictures: Option<crate::scanning::Chosen>,
     /// Color mode
     #[arg(long, value_enum, default_value_t = ModeArg::Color, help_heading = "Scan")]
     pub mode: ModeArg,
