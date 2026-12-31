@@ -82,21 +82,25 @@ impl<W: Wire> Scanner for Fs4000<W> {
     }
 }
 
+fn answering<W: Wire>(wire: W) -> Result<Canon<W>> {
+    Canon::new(wire).context("the scanner does not answer: switch it off and on")
+}
+
 /// The scanner behind `wire`, ready to scan the holder in it.
 pub fn open<W: Wire>(wire: W) -> Result<Fs4000<W>> {
-    let mut s = Canon::new(wire).context("the scanner does not answer: switch it off and on")?;
+    let mut s = answering(wire)?;
     s.prepare()?;
     Ok(Fs4000(s, Vec::new()))
 }
 
 /// Give the holder back (`plenka eject`), in words.
 pub fn eject<W: Wire>(wire: W) -> Result<&'static str> {
-    Ok(crate::plustek::EJECTED[!Canon::new(wire)?.eject()? as usize])
+    Ok(crate::plustek::EJECTED[!answering(wire)?.eject()? as usize])
 }
 
 /// What the scanner says of itself (`plenka info`): nothing moves.
 pub fn info<W: Wire>(wire: W) -> Result<String> {
-    let mut s = Canon::new(wire)?;
+    let mut s = answering(wire)?;
     let (name, state) = (s.name()?, s.state()?);
     let holder = match (state.holder, state.frames) {
         (0, _) => "none".to_string(),

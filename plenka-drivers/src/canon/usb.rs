@@ -26,6 +26,8 @@ pub trait Wire {
 /// The scanner answers a command once it is done: a focus takes 6 s, a move
 /// to an end of the holder more.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+/// What the scanner is, it tells at once, even while it scans.
+const NAME_TIMEOUT: Duration = Duration::from_secs(5);
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(30);
 const AFTER_RESET: Duration = Duration::from_millis(500);
 const EP_IN: u8 = 0x81;
@@ -66,7 +68,8 @@ impl Wire for UsbWire {
 
     fn ask(&mut self, op: u8, page: u8, len: usize) -> Result<Vec<u8>> {
         let c = ControlIn { control_type: ControlType::Vendor, recipient: Recipient::Device, request: 0x04, value: u16::from_be_bytes([op, page]), index: 0, length: len as u16 };
-        self.interface.control_in(c, COMMAND_TIMEOUT).wait().map_err(Error::from)
+        let timeout = if op == super::op::INQUIRY { NAME_TIMEOUT } else { COMMAND_TIMEOUT };
+        self.interface.control_in(c, timeout).wait().map_err(Error::from)
     }
 
     fn read(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {

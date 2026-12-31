@@ -113,14 +113,16 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
 > Then push the holder in again.
 
 - It reads 500, 1000, 2000 and 4000 dpi; any other resolution is read at the
-  next one and reduced. 1000 and 4000 dpi are not tried yet.
+  next one and reduced.
 - Do not touch the holder while it scans: moved between a picture and its
   infrared, the dust cannot be cleaned. plenka then says so, and the picture is
   to be scanned again.
 - It sees one picture at a time: a panoramic picture across two windows
   cannot be scanned in one piece.
 - Its USB is slow: count a minute and a half for the preview, and at 2000 dpi
-  four minutes for a picture with its infrared. At 4000 dpi the image is four
-  times larger, and as much slower to come.
+  four minutes for a picture with its infrared. At 4000 dpi, count nine and a
+  half: the grain is finer, with little more detail than at 2000.
+- Stop a scan with plenka's own button or Ctrl+C, once. Killed in the middle, plenka can
+  leave the scanner without an answer: switch it off and on.
 - Slides and black and white film are not tried yet, and the slide holder is
   not supported.

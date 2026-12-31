@@ -128,6 +128,7 @@ fn a_scan_cancelled_is_ended() {
     for req in [request(500, None), request(500, Some((0.0, 0.0, 0.5, 0.5)))] {
         assert!(s.scan_image(&req, &mut |_, _| false).unwrap().is_none());
         assert_eq!(told(&w).last().unwrap(), "> e4 01");
+        assert!(s.state().is_ok(), "the scanner is free again");
     }
     // In the infrared.
     let req = request(500, Some((0.0, 0.0, 0.5, 0.5)));
@@ -151,6 +152,46 @@ fn a_scanner_busy_or_failing() {
     }
     w.borrow_mut().busy = usize::MAX;
     assert!(matches!(s.state(), Err(Error::Busy)));
+}
+
+#[test]
+fn a_scan_left_in_the_middle_is_ended() {
+    let w = World::new(gray);
+    let left = || {
+        let mut s = open(&w);
+        s.read_pass(&Window::whole(0), 500, VISIBLE, PREVIEW_SPEED, 0x76, &mut |_| false).unwrap();
+        // Killed: nothing is told to the scanner.
+        std::mem::forget(s);
+    };
+    left();
+    let mut s = Canon::new(Sim(w.clone())).unwrap();
+    s.prepare().unwrap();
+    assert!(s.scan_image(&request(500, Some((0.0, 0.0, 0.5, 0.5))), &mut |_, _| true).unwrap().is_some());
+    drop(s);
+    left();
+    assert!(Canon::new(Sim(w.clone())).unwrap().eject().unwrap());
+}
+
+#[test]
+fn a_scanner_that_answers_nothing_is_left_alone() {
+    /// Nothing answers; how many times it was asked.
+    struct Mute(Rc<RefCell<usize>>);
+    impl Wire for Mute {
+        fn send(&mut self, _: u8, _: &[u8]) -> Result<()> {
+            *self.0.borrow_mut() += 1;
+            Err(Error::Timeout)
+        }
+        fn ask(&mut self, _: u8, _: u8, _: usize) -> Result<Vec<u8>> {
+            *self.0.borrow_mut() += 1;
+            Err(Error::Timeout)
+        }
+        fn read(&mut self, _: usize, _: &mut Vec<u8>) -> Result<()> {
+            unreachable!()
+        }
+    }
+    let asked = Rc::default();
+    assert!(matches!(Canon::new(Mute(Rc::clone(&asked))), Err(Error::Timeout)));
+    assert_eq!(*asked.borrow(), 1, "each would last a minute");
 }
 
 #[test]

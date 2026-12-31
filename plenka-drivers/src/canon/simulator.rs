@@ -109,6 +109,11 @@ impl Wire for Sim {
         if w.busy > 0 || w.started || w.fails.is_some() {
             return Ok(());
         }
+        // An image not read to its end.
+        if !w.image.is_empty() && !matches!(op, op::READ | op::READY | op::END | op::RESERVE | op::RELEASE) {
+            w.fails = Some((5, 0x2c, 0));
+            return Ok(());
+        }
         let word = |i: usize| u16::from_be_bytes([d[i], d[i + 1]]);
         let long = |i: usize| u32::from_be_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]);
         match (op, d.len()) {
@@ -126,12 +131,13 @@ impl Wire for Sim {
             (op::EXPOSURE, 38) => w.speed = d[15],
             (op::FOCUS, 8) if d[0] == 2 => assert!((0x40..0x90).contains(&word(2))),
             (op::SCAN, 1) => w.scan(),
+            (op::END, 1) => w.image.clear(),
             (op::READ, 3) => {
                 w.sent = u32::from_be_bytes([0, d[0], d[1], d[2]]) as usize;
                 assert!(w.sent <= w.image.len() && w.sent < 1 << 16);
                 w.status = 2;
             }
-            (op::FOCUS, 8) | (op::MODE, 12) | (op::READY | op::RESERVE | op::RELEASE | op::END | op::E8, 1) | (op::F3, 4) => {}
+            (op::FOCUS, 8) | (op::MODE, 12) | (op::READY | op::RESERVE | op::RELEASE | op::E8, 1) | (op::F3, 4) => {}
             _ => panic!("command {op:02x} {}", hex(d)),
         }
         Ok(())

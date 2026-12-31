@@ -102,6 +102,8 @@ pub struct Canon<W: Wire> {
     wire: W,
     /// The carriage's position and the focus found there.
     focused: Option<(u16, u16)>,
+    /// It let a command without an answer: it is told nothing more.
+    mute: bool,
 }
 
 /// The resolution scanned for `dpi`.
@@ -138,7 +140,7 @@ pub fn check(req: &ScanRequest, ice: bool) -> Result<()> {
 impl<W: Wire> Canon<W> {
     /// The scanner behind `wire`, checked to be one that is known.
     pub fn new(wire: W) -> Result<Canon<W>> {
-        let mut s = Canon { wire, focused: None };
+        let mut s = Canon { wire, focused: None, mute: false };
         let name = s.name()?;
         if !name.contains("IX-40015") {
             return Err(Error::Protocol(format!("an unknown scanner: {name}")));
@@ -176,7 +178,13 @@ impl<W: Wire> Canon<W> {
         }
     }
 
-    fn until_done<T>(&mut self, op: u8, mut f: impl FnMut(&mut W) -> Result<T>) -> Result<T> {
+    fn until_done<T>(&mut self, op: u8, f: impl FnMut(&mut W) -> Result<T>) -> Result<T> {
+        let r = self.repeat(op, f);
+        self.mute |= matches!(r, Err(Error::Timeout));
+        r
+    }
+
+    fn repeat<T>(&mut self, op: u8, mut f: impl FnMut(&mut W) -> Result<T>) -> Result<T> {
         for _ in 0..BUSY_TIMES {
             let r = f(&mut self.wire)?;
             if !self.again(op)? {
@@ -205,10 +213,19 @@ impl<W: Wire> Canon<W> {
         Ok(State { holder: d[0], frames: d[1], position: word(2), focus: word(6) })
     }
 
+    /// Take the scanner; a scan that was left in the middle (plenka killed) is
+    /// ended first: until then, it refuses everything else.
+    fn take(&mut self) -> Result<()> {
+        self.send(op::RESERVE, &[0])?;
+        self.send(op::F3, &F3_ON).or_else(|_| {
+            self.send(op::END, &[1])?;
+            self.send(op::F3, &F3_ON)
+        })
+    }
+
     /// Take the scanner, a holder it knows in it.
     pub fn prepare(&mut self) -> Result<()> {
-        self.send(op::RESERVE, &[0])?;
-        self.send(op::F3, &F3_ON)?;
+        self.take()?;
         match self.state()? {
             State { holder: 1, frames: 6, .. } => Ok(()),
             State { holder: 0, .. } => Err(Error::Invalid("no film holder in the scanner: push it in until the scanner draws it, then try again".into())),
@@ -218,6 +235,7 @@ impl<W: Wire> Canon<W> {
 
     /// Give the holder back; `false` when there is none.
     pub fn eject(&mut self) -> Result<bool> {
+        self.take()?;
         if self.state()?.holder == 0 {
             return Ok(false);
         }
@@ -260,7 +278,8 @@ impl<W: Wire> Canon<W> {
     fn pass(&mut self, w: &Window, dpi: u32, light: [u8; 2], speed: u8, focus: u16, more: &mut dyn FnMut(u64) -> bool) -> Result<Option<(Vec<u8>, usize)>> {
         let r = self.read_pass(w, dpi, light, speed, focus, more);
         // The scan is ended whatever happened; its own error is told first.
-        let ended = self.finish();
+        // In the middle of an image, only its end is accepted.
+        let ended = if matches!(r, Ok(Some(_))) { Ok(()) } else { self.send(op::END, &[1]) }.and_then(|()| self.finish());
         let r = r?;
         ended?;
         Ok(r)
@@ -403,6 +422,9 @@ impl<W: Wire> Scanner for Canon<W> {
 impl<W: Wire> Drop for Canon<W> {
     /// The lamps off and the scanner free, as VueScan leaves it.
     fn drop(&mut self) {
+        if self.mute {
+            return;
+        }
         for (op, data) in [(op::LAMP, &LAMPS_OFF[..]), (op::F3, &[0; 4]), (op::RELEASE, &[0])] {
             let sent = self.wire.send(op, data).and_then(|_| self.wire.ask(op::STATUS, 0, 4));
             if sent.is_err() {
