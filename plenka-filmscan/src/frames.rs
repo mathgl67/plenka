@@ -59,6 +59,9 @@ pub struct Options {
     pub opaque: f32,
     /// Transmission above which a pixel counts as open (no film at all).
     pub open: f32,
+    /// In a holder with a window for each picture ([`windows`]), one without
+    /// film is open but for this part of it, the darkest.
+    pub open_but: f64,
     /// Narrowest strip, in mm.
     pub min_strip_mm: f64,
     /// Shortest frame, in mm.
@@ -138,6 +141,7 @@ impl Default for Options {
             // sends). Film passes at most ~0.92 of it (two surfaces reflect
             // ~4% each); the lightest base seen reads 0.88.
             open: 0.95,
+            open_but: 0.2,
             min_strip_mm: 8.0,
             min_frame_mm: 15.0,
             min_gap_mm: 0.8,
@@ -274,7 +278,7 @@ pub fn windows(img: &Gray, opt: &Options) -> Detection {
         }
         // No film: open light nearly everywhere.
         let levels: Vec<f32> = (top..end).flat_map(|y| (left..=right).map(move |x| (x, y))).map(|(x, y)| img.at(x, y)).collect();
-        if percentile(&levels, 0.2) > opt.open {
+        if percentile(&levels, opt.open_but) > opt.open {
             continue;
         }
         det.strips.push(Rect { x: left, y: top, width, height });

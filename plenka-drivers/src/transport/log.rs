@@ -202,6 +202,10 @@ impl<T: Wire> Wire for Logged<T> {
     fn sleep(&mut self, time: Duration) {
         self.inner.sleep(time)
     }
+
+    fn now(&self) -> Duration {
+        self.inner.now()
+    }
 }
 
 impl<T: Drain> Drain for Logged<T> {

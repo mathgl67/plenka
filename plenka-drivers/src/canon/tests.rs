@@ -219,6 +219,21 @@ fn holders() {
     assert!(s.prepare().unwrap_err().to_string().contains("no film holder"));
 }
 
+/// The lamp warms up during a preview: an opening read across has one light.
+#[test]
+fn a_cold_preview_without_a_step() {
+    let w = World::new(gray);
+    w.borrow_mut().cold = true;
+    let preview = |across_windows| open(&w).scan_image(&ScanRequest { across_windows, ..request(500, None) }, &mut |_, _| true).unwrap().unwrap();
+    let step = |i: &Image| (px(i, 250, 900, 1) / px(i, 250, 600, 1) - 1.0).abs();
+    assert!(step(&preview(false)) > 0.02);
+    w.borrow_mut().warmth = Duration::ZERO;
+    let across = preview(true);
+    assert!(step(&across) < 0.002, "{}", step(&across));
+    let rows: Vec<f64> = (600..900).map(|y| px(&across, 250, y, 0)).collect();
+    assert!(rows.iter().all(|r| (r / rows[0] - 1.0).abs() < 0.002), "{rows:?}");
+}
+
 /// Each slide at its place, black between them; the carriage only goes
 /// forward.
 #[test]

@@ -12,8 +12,8 @@
   <description>
     <p>Scan a holder of negatives, find the frames, clean them with infrared, and turn a whole roll into positives that look alike. plenka talks to the scanner itself, over USB, without the maker's driver.</p>
     <p xml:lang="fr">Numériser un porte-film de négatifs, trouver les vues, les nettoyer à l'infrarouge, et faire de tout un rouleau des positifs qui se ressemblent. plenka parle lui-même au scanner, en USB, sans le pilote du fabricant.</p>
-    <p>Tested on the Epson Perfection V850 Pro; other Epson scanners and Plustek's OpticFilm are supported to various degrees. The system must give access to the scanner: the guide says how.</p>
-    <p xml:lang="fr">Testé sur l'Epson Perfection V850 Pro ; d'autres scanners Epson et les OpticFilm de Plustek sont plus ou moins pris en charge. Le système doit donner accès au scanner : le guide dit comment.</p>
+    <p>Tested on the Epson Perfection V850 Pro; other Epson scanners, Plustek's OpticFilm and Canon's FS4000US are supported to various degrees. The system must give access to the scanner: the guide says how.</p>
+    <p xml:lang="fr">Testé sur l'Epson Perfection V850 Pro ; d'autres scanners Epson, les OpticFilm de Plustek et le FS4000US de Canon sont plus ou moins pris en charge. Le système doit donner accès au scanner : le guide dit comment.</p>
   </description>
   <launchable type="desktop-id">io.github.mathgl67.plenka.desktop</launchable>
   <url type="homepage">https://mathgl67.github.io/plenka/</url>

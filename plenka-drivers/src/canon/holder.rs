@@ -2,7 +2,8 @@
 // Copyright (C) 2026 mathgl67
 
 //! Where things are in the holders, of a strip of six and of four slides, and
-//! what is scanned of them for an area asked. Lengths are in 1/4000 inch, "units" here.
+//! what is scanned of them for an area asked. Lengths are in 1/4000 inch,
+//! "units" here.
 //!
 //! The scanner sees one picture at a time: the carriage goes to a position
 //! (1/320 inch), then a window of at most [`LINES`] is scanned from there.
@@ -10,7 +11,7 @@
 //! picture at the top. The scanner's lines run towards the first picture:
 //! an image is turned by half a turn ([`super::image`]).
 
-use crate::scanner::Pictures;
+use crate::scanner::{Empty, Pictures};
 use crate::{Error, Result};
 
 /// Units per inch, and the best resolution.
@@ -37,9 +38,8 @@ pub struct Holder {
     /// Nothing is between its first and second pictures, and so on: a
     /// panoramic one fits.
     pub paired: bool,
-    /// More light than that nearly everywhere, of full scale: a picture's place
-    /// without film.
-    pub open: f32,
+    /// A picture's place without film.
+    pub empty: Empty,
 }
 
 /// The holder of a strip of six. A place without film is over the scale as
@@ -49,19 +49,19 @@ pub static STRIP: Holder = Holder {
     positions: &[604, 1084, 1562, 2042, 2520, 3000],
     focus_at: &[314, 794, 1268, 1748, 2224, 2696],
     paired: true,
-    open: 0.95,
+    empty: Empty { light: 0.85, part: 0.2 },
 };
 
 /// The holder of four slides, longer than wide along it. The second and the
 /// third are evenly between the two that VueScan's captures have; an empty
-/// holder has its openings there. Empty, a place gives 0.6 to 0.75, over what
-/// comes through a slide.
+/// holder has its openings there. A place without a slide gives 0.26 with the lamp
+/// cold to 0.75: it is told by nothing dark in it, neither a mount nor a shadow.
 pub static SLIDES: Holder = Holder {
     kind: 2,
     positions: &[554, 1332, 2110, 2888],
     focus_at: &[220, 1016, 1812, 2608],
     paired: false,
-    open: 0.5,
+    empty: Empty { light: 0.15, part: 0.02 },
 };
 
 /// Those known.
@@ -184,6 +184,7 @@ impl Holder {
         let y = grid((self.top(position) + SEEN as f64 - y0 - h as f64).clamp(0.0, (SEEN - h) as f64));
         Ok(Window { position, x: WIDTH - x0 - w, y: y.min(SEEN - h), width: w, lines: h + 2 * COLOR_LINES })
     }
+
     /// The pieces of an area in inches; `None` when a window shows it.
     /// Bars are between slides: none there is in pieces.
     pub fn pieces(&self, (_, from, _, height_in): (f64, f64, f64, f64)) -> Result<Option<Pieces>> {

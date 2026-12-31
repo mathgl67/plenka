@@ -450,10 +450,10 @@ pub fn in_mm(areas: &[(f64, f64, f64, f64)]) -> Vec<AreaMm> {
     areas.iter().map(|&(l, t, w, h)| (l * 25.4, t * 25.4, w * 25.4, h * 25.4)).collect()
 }
 
-/// The frames of a holder with a window for each, whose light without film
-/// is `open`; panoramic ones over two of `known`.
-pub(crate) fn frames_of_holder(img: &Image, a: &ScanFramesArgs, open: f32, known: Option<&plenka_drivers::scanner::Pictures>) -> plenka_filmscan::frames::Detection {
-    let (gray, opt) = (to_gray(img), plenka_filmscan::frames::Options { open, ..detect_options(&a.detect) });
+/// The frames of a holder with a window for each, those `empty` left out;
+/// panoramic ones over two of `known`.
+pub(crate) fn frames_of_holder(img: &Image, a: &ScanFramesArgs, empty: plenka_drivers::scanner::Empty, known: Option<&plenka_drivers::scanner::Pictures>) -> plenka_filmscan::frames::Detection {
+    let (gray, opt) = (to_gray(img), plenka_filmscan::frames::Options { open: empty.light, open_but: empty.part, ..detect_options(&a.detect) });
     let openings = known.map_or_else(Vec::new, |p| openings(p, gray.dpi));
     plenka_filmscan::frames::panoramic(&gray, plenka_filmscan::frames::windows(&gray, &opt), &openings, &opt)
 }
@@ -526,7 +526,7 @@ pub fn preview(s: &mut dyn Scanner, a: &ScanFramesArgs, prefix: &str, batch: &st
         &image
     };
     let detection = match s.windows() {
-        Some(open) => frames_of_holder(small, a, open, s.pictures().as_ref()),
+        Some(empty) => frames_of_holder(small, a, empty, s.pictures().as_ref()),
         None => frames_in(small, &a.detect),
     };
     frame_lines(&detection, small.resolution as f64).into_iter().for_each(|l| r.line(l));

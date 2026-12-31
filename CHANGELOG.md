@@ -6,8 +6,9 @@
   way from the roll's to its own, the film base, contrasts and colors staying the roll's.
   0.5 by default on negatives: rolls converted again look different, but for the frames set by
   hand; 0 renders them as before. Slides keep one exposure for the roll. **Adapt frames** (`--adapt`) now moves the black and white points only.
-- **Canon CanoScan FS4000US** (USB), experimental: strips of six color negatives, with
-  infrared.
+- **Canon CanoScan FS4000US** (USB), experimental: strips of six negatives, with
+  infrared, panoramic pictures (24x65) put together from pieces, and, not tried with film yet,
+  the holder of four slides. With or without a preview.
 - **Turn the preview** (R, Shift+R) on the Scan screen: the holder is seen turned by
   quarters, on the screen only; the scans stay as they are.
 - **Import pictures…** (`plenka import`): JPEGs and TIFFs a lab or another program made

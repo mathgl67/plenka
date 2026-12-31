@@ -63,6 +63,27 @@ impl Raw<'_> {
     }
 }
 
+/// The most the lamp's light differs from a window to the next: it doubles
+/// in the first preview after a cold start.
+const LIGHTS: (f64, f64) = (0.25, 4.0);
+
+/// `data`, in color on 16 bits, multiplied to have the light of `like` where
+/// they show the same, at `place` of it.
+pub fn at_the_light(data: &mut [u8], place: std::ops::RangeFrom<usize>, like: &[u8]) {
+    let sum = |d: &[u8]| {
+        let mut sum = [0u64; 3];
+        for (i, v) in d.as_chunks::<2>().0.iter().enumerate() {
+            sum[i % 3] += u16::from_le_bytes(*v) as u64;
+        }
+        sum
+    };
+    let (own, like) = (sum(&data[place]), sum(like));
+    let gains: [f64; 3] = std::array::from_fn(|c| if own[c] == 0 || like[c] == 0 { 1.0 } else { (like[c] as f64 / own[c] as f64).clamp(LIGHTS.0, LIGHTS.1) });
+    for (i, v) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        *v = ((u16::from_le_bytes(*v) as f64 * gains[i % 3]).round().min(65535.0) as u16).to_le_bytes();
+    }
+}
+
 /// Half the width, in inches, over which the lamp's light is averaged: a
 /// scratch along the film is much thinner, and stays.
 const LAMP_REACH: f64 = 0.03;

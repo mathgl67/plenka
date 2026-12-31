@@ -12,7 +12,7 @@ use crate::v600::{at_resolution, on_8_bits, on_gray};
 use anyhow::{Context, Result};
 use plenka_drivers::canon::{self, holder::{Holder, Pieces}, Canon, Wire};
 use plenka_drivers::esci::job::{ColorFormat, Image, Progress, ScanRequest};
-use plenka_drivers::scanner::Pictures;
+use plenka_drivers::scanner::{Empty, Pictures};
 use plenka_drivers::Scanner;
 
 /// A picture where the scanner can scan one, to check a request before the
@@ -124,8 +124,8 @@ impl<W: Wire> Scanner for Fs4000<W> {
     }
 
     /// Its holders have a window for each picture.
-    fn windows(&self) -> Option<f32> {
-        Some(self.0.holder().open)
+    fn windows(&self) -> Option<Empty> {
+        Some(self.0.holder().empty)
     }
 
     fn pictures(&self) -> Option<Pictures> {
@@ -180,10 +180,11 @@ pub fn eject<W: Wire>(wire: W) -> Result<&'static str> {
 pub fn info<W: Wire>(wire: W) -> Result<String> {
     let mut s = answering(wire)?;
     let (name, state) = (s.name()?, s.state()?);
-    let holder = match (state.holder, state.frames) {
-        (0, _) => "none".to_string(),
-        (1, 6) => "a strip of 6 pictures".to_string(),
-        (kind, n) => format!("type {kind}, {n} pictures, not known yet"),
+    let (kind, n) = (state.holder, state.frames);
+    let holder = match Holder::told(kind, n) {
+        _ if kind == 0 => "none".to_string(),
+        Some(h) => format!("{} {n} {}", if h.paired { "a strip of" } else { "for" }, if h.paired { "pictures" } else { "slides" }),
+        None => format!("type {kind}, {n} pictures, not known yet"),
     };
     Ok(format!("{name}\nfilm holder: {holder}\ncarriage at {}, focus {}\n", state.position, state.focus))
 }
@@ -277,16 +278,18 @@ mod tests {
         }
     }
 
-    /// Mounted slides in the holder of four, the third place empty.
+    /// Mounted slides in the holder of four, the third place empty, the last
+    /// one snow.
     #[test]
     fn slides_previewed_and_scanned() {
         fn mounted(x: f64, y: f64, c: usize) -> f64 {
             let (slide, along) = ((y * 25.4 / 61.75) as usize, (y * 25.4) % 61.75);
             match () {
-                // As much as the real one gives without film.
-                _ if slide == 2 => 3.0,
+                // What the real one gives without film, its lamp not warm.
+                _ if slide == 2 => 1.4,
                 _ if !(0.06..0.95).contains(&x) || !(1.4..36.0).contains(&along) => 0.0,
                 _ if c == 3 => 0.1,
+                _ if slide == 3 => if (15.0..17.0).contains(&along) { 0.2 } else { 2.0 },
                 _ => 0.3 + 0.2 * (x * 9.0).sin() * (y * 7.0).cos(),
             }
         }
@@ -406,9 +409,11 @@ mod tests {
     fn scanned_previews() {
         for path in std::env::var("PLENKA_PREVIEWS").unwrap().split(':') {
             let image = crate::tiff::read(Path::new(path)).unwrap();
+            let rows = |h: &Holder| (h.height() * image.resolution / canon::holder::DPI).abs_diff(image.height);
+            let holder = canon::holder::HOLDERS.into_iter().min_by_key(|h| rows(h)).unwrap();
             for size in ["auto", "xpan"] {
                 let a = scan_frames_args(if size == "auto" { &["--film", "color", "-r", "500"][..] } else { &["--film", "color", "-r", "500", "--frame-size", "xpan"][..] }).unwrap();
-                let found = crate::scanning::frames_of_holder(&image, &a, 0.95, Some(&canon::holder::STRIP.pictures()));
+                let found = crate::scanning::frames_of_holder(&image, &a, holder.empty, Some(&holder.pictures()));
                 println!("{path} {size}: {:?}", found.frames.iter().map(|f| f.to_mm(image.resolution as f64)).collect::<Vec<_>>());
             }
         }
@@ -456,7 +461,7 @@ mod tests {
         let said = info(Sim(world.clone())).unwrap();
         assert!(said.starts_with("CANON IX-40015G 1.07\nfilm holder: a strip of 6"), "{said}");
         world.borrow_mut().holder = (2, 4);
-        assert!(info(Sim(world.clone())).unwrap().contains("type 2, 4 pictures"));
+        assert!(info(Sim(world.clone())).unwrap().contains("holder: for 4 slides"));
         assert_eq!([(); 2].map(|_| eject(Sim(world.clone())).unwrap()), crate::plustek::EJECTED);
         assert!(info(Sim(world.clone())).unwrap().contains("holder: none"));
         assert!(open(Sim(world)).err().unwrap().to_string().contains("no film holder"));

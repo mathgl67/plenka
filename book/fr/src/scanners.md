@@ -17,7 +17,7 @@ porte-films.
 | Plustek OpticFilm 135 | `07b3:1422` | expérimental, jamais essayé par plenka sur un scanner : voir [les scanners OpticFilm](#les-scanners-opticfilm-de-plustek) ; sans infrarouge |
 | Plustek OpticFilm 135i | `07b3:1436` | de même ; avec infrarouge |
 | Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | de même ; avec infrarouge, une vue à la fois |
-| Canon CanoScan FS4000US | `04a9:3042` | expérimental : un négatif couleur numérisé en USB avec son infrarouge : voir [ses particularités](#le-canon-canoscan-fs4000us) |
+| Canon CanoScan FS4000US | `04a9:3042` | expérimental : des négatifs numérisés en USB, en couleur avec leur infrarouge et en noir et blanc : voir [ses particularités](#le-canon-canoscan-fs4000us) |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous en avez un, un retour est le bienvenu : [Tester votre
@@ -99,8 +99,8 @@ L'OpticFilm 8300i n'est pas pris en charge.
 ## Le Canon CanoScan FS4000US
 
 plenka le commande en USB, pas en SCSI, avec le porte-film pour une bande de
-six vues ou celui pour quatre diapositives montées : poussez-le avant l'aperçu, le scanner l'entraîne. **Éjecter le
-porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
+six vues ou celui pour quatre diapositives montées : poussez-le avant l'aperçu,
+le scanner l'entraîne. **Éjecter le porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
 
 > [!WARNING]
 > Sur un vieux scanner, le porte-film peut glisser en revenant des dernières

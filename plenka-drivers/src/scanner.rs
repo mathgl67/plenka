@@ -21,6 +21,14 @@ pub struct Pictures {
     pub black: [f32; 3],
 }
 
+/// The light of a holder's window without film: more than `light`, of full
+/// scale, over all of it but the `part` that is the darkest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Empty {
+    pub light: f32,
+    pub part: f64,
+}
+
 /// An open scanner that can scan.
 pub trait Scanner {
     /// Whether it can do this scan, with its infrared pass or not, as far
@@ -30,8 +38,8 @@ pub trait Scanner {
     }
 
     /// Whether its holder has a window for each frame, opaque bars between
-    /// them, and the light of a window without film (of full scale).
-    fn windows(&self) -> Option<f32> {
+    /// them, and how a window without film is told.
+    fn windows(&self) -> Option<Empty> {
         None
     }
 

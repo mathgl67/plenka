@@ -197,6 +197,10 @@ impl<W: Wire> Canon<W> {
     }
 
     fn until_done<T>(&mut self, op: u8, f: impl FnMut(&mut W) -> Result<T>) -> Result<T> {
+        // Each would last a minute more.
+        if self.mute {
+            return Err(Error::Timeout);
+        }
         let r = self.repeat(op, f);
         self.mute |= matches!(r, Err(Error::Timeout));
         r
@@ -374,23 +378,32 @@ impl<W: Wire> Canon<W> {
         let last = holder.whole(holder.positions.len() - 1);
         let height = holder.first_line(&last, dpi) + (holder::SEEN * dpi / DPI) as usize;
         let mut out = vec![0; width * height * 6];
-        // In the carriage's order: it only goes forward.
-        let windows: Vec<(Window, bool)> = (0..holder.positions.len()).flat_map(|i| {
-            let after = (req.across_windows && holder.paired && i % 2 == 0).then(|| (holder.after(i), true));
-            [Some((holder.whole(i), false)), after].into_iter().flatten()
+        // In the carriage's order: it only goes forward. With what is after a
+        // picture, its number.
+        let windows: Vec<(Window, Option<usize>)> = (0..holder.positions.len()).flat_map(|i| {
+            let after = (req.across_windows && holder.paired && i % 2 == 0).then(|| (holder.after(i), Some(i)));
+            [Some((holder.whole(i), None)), after].into_iter().flatten()
         }).collect();
         let total = windows.iter().map(|(w, _)| pass_bytes(w, dpi)).sum();
         let (mut done, mut across) = (0, Vec::new());
-        for (w, over) in windows {
+        for (w, after) in windows {
             let Some((data, dark)) = self.pass(&w, dpi, VISIBLE, PREVIEW_SPEED, USUAL_FOCUS, &mut |n| progress(done + n, total))? else { return Ok(None) };
             done += pass_bytes(&w, dpi);
             let part = Raw { data: &data, dark, width, step: DPI / dpi }.turned(gain(req, PREVIEW_SPEED), &[0, 1, 2]);
             let at = holder.first_line(&w, dpi) * width * 6;
-            if over { across.push((at, part)) } else { out[at..at + part.len()].copy_from_slice(&part) }
+            match after {
+                Some(i) => across.push((i, at, part)),
+                None => out[at..at + part.len()].copy_from_slice(&part),
+            }
         }
-        // Over the ends of both windows.
-        for (at, part) in across {
-            out[at..at + part.len()].copy_from_slice(&part);
+        // Over the ends of both windows, the lamp having warmed since the first.
+        let seen = (holder::SEEN * dpi / DPI) as usize * width * 6;
+        for (i, at, mut part) in across {
+            let [first, next] = [i, i + 1].map(|i| holder.first_line(&holder.whole(i), dpi) * width * 6);
+            let end = at + part.len();
+            image::at_the_light(&mut part, next - at.., &out[next..end]);
+            image::at_the_light(&mut out[first..first + seen], at - first.., &part[..first + seen - at]);
+            out[at..end].copy_from_slice(&part);
         }
         Ok(Some(Image { width: width as u32, height: height as u32, color: ColorFormat::Rgb48, resolution: dpi, data: out }))
     }

@@ -31,6 +31,10 @@ With the D750, then the X-T3 (its aperture ring on A).
 - [ ] **Even out** (Égaliser les vues) on a color roll: the default, 0.5, suits.
 - [ ] Two scanners connected: the one chosen makes the preview and the frames.
 - [x] A scan from the Flatpak (told on 2026-12-31).
+- [ ] A Canon FS4000US: the preview of the **xpan** format has no black line across the
+      pictures; that of the empty slide holder finds no frame.
+- [ ] The same with four slides: light, colors, sharpness and infrared cleaning.
+- [ ] The same with a panoramic picture in color, infrared cleaning on.
 - [ ] A V600: Ctrl+C during a scan sends its carriages home (issue 1).
 
 ## On the computer

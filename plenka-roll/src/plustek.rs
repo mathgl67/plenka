@@ -58,8 +58,8 @@ impl<B: Bus> Scanner for Film<B> {
     }
 
     /// Three quarters of full scale is open light; film passes less.
-    fn windows(&self) -> Option<f32> {
-        Some(0.72)
+    fn windows(&self) -> Option<plenka_drivers::scanner::Empty> {
+        Some(plenka_drivers::scanner::Empty { light: 0.72, part: 0.2 })
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
