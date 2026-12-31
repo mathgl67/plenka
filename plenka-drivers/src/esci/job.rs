@@ -148,6 +148,9 @@ pub struct ScanRequest {
     /// The visible pass of a Digital ICE scan as a plain film scan (`ESC e
     /// 0x01`), as VueScan does, instead of Epson Scan 2's 0x04.
     pub ice_rgb_plain: bool,
+    /// Of a whole holder seen window by window (Canon's FS4000US): what is
+    /// between the two windows of an opening too, for a panoramic picture.
+    pub across_windows: bool,
 }
 
 /// `ESC m` identity matrix (1.0 = 0x20 on the diagonal), as VueScan and
@@ -180,6 +183,7 @@ impl Default for ScanRequest {
             buffer_size: DEFAULT_BUFFER_SIZE,
             block_lines: None,
             ice_rgb_plain: false,
+            across_windows: false,
         }
     }
 }

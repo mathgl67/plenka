@@ -126,8 +126,10 @@ porte-film** dans l'écran de numérisation, ou `plenka eject`, le rend.
   dit alors, et la vue est à numériser de nouveau.
 - Une vue panoramique (24 x 65 mm, celle d'un XPan) tient dans l'une des trois
   ouvertures du porte-film : sous les vues 1 et 2, 3 et 4 ou 5 et 6, jamais à cheval sur
-  les barres entre elles. L'aperçu la trouve. Sinon, ou sans aperçu, choisissez le
-  format **xpan**, ou cochez **1+2**, **3+4** ou **5+6** (`--pictures 1+2`). Le
+  les barres entre elles. L'aperçu la trouve, avec au milieu un trait noir que la
+  numérisation n'a pas ; avec le format **xpan**, l'aperçu lit aussi ce qui est sous
+  ce trait, un peu plus longtemps. Si la vue n'est pas trouvée, ou sans aperçu,
+  choisissez le format **xpan**, ou cochez **1+2**, **3+4** ou **5+6** (`--pictures 1+2`). Le
   scanner voit une vue à la fois : plenka la lit donc en deux ou trois morceaux qui se
   recouvrent, puis les assemble. Comptez deux à trois fois le temps d'une vue.
   Sans aperçu, toute l'ouverture est numérisée : recadrez à la main le bout vide.

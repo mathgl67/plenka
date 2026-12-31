@@ -123,7 +123,9 @@ holder** on the Scan screen, or `plenka eject`, gives it back.
   to be scanned again.
 - A panoramic picture (24 x 65 mm, an XPan's) fits in one of the holder's three
   openings: under pictures 1 and 2, 3 and 4, or 5 and 6, never across the bars between
-  them. The preview finds it. If it does not, or without a
+  them. The preview finds it, with a thin black line across its middle, which
+  the scan does not have; with the **xpan** format, the preview reads what is
+  under that line too, a little longer. If the picture is not found, or without a
   preview, choose the **xpan** format, or tick **1+2**, **3+4** or **5+6** (`--pictures 1+2`). The scanner sees one
   picture at a time, so plenka reads it in two or three pieces that overlap and puts them
   together: count two to three times the time of a picture.

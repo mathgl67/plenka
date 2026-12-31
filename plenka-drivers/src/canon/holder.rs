@@ -46,6 +46,10 @@ const PIECE_STEP: u32 = 200;
 /// pictures and what is between them.
 const LONGEST: u32 = 6000 + SEEN;
 
+/// What is read across the end of a window and the start of the next: the
+/// middle of a window half-way, 6 mm, which has the 0.7 mm that neither sees.
+const ACROSS: u32 = 976;
+
 /// Resolutions scanned.
 pub const RESOLUTIONS: [u32; 4] = [500, 1000, 2000, 4000];
 
@@ -86,6 +90,17 @@ impl Window {
     /// The whole picture `i`.
     pub fn whole(i: usize) -> Window {
         Window { position: POSITIONS[i], x: 0, y: 0, width: WIDTH, lines: LINES }
+    }
+
+    /// Across the end of the picture `i` and the start of the next, the
+    /// carriage between the two: it never goes back for it.
+    pub fn after(i: usize) -> Window {
+        Window { position: (POSITIONS[i] + POSITIONS[i + 1]) / 2, x: 0, y: (SEEN - ACROSS) / 2, width: WIDTH, lines: ACROSS + 2 * COLOR_LINES }
+    }
+
+    /// Its first line in the holder's image at `dpi`.
+    pub fn first_line(&self, dpi: u32) -> usize {
+        ((top(self.position) + (SEEN + 2 * COLOR_LINES - self.y - self.lines) as f64) / (DPI / dpi) as f64).round() as usize
     }
 
     /// Where the focus is searched for it.
@@ -177,11 +192,6 @@ impl Pieces {
 /// The picture `far` is the least for.
 fn nearest(far: impl Fn(usize) -> f64) -> usize {
     (0..6).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(0)
-}
-
-/// The line of the holder's image at `dpi` where the picture `i` begins.
-pub fn first_line(i: usize, dpi: u32) -> usize {
-    (top(POSITIONS[i]) / (DPI / dpi) as f64).round() as usize
 }
 
 #[cfg(test)]

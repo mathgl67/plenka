@@ -383,6 +383,7 @@ pub fn preview_request(a: &ScanFramesArgs) -> ScanRequest {
         resolution: a.preview_resolution,
         gamma: plenka_drivers::esci::job::gamma::LINEAR,
         film_type: a.detect.film.film_type(),
+        across_windows: a.detect.frame_size.is_some_and(|f| f.panoramic()),
         ..Default::default()
     }
 }

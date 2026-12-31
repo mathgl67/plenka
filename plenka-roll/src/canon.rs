@@ -350,7 +350,17 @@ mod tests {
         assert_eq!(areas.len(), 5, "{areas:?}");
         assert!((areas[0].1 - 6.0).abs() < 0.6 && (areas[0].3 - 68.5).abs() < 0.8, "{areas:?}");
         assert_eq!(find(&mut s, &["--frame-size", "135"]).len(), 6);
-        assert_eq!(find(&mut s, &["--frame-size", "xpan"]).len(), 3);
+        let seam = || {
+            let i = crate::tiff::read(&d.join("preview.tiff")).unwrap();
+            assert_eq!(i.resolution, 100);
+            let at = ((148 * i.width + 50) * 6) as usize;
+            u16::from_le_bytes([i.data[at], i.data[at + 1]])
+        };
+        assert_eq!(seam(), 0);
+        // Its middle is read too when the format says so.
+        let wide = find(&mut s, &["--frame-size", "xpan"]);
+        assert!(wide.len() == 3 && seam() > 1000, "{wide:?} {}", seam());
+        assert!((wide[0].1 - 6.0).abs() < 0.6 && (wide[0].3 - 68.5).abs() < 0.8, "{wide:?}");
     }
 
     /// The previews scanned, `PLENKA_PREVIEWS`, and the frames found on them.

@@ -99,6 +99,11 @@ pub const FRAME_SIZES: &[(&str, f64, f64, bool)] = &[
 ];
 
 impl FrameSize {
+    /// As long as a panoramic picture on 35 mm film.
+    pub fn panoramic(&self) -> bool {
+        !self.sheet && (PANORAMIC_MM.0..=PANORAMIC_MM.1).contains(&self.along_mm)
+    }
+
     /// Its name in [`FRAME_SIZES`], or `LxW`: what [`FrameSize::parse`] reads.
     pub fn name(&self) -> String {
         let named = FRAME_SIZES.iter().find(|f| FrameSize { along_mm: f.1, across_mm: f.2, sheet: f.3 } == *self);
@@ -312,7 +317,7 @@ const PANORAMIC_MM: (f64, f64) = (55.0, 69.0);
 /// opening with film in it has one.
 pub fn panoramic(img: &Gray, mut det: Detection, openings: &[Opening], opt: &Options) -> Detection {
     let long = |mm: f64| (PANORAMIC_MM.0..=PANORAMIC_MM.1).contains(&mm);
-    let asked = opt.frame_size.map(|f| !f.sheet && long(f.along_mm));
+    let asked = opt.frame_size.map(|f| f.panoramic());
     if asked == Some(false) {
         return det;
     }

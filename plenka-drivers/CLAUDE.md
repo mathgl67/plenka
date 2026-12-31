@@ -79,7 +79,8 @@ repository's `CLAUDE.md`.
   colors put together, half a turn; the infrared's lamp evened out, `laid_over`
   the picture), `mod` (`Canon`: `prepare`, `eject`, the
   passes; the status of a read is asked after its image, never before; `warm_up`, its
-  light read until it is steady; `Pieces`, a panoramic picture over two windows).
+  light read until it is steady; `Pieces`, a panoramic picture over two windows;
+  `Window::after`, what a preview reads between them with `ScanRequest::across_windows`).
   `testdata/` has VueScan's commands, `simulator.rs` is public with `mock`.
   `plenka-roll`'s `canon.rs` opens it, reduces its resolutions and
   warns of an infrared that slipped (`Scanner::take_warnings`).

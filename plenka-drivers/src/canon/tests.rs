@@ -84,6 +84,18 @@ fn a_frame_is_where_the_preview_shows_it() {
             assert!((px(&whole, x, y, c) - want).abs() < 60.0, "{x} {y} {c}: {} for {want}", px(&whole, x, y, c));
         }
     }
+    // Between two windows, black; not in an opening when asked, and the
+    // carriage only goes forward.
+    told(&w);
+    let across = s.scan_image(&ScanRequest { across_windows: true, ..request(500, None) }, &mut |a, b| { last = (a, b); true }).unwrap().unwrap();
+    assert_eq!((across.width, across.height, last.0), (500, 4480, last.1));
+    for (i, y) in [743, 1490, 2240, 2988, 3738].into_iter().enumerate() {
+        assert_eq!(px(&whole, 250, y, 1), 0.0, "{y}");
+        let seen = if i % 2 == 0 { level(0.5, y as f64 / 500.0) } else { 0.0 };
+        assert!((px(&across, 250, y, 1) - seen).abs() < 60.0, "{y}: {} for {seen}", px(&across, 250, y, 1));
+    }
+    let moves: Vec<String> = told(&w).into_iter().filter(|c| c.starts_with("> e6 0104")).collect();
+    assert!(moves.len() == 9 && moves.is_sorted(), "{moves:?}");
     let area = (0.1, 3.3, 0.8, 1.2);
     let (rgb, ir) = s.scan_ice(&request(1000, Some(area)), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
     assert_eq!((rgb.width, rgb.height, ir.width, ir.height), (800, 1200, 800, 1200));

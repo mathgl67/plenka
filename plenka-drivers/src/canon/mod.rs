@@ -356,17 +356,29 @@ impl<W: Wire> Canon<W> {
         Ok(Some((data, dark as usize)))
     }
 
-    /// The whole holder, picture by picture; black between them.
+    /// The whole holder, picture by picture; black between them, but in the
+    /// openings with `across_windows`.
     fn whole(&mut self, req: &ScanRequest, progress: Progress<'_>) -> Result<Option<Image>> {
         let dpi = req.resolution;
-        let (width, height) = ((WIDTH * dpi / DPI) as usize, holder::first_line(5, dpi) + (holder::SEEN * dpi / DPI) as usize);
+        let width = (WIDTH * dpi / DPI) as usize;
+        let height = Window::whole(5).first_line(dpi) + (holder::SEEN * dpi / DPI) as usize;
         let mut out = vec![0; width * height * 6];
-        let one = pass_bytes(&Window::whole(0), dpi);
-        for i in 0..6 {
-            let mut more = |n| progress(i as u64 * one + n, 6 * one);
-            let Some((data, dark)) = self.pass(&Window::whole(i), dpi, VISIBLE, PREVIEW_SPEED, USUAL_FOCUS, &mut more)? else { return Ok(None) };
+        // In the carriage's order: it only goes forward.
+        let windows: Vec<(Window, bool)> = (0..6).flat_map(|i| {
+            let after = (req.across_windows && i % 2 == 0).then(|| (Window::after(i), true));
+            [Some((Window::whole(i), false)), after].into_iter().flatten()
+        }).collect();
+        let total = windows.iter().map(|(w, _)| pass_bytes(w, dpi)).sum();
+        let (mut done, mut across) = (0, Vec::new());
+        for (w, over) in windows {
+            let Some((data, dark)) = self.pass(&w, dpi, VISIBLE, PREVIEW_SPEED, USUAL_FOCUS, &mut |n| progress(done + n, total))? else { return Ok(None) };
+            done += pass_bytes(&w, dpi);
             let part = Raw { data: &data, dark, width, step: DPI / dpi }.turned(gain(req, PREVIEW_SPEED), &[0, 1, 2]);
-            let at = holder::first_line(i, dpi) * width * 6;
+            let at = w.first_line(dpi) * width * 6;
+            if over { across.push((at, part)) } else { out[at..at + part.len()].copy_from_slice(&part) }
+        }
+        // Over the ends of both windows.
+        for (at, part) in across {
             out[at..at + part.len()].copy_from_slice(&part);
         }
         Ok(Some(Image { width: width as u32, height: height as u32, color: ColorFormat::Rgb48, resolution: dpi, data: out }))
