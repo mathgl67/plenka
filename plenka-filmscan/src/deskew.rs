@@ -21,7 +21,7 @@
 //! Slides have dark film outside the picture instead of clear film.
 
 use crate::stop::{Stop, Stopped};
-use crate::crop::max_trim_mm;
+use crate::crop::{max_trim_mm, FURTHER_MM};
 use crate::frames::Film;
 use crate::negative::unblack;
 use crate::simd::{self, versions};
@@ -36,6 +36,8 @@ pub const MIN_DEGREES: f64 = 0.05;
 const BAND_MM: f64 = 1.0;
 /// How far past the crop's largest trim an edge is searched, in mm.
 const MARGIN_MM: f64 = 0.3;
+/// The short side of a scan wider than any roll film: a sheet's.
+const SHEET_MM: f64 = 80.0;
 /// The span an edge's gradient is measured over, in mm.
 const GRADIENT_MM: f64 = 0.03;
 /// An edge is strong from this share of the band's strongest gradient.
@@ -192,15 +194,15 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
     let at = |x: usize, y: usize| -> f32 { planes.iter().enumerate().map(|(c, p)| unblack(p[y * w + x], black[c]) / bases[c]).sum::<f32>() / planes.len() as f32 };
     let band = ((BAND_MM * px).round() as usize).max(2);
     let span = ((GRADIENT_MM * px).round() as usize).max(1);
-    let margin = ((max_trim_mm(film) + MARGIN_MM) * px).round() as usize;
+    let margin = |more: f64| ((max_trim_mm(film) + more + MARGIN_MM) * px).round() as usize;
     let tol = INLIER_MM * px;
     let off = ((0.05 * px).round() as usize).max(2);
     let deep = ((0.15 * px).round() as usize).max(off + 2);
     // Side 0..4: left, right, top, bottom. Along a side, `t` runs over its
     // length and `s` inwards from its edge.
-    let edge = |side: usize| -> Side {
+    let edge = |side: usize, margin: usize| -> Side {
         let (len, depth) = if side < 2 { (h, w) } else { (w, h) };
-        let at_side = |t: usize, s: usize| -> f32 {
+        let pixel = |t: usize, s: usize| -> f32 {
             match side {
                 0 => at(s, t),
                 1 => at(w - 1 - s, t),
@@ -214,43 +216,43 @@ pub fn sides_until(planes: &[&[f32]], w: usize, h: usize, dpi: f64, black: &[f32
         if window <= 4 {
             return Side::default();
         }
-        let seen = |pixel: &(dyn Fn(usize, usize) -> f32 + Sync)| -> Side {
-            let bands = band_edges(pixel, len, window, band, span, stop);
-            if bands.len() < MIN_BANDS || stop.stopped() {
-                return Side::default();
-            }
-            // The straight edges: lines through an edge of two bands far apart
-            // that most bands have an edge on. The picture's is the innermost
-            // (the holder's and the film's lie outside it, and need not be
-            // parallel to it).
-            let mut lines = straight_lines(&bands, tol, len as f64 / 2.0, stop);
-            // From the innermost, the first with clear film outside it: the
-            // holder's edge has opaque holder outside, and is not the picture's.
-            lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let first = |is: fn(&Levels) -> bool| -> Option<Edge> {
-                let (_, on) = lines.iter().find(|(_, on)| Levels::around(on, at_side, depth, off..deep).is_some_and(|l| is(&l)))?;
-                fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 })
-            };
-            if film == Film::Positive {
-                return Side { clear: first(Levels::dark_outside), holder: None };
-            }
-            let clear = first(Levels::clear_outside);
-            Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
+        // The bare light through perforations is much brighter than film: as it is, it would
+        // hide the picture's edge in the bands that cross them.
+        let dimmed = |t: usize, s: usize| if film == Film::Positive { pixel(t, s) } else { pixel(t, s).min(GLASS) };
+        let bands = band_edges(dimmed, len, window, band, span, stop);
+        if bands.len() < MIN_BANDS || stop.stopped() {
+            return Side::default();
+        }
+        // The straight edges: lines through an edge of two bands far apart
+        // that most bands have an edge on. The picture's is the innermost
+        // (the holder's and the film's lie outside it, and need not be
+        // parallel to it).
+        let mut lines = straight_lines(&bands, tol, len as f64 / 2.0, stop);
+        // From the innermost, the first with clear film outside it: the
+        // holder's edge has opaque holder outside, and is not the picture's.
+        lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let first = |is: fn(&Levels) -> bool| -> Option<Edge> {
+            let (_, on) = lines.iter().find(|(_, on)| Levels::around(on, pixel, depth, off..deep).is_some_and(|l| is(&l)))?;
+            fit(on, tol).map(|(start, slope, _)| Edge { start, slope, len: len as f64 })
         };
-        let side = seen(&at_side);
-        if side.clear.is_some() || film == Film::Positive {
-            return side;
+        if film == Film::Positive {
+            return Side { clear: first(Levels::dark_outside), holder: None };
         }
-        // The bare light through perforations is much brighter than film: it hides the
-        // picture's edge in the bands that cross them. Seen again with it no brighter.
-        let bare = (len / 10..len - len / 10).step_by(step).any(|t| (0..window).step_by(step).any(|s| at_side(t, s) > GLASS));
-        if !bare {
-            return side;
-        }
-        let dimmed = seen(&|t, s| at_side(t, s).min(GLASS));
-        if dimmed.clear.is_some() { dimmed } else { side }
+        let clear = first(Levels::clear_outside);
+        Side { clear, holder: if clear.is_some() { None } else { first(Levels::holder_outside) } }
     };
-    let found: Vec<Side> = (0..4).into_par_iter().map(edge).collect();
+    // Sheets have no perforations, and take seconds.
+    let sheet = w.min(h) as f64 > SHEET_MM * px;
+    let found: Vec<Side> = (0..4).into_par_iter().map(|side| {
+        let near = edge(side, margin(0.0));
+        if near.clear.is_some() || film == Film::Positive || sheet {
+            return near;
+        }
+        // Film photographed over its whole width. Only where none is near: further in, the picture's own
+        // lines may look like its edge.
+        let far = edge(side, margin(FURTHER_MM));
+        if far.clear.is_some() { far } else { near }
+    }).collect();
     stop.check()?;
     Ok(std::array::from_fn(|side| found[side]))
 }

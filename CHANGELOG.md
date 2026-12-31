@@ -27,8 +27,8 @@
   film yet); the dials go by a third of a stop or a stop; the focus is searched on the film's
   grain, and said sharp or not.
 - **Automatic crop**: the picture's edge is found beside perforations that let the bare light
-  through, as on film photographed with a camera: no strip of them is left. A few scans
-  whose edge was missed are cropped closer too.
+  through, as on film photographed with a camera, and up to 6 mm in, for film photographed
+  over its whole width. Black strips left on some scans are gone too.
 - **The guide says which side of the film to scan**: the emulsion towards the
   sensor or the lens.
 - **Several scanners connected**: the Scan screen chooses one, and scans the frames on the
