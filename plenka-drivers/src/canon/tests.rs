@@ -324,3 +324,20 @@ fn a_lamp_never_steady_or_a_wait_stopped() {
     w.borrow_mut().film = |_, _, _| 0.0;
     assert!(open(&w).warm_up(&req, &mut || true).unwrap());
 }
+
+/// What is printed or kept of the exchanges changes nothing to them.
+#[test]
+fn a_scan_traced() {
+    let req = request(500, Some((0.0, 0.0, 0.2, 0.2)));
+    let scan = |wire: Box<dyn Wire>| {
+        let mut s = Canon::new(crate::transport::Trace(wire)).unwrap();
+        s.prepare().unwrap();
+        assert!(s.warm_up(&req, &mut || true).unwrap());
+        s.scan_image(&req, &mut |_, _| true).unwrap().unwrap().data
+    };
+    let w = World::new(slope);
+    w.borrow_mut().busy = 2;
+    assert_eq!(scan(Box::new(Sim(w.clone()))), scan(Box::new(Sim(World::new(slope)))));
+    w.borrow_mut().busy = usize::MAX;
+    assert!(Canon::new(crate::transport::Trace(Sim(w))).is_err());
+}
