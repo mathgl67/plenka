@@ -187,6 +187,10 @@ fn shown(code: u16, of: u32, maker: Maker, data: &[u8]) -> usize {
         sony::GET_ALL | sony::GET_OWN | sony::WRITE | sony::CONTROL if maker == Maker::Sony => data.len(),
         // Up to the picture, what comes after it is left out.
         canon_eos::GET_LIVE_VIEW if maker == Maker::Canon => canon_eos::picture(data).map_or(0, |p| p.as_ptr() as usize - data.as_ptr() as usize + 3),
+        panasonic::GET_LIVE_VIEW if maker == Maker::Panasonic => picture_at(data).map_or(0, |at| (at + 3).min(data.len())),
+        // The exposure's settings and where the pictures go; its other groups may hold texts.
+        panasonic::GET | panasonic::LIST | panasonic::WRITE | panasonic::GET_TARGET if maker == Maker::Panasonic && (of >> 24 == 2 || of == panasonic::TARGETS) => data.len(),
+        panasonic::SET_TARGET | panasonic::MOVE_FOCUS if maker == Maker::Panasonic => data.len().min(10),
         olympus::GET_LIVE_VIEW if maker == Maker::Olympus => picture_at(data).map_or(0, |at| (at + 3).min(data.len())),
         _ if maker == Maker::Nikon && NIKON.contains(&code) => data.len(),
         NIKON_VIEW if maker == Maker::Nikon => data.windows(3).take(1024).position(|w| w == [0xFF, 0xD8, 0xFF]).map_or(0, |at| at + 3),
@@ -238,7 +242,7 @@ impl<B: Bus> Bus for Recorder<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::simulator::{Camera, EosCamera, FujiCamera, OlympusCamera, Replay, SonyCamera, Undriven};
+    use super::super::simulator::{Camera, EosCamera, FujiCamera, OlympusCamera, PanasonicCamera, Replay, SonyCamera, Undriven};
     use super::*;
 
     /// A picture taken, the exposure and the focus set, by the driver on `bus`.
@@ -268,8 +272,9 @@ mod tests {
         let fuji = || FujiCamera::with(|c| c.file = FILE.to_vec());
         let eos = || EosCamera::with(|c| c.file = FILE.to_vec());
         let sony = || SonyCamera::with(|c| c.file = FILE.to_vec());
+        let lumix = || PanasonicCamera::with(|c| c.file = FILE.to_vec());
         let olympus = || OlympusCamera::with(|c| c.file = FILE.to_vec());
-        for (told, (played, log)) in [(session(olympus()), recorded(olympus())), (session(sony()), recorded(sony())), (session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
+        for (told, (played, log)) in [(session(lumix()), recorded(lumix())), (session(olympus()), recorded(olympus())), (session(sony()), recorded(sony())), (session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
             assert_eq!(told, played);
             assert!(told.iter().any(|t| t.ends_with(" 3000")), "{told:?}");
             assert_eq!(told, session(Replay::of(&log)), "{log}");

@@ -2,13 +2,13 @@
 // Copyright (C) 2026 mathgl67
 
 //! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS,
-//! Sony's Alpha and Olympus' (OM System), whose own operations and settings
+//! Sony's Alpha, Olympus' (OM System) and Panasonic's Lumix, whose own operations and settings
 //! release the shutter and give the pictures from the camera's memory, so that no card is needed
 //! and the one there is not written; an Olympus alone writes its pictures to its card. No card is ever erased.
 //!
 //! Written from the standard and from what a D750 and an X-T3 answer; the numbers of Nikon's
 //! operations are facts libgphoto2 (LGPL-2.1) records too, and all that is known here of
-//! the three others comes from it.
+//! the four others comes from it.
 
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ mod data;
 mod fuji;
 mod nikon;
 mod olympus;
+mod panasonic;
 mod record;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
@@ -29,6 +30,7 @@ pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
 pub use olympus::Olympus;
+pub use panasonic::Panasonic;
 pub use record::{Log, Recorder};
 pub use sony::Sony;
 pub use usb::{Bus, UsbBus};
@@ -41,6 +43,7 @@ pub const CANON_VID: u16 = 0x04a9;
 pub const SONY_VID: u16 = 0x054c;
 pub const OLYMPUS_VID: u16 = 0x07b4;
 pub const OM_SYSTEM_VID: u16 = 0x33a2;
+pub const PANASONIC_VID: u16 = 0x04da;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -99,7 +102,7 @@ fn reason(code: u16) -> String {
 
 /// Whether the maker `vendor_id` has a driver here.
 pub fn has_driver(vendor_id: u16) -> bool {
-    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID].contains(&vendor_id)
+    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID, PANASONIC_VID].contains(&vendor_id)
 }
 
 /// What speaks PTP on the bus: cameras of any make, and phones.
@@ -218,7 +221,8 @@ pub trait Tethered {
 
     /// The picture `number` is safe on the computer, written and read again: its place may be
     /// freed. A Nikon and a Sony have done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
-    /// here, in its own memory, is then deleted; an Olympus keeps it on its card. Whether its place is free.
+    /// here, in its own memory, is then deleted; an Olympus keeps it on its card, and nothing is
+    /// deleted in a Panasonic. Whether its place is free.
     fn saved(&mut self, number: u32) -> Result<bool>;
 
     /// Put the setting changed back and end the session.
@@ -233,6 +237,7 @@ enum Maker {
     Canon,
     Sony,
     Olympus,
+    Panasonic,
     Other,
 }
 
@@ -242,7 +247,7 @@ impl Maker {
         let known = [
             ("NIKON", Maker::Nikon), ("FUJI", Maker::Fujifilm), ("CANON", Maker::Canon), ("SONY", Maker::Sony),
             // "OMSYSTEM", its name since 2022.
-            ("OLYMPUS", Maker::Olympus), ("OM", Maker::Olympus),
+            ("OLYMPUS", Maker::Olympus), ("OM", Maker::Olympus), ("PANASONIC", Maker::Panasonic),
         ];
         known.into_iter().find(|(begins, _)| name.starts_with(begins)).map_or(Maker::Other, |k| k.1)
     }
@@ -259,7 +264,8 @@ pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
         Maker::Sony if Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
         Maker::Sony => return Err(Error::NotRemote(name())),
         Maker::Olympus if Olympus::<B>::is(&info) => Box::new(Olympus::start(ptp, info)?),
-        Maker::Canon | Maker::Olympus | Maker::Other => return Err(Error::NoDriver(name())),
+        Maker::Panasonic if Panasonic::<B>::is(&info) => Box::new(Panasonic::start(ptp, info)?),
+        Maker::Canon | Maker::Olympus | Maker::Panasonic | Maker::Other => return Err(Error::NoDriver(name())),
     })
 }
 
@@ -675,7 +681,7 @@ mod tests {
 
     #[test]
     fn makers_and_modes() {
-        assert!([NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID].into_iter().all(has_driver) && !has_driver(crate::EPSON_VID));
+        assert!([NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID, PANASONIC_VID].into_iter().all(has_driver) && !has_driver(crate::EPSON_VID));
         assert_eq!([1, 2, 3, 4, 0x8010].map(mode), ["M", "P", "A", "S", "0x8010"]);
     }
 }

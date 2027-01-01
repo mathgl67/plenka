@@ -8,12 +8,14 @@ use super::*;
 mod canon_eos;
 mod fuji;
 mod olympus;
+mod panasonic;
 mod replay;
 mod sony;
 mod undriven;
 pub use canon_eos::{EosCamera, CR3};
 pub use fuji::{FujiCamera, RAF};
 pub use olympus::{OlympusCamera, ORF};
+pub use panasonic::{PanasonicCamera, RW2};
 pub use replay::Replay;
 pub use sony::{SonyCamera, ARW};
 pub use undriven::Undriven;
@@ -53,7 +55,7 @@ impl Wire {
         let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
         assert_eq!(long(0) as usize, c.len());
         match (kind, self.awaiting.take()) {
-            (COMMAND, None) if [SET_VALUE, EOS_WRITE, 0x9205, 0x9207].contains(&code) && !(code == 0x9207 && c.len() > HEADER + 4) => {
+            (COMMAND, None) if [SET_VALUE, EOS_WRITE, 0x9205, 0x9207, 0x9403, 0x940B, 0x9416].contains(&code) && !(code == 0x9207 && c.len() > HEADER + 4) => {
                 self.writing = code;
                 self.awaiting = Some((id, if c.len() > HEADER { long(12) } else { 0 }));
                 None

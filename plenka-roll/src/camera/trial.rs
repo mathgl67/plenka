@@ -257,7 +257,7 @@ fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option
 mod tests {
     use super::*;
     use crate::testutil::{tmp_dir, Lines};
-    use plenka_drivers::ptp::simulator::{Camera, EosCamera, FujiCamera, OlympusCamera, SonyCamera, Undriven};
+    use plenka_drivers::ptp::simulator::{Camera, EosCamera, FujiCamera, OlympusCamera, PanasonicCamera, SonyCamera, Undriven};
 
     #[test]
     fn times_are_read() {
@@ -345,6 +345,18 @@ mod tests {
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 4);
         let e = on(OlympusCamera::with(|c| c.stores.clear()), &Trial { shoot: 1, output: d.join("out"), ..Trial::default() }, &r).unwrap_err();
         assert!(e.to_string().contains("it has no card"), "{e}");
+    }
+
+    #[test]
+    fn a_panasonic_tried() {
+        let (d, r) = (tmp_dir("trial-panasonic"), Lines::default());
+        let t = Trial { aperture: Some(8.0), shutter: Some(2.0), iso: Some(200.0), focus: Some(25), seen: Some(d.join("seen.jpg")), probe: true, shoot: 2, output: d.join("out"), ..Trial::default() };
+        on(PanasonicCamera::with(|c| c.file = b"raw".to_vec()), &t, &r).unwrap();
+        let told = r.text();
+        for text in ["Panasonic DC-GH5", "Aperture: f/5.6 -> f/8", "Shutter: 1/60 s -> 2 s", "pictures go to: the card", "focus moved by 25 steps\n"] {
+            assert!(told.contains(text), "no {text} in {told}");
+        }
+        assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 2);
     }
 
     #[test]

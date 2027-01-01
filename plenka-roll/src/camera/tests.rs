@@ -413,7 +413,7 @@ fn the_camera_focuses_first_once() {
 /// Lenses that move by three sizes of steps, and do not say where their travel ends.
 #[test]
 fn the_focus_of_the_other_makes_is_found() {
-    use plenka_drivers::ptp::simulator::{EosCamera, OlympusCamera, SonyCamera};
+    use plenka_drivers::ptp::simulator::{EosCamera, OlympusCamera, PanasonicCamera, SonyCamera};
     /// Sharpest at 560, the lens at 500 first.
     fn near(place: i32) -> Vec<u8> {
         stripes(900 + (place - 560) as i16 * 2)
@@ -448,6 +448,7 @@ fn the_focus_of_the_other_makes_is_found() {
     tried("camera-eos", EosCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "Canon EOS R8", "75%", "Av");
     tried("camera-sony", SonyCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "ILCE-7M4", "80%", "A");
     tried("camera-olympus", OlympusCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "E-M1MarkIII", "80%", "M");
+    tried("camera-panasonic", PanasonicCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "DC-GH5", "75%", "M");
 }
 
 /// A live view that shows nothing any more: told, the session goes on.
