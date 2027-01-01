@@ -257,7 +257,7 @@ fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option
 mod tests {
     use super::*;
     use crate::testutil::{tmp_dir, Lines};
-    use plenka_drivers::ptp::simulator::{Camera, FujiCamera, Undriven};
+    use plenka_drivers::ptp::simulator::{Camera, EosCamera, FujiCamera, Undriven};
 
     #[test]
     fn times_are_read() {
@@ -318,6 +318,19 @@ mod tests {
         let e = on(FujiCamera::with(|c| c.file = b"raw".to_vec()), &Trial { shoot: 3, output: d.join("out"), ..Trial::default() }, &Stopped).unwrap_err();
         assert!(e.is::<Cancelled>(), "{e:#}");
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn an_eos_tried() {
+        let (d, r) = (tmp_dir("trial-eos"), Lines::default());
+        let t = Trial { aperture: Some(8.0), shutter: Some(0.5), iso: Some(200.0), focus: Some(25), seen: Some(d.join("seen.jpg")), probe: true, shoot: 2, output: d.join("out"), ..Trial::default() };
+        on(EosCamera::with(|c| c.file = b"raw".to_vec()), &t, &r).unwrap();
+        let told = r.text();
+        for text in ["Canon.Inc Canon EOS R8", "Aperture: f/5.6 -> f/8", "Shutter: 1/60 s -> 0.4 s", "Iso: 100 -> 200", "focus moved by 25 steps\n", "preview on", "meter none"] {
+            assert!(told.contains(text), "no {text} in {told}");
+        }
+        // Their raw files and their JPEGs.
+        assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 4);
     }
 
     #[test]

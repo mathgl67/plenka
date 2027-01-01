@@ -31,7 +31,7 @@ fn causes() -> Vec<(&'static str, &'static str)> {
         ("no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?", tr!("no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?")),
         ("plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in", tr!("plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in")),
         ("several cameras are connected: leave one", tr!("several cameras are connected: leave one")),
-        ("this camera cannot be driven: it is not one of the Nikon or Fujifilm ones that can, or its USB mode is another (a Fujifilm: USB tether shooting)", tr!("this camera cannot be driven: it is not one of the Nikon or Fujifilm ones that can, or its USB mode is another (a Fujifilm: USB tether shooting)")),
+        ("this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)", tr!("this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)")),
         ("the camera did not answer in time", tr!("the camera did not answer in time")),
         ("the camera is in use by another program (gphoto2, or the desktop's file manager: eject it there)", tr!("the camera is in use by another program (gphoto2, or the desktop's file manager: eject it there)")),
         ("the camera released, but no picture came", tr!("the camera released, but no picture came")),

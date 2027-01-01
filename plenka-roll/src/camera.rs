@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A camera connected by USB (Nikon's or Fujifilm's, `plenka_drivers::ptp`): its pictures written to a
+//! A camera connected by USB (`plenka_drivers::ptp`): its pictures written to a
 //! folder as they come. `trial` is `plenka dev camera`; `drive`, what the interface's Scan
 //! screen has: live view, focus, exposure, release.
 
@@ -31,7 +31,7 @@ pub use trial::{parse_time, trial, Trial};
 pub use view::Seen;
 use view::Print;
 
-const NOT_DRIVEN: &str = "this camera cannot be driven: it is not one of the Nikon or Fujifilm ones that can, or its USB mode is another (a Fujifilm: USB tether shooting)";
+const NOT_DRIVEN: &str = "this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)";
 
 /// The longest a picture takes to come once the shutter is released.
 const COMES: Duration = Duration::from_secs(15);

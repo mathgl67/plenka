@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's and Fujifilm's, whose
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's and Canon's EOS, whose
 //! own operations and settings release the shutter and give the pictures from the camera's
 //! memory, so that no card is needed and the one there is never written nor erased.
 //!
@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+mod canon_eos;
 mod data;
 mod fuji;
 mod nikon;
@@ -19,16 +20,18 @@ mod record;
 pub mod simulator;
 mod usb;
 
+pub use canon_eos::CanonEos;
 pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
 pub use record::{Log, Recorder};
 pub use usb::{Bus, UsbBus};
-use data::Reader;
+use data::{jpeg_size, Reader};
 
 /// The makers' USB vendor IDs.
 pub const NIKON_VID: u16 = 0x04b0;
 pub const FUJIFILM_VID: u16 = 0x04cb;
+pub const CANON_VID: u16 = 0x04a9;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -58,6 +61,9 @@ impl Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Not a camera's answer: an old EOS whose lens is on AF.
+const WOULD_FOCUS: u16 = 0xFF01;
+
 /// A response's code in words.
 fn reason(code: u16) -> String {
     let words = match code {
@@ -70,6 +76,9 @@ fn reason(code: u16) -> String {
         0xA005 => "wrong setting for this mode",
         0xA00B => "live view is off",
         0xA00E => "too small a move for this lens",
+        0xA101 => "its battery is low",
+        0xA102 => "it is not ready",
+        WOULD_FOCUS => "put its lens on MF: this model focuses before it releases",
         0xA004 => "not in its present state (a menu open, live view, no lens?)",
         _ => return format!("code {code:#06x}"),
     };
@@ -78,7 +87,7 @@ fn reason(code: u16) -> String {
 
 /// Whether the maker `vendor_id` has a driver here.
 pub fn has_driver(vendor_id: u16) -> bool {
-    [NIKON_VID, FUJIFILM_VID].contains(&vendor_id)
+    [NIKON_VID, FUJIFILM_VID, CANON_VID].contains(&vendor_id)
 }
 
 /// What speaks PTP on the bus: cameras of any make, and phones.
@@ -185,7 +194,7 @@ pub trait Tethered {
     fn fetch(&mut self, number: u32) -> Result<Picture>;
 
     /// The picture `number` is safe on the computer, written and read again: its place may be
-    /// freed. A Nikon has done it already; a Fujifilm keeps it, and only one released from
+    /// freed. A Nikon has done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
     /// here, in its own memory, is then deleted. Whether its place is free.
     fn saved(&mut self, number: u32) -> Result<bool>;
 
@@ -199,6 +208,7 @@ pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
     let maker = info.maker.to_uppercase();
     Ok(match () {
         () if maker.starts_with("FUJI") => Box::new(Fuji::start(ptp, info)?),
+        () if maker.starts_with("CANON") && CanonEos::<B>::is(&info) => Box::new(CanonEos::start(ptp, info)?),
         () if maker.starts_with("NIKON") => Box::new(Nikon::start(ptp, info)?),
         () => return Err(Error::NoDriver(format!("{} {}", info.maker, info.model).trim().into())),
     })
@@ -218,7 +228,7 @@ pub fn describe<B: Bus>(bus: B) -> Result<(DeviceInfo, Vec<(u16, String)>)> {
 
 /// What the camera on `bus` is, before any session.
 fn present<B: Bus>(bus: B) -> Result<(Ptp<B>, DeviceInfo)> {
-    let mut ptp = Ptp { bus, transaction: 0 };
+    let mut ptp = Ptp { bus, transaction: 0, replied: Vec::new() };
     let info = DeviceInfo::parse(&ptp.ask("its description", GET_DEVICE_INFO, &[], None)?)?;
     Ok((ptp, info))
 }
@@ -251,6 +261,9 @@ fn mode(v: u16) -> String {
         v => format!("{v:#06x}"),
     }
 }
+
+/// Between two tries.
+const PAUSE: Duration = Duration::from_millis(20);
 
 const OK: u16 = 0x2001;
 const BUSY: u16 = 0x2019;
@@ -289,6 +302,8 @@ impl Before {
 struct Ptp<B: Bus> {
     bus: B,
     transaction: u32,
+    /// The parameters of the last response.
+    replied: Vec<u8>,
 }
 
 impl<B: Bus> Ptp<B> {
@@ -309,7 +324,10 @@ impl<B: Bus> Ptp<B> {
             match kind {
                 _ if of != id => {}
                 DATA => data = body,
-                RESPONSE => return Ok((answer, data)),
+                RESPONSE => {
+                    self.replied = body;
+                    return Ok((answer, data));
+                }
                 _ => return Err(Error::Protocol(format!("container of kind {kind}"))),
             }
         }
@@ -321,6 +339,21 @@ impl<B: Bus> Ptp<B> {
         match self.run(code, params, sent)? {
             (OK, data) => Ok(data),
             (code, _) => Err(Error::Refused { what, code }),
+        }
+    }
+
+    /// [`Ptp::ask`], again while the camera is busy, `limit` at most.
+    fn patiently(&mut self, what: &'static str, code: u16, params: &[u32], sent: Option<&[u8]>, limit: Duration) -> Result<Vec<u8>> {
+        let mut waited = Duration::ZERO;
+        loop {
+            match self.run(code, params, sent)? {
+                (OK, data) => return Ok(data),
+                (BUSY, _) if waited < limit => {
+                    self.bus.sleep(PAUSE);
+                    waited += PAUSE;
+                }
+                (code, _) => return Err(Error::Refused { what, code }),
+            }
         }
     }
 

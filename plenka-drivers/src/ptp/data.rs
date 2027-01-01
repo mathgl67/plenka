@@ -227,6 +227,21 @@ impl View {
     }
 }
 
+/// The width and the height of a JPEG, as its frame says.
+pub(super) fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    loop {
+        let &[0xFF, marker, a, b] = jpeg.get(at..at + 4)? else { return None };
+        // A frame, whatever its coding; the others of these numbers are tables.
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let &[h1, h2, w1, w2] = jpeg.get(at + 5..at + 9)? else { return None };
+            let size = (u16::from_be_bytes([w1, w2]).into(), u16::from_be_bytes([h1, h2]).into());
+            return Some(size).filter(|s| s.0 > 0 && s.1 > 0);
+        }
+        at += 2 + usize::from(u16::from_be_bytes([a, b]));
+    }
+}
+
 /// An exposure time given as a fraction.
 fn shutter(over: u32, under: u32) -> String {
     match (over, under) {
@@ -241,6 +256,14 @@ fn shutter(over: u32, under: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_size_of_a_jpeg() {
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 17, 8, 0x02, 0x80, 0x03, 0xC0, 3];
+        assert_eq!(jpeg_size(&jpeg), Some((960, 640)));
+        assert!((0..jpeg.len() - 1).all(|n| jpeg_size(&jpeg[..n]).is_none()));
+        assert_eq!(jpeg_size(&[0xFF; 40]), None);
+    }
 
     #[test]
     fn exposure_times() {

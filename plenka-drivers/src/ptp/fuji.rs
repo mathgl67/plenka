@@ -44,7 +44,6 @@ const NO_OBJECT: u16 = 0x2009;
 const SOON: Duration = Duration::from_secs(5);
 /// The longest a picture takes to be there, beyond its exposure.
 const COMES: Duration = Duration::from_secs(15);
-const PAUSE: Duration = Duration::from_millis(20);
 
 /// An X-T3's pictures; what a part shows is told in its pixels.
 const WHOLE: (u32, u32) = (6240, 4160);
@@ -108,31 +107,16 @@ impl<B: Bus> Fuji<B> {
         Ok(Fuji { ptp, info, before: Before::default(), live: None, resume: false, stale: false, magnified: 1, apertures: None, travel: None, place: 0, told: Vec::new(), ours: Vec::new(), open: true })
     }
 
-    /// One operation, again while the camera is busy, `limit` at most.
-    fn patiently(&mut self, what: &'static str, code: u16, params: &[u32], sent: Option<&[u8]>, limit: Duration) -> Result<Vec<u8>> {
-        let mut waited = Duration::ZERO;
-        loop {
-            match self.ptp.run(code, params, sent)? {
-                (OK, data) => return Ok(data),
-                (BUSY, _) if waited < limit => {
-                    self.ptp.bus.sleep(PAUSE);
-                    waited += PAUSE;
-                }
-                (code, _) => return Err(Error::Refused { what, code }),
-            }
-        }
-    }
-
     fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
         /// Enough for what the live view does not stop.
         const SHORT: Duration = Duration::from_millis(300);
         self.stale = true;
         let live = self.live.is_some();
-        match self.patiently(what, SET_VALUE, &[property.into()], Some(to), if live { SHORT } else { SOON }) {
+        match self.ptp.patiently(what, SET_VALUE, &[property.into()], Some(to), if live { SHORT } else { SOON }) {
             // Refused as long as the live view is on (its magnifier, the focus' mode).
             Err(Error::Refused { code: BUSY, .. }) if live => {
                 self.live_view(false)?;
-                let written = self.patiently(what, SET_VALUE, &[property.into()], Some(to), SOON).map(drop);
+                let written = self.ptp.patiently(what, SET_VALUE, &[property.into()], Some(to), SOON).map(drop);
                 written.and(self.live_view(true))
             }
             other => other.map(drop),
@@ -201,7 +185,7 @@ impl<B: Bus> Fuji<B> {
 
     /// The pictures it holds; the live view's is not one.
     fn held(&mut self) -> Result<Vec<u32>> {
-        let data = self.patiently("asking what is new", LIST_OBJECTS, &[0xFFFF_FFFF, 0, 0], None, SOON)?;
+        let data = self.ptp.patiently("asking what is new", LIST_OBJECTS, &[0xFFFF_FFFF, 0, 0], None, SOON)?;
         let mut r = Reader(&data);
         let all = (0..r.u32()?).map(|_| r.u32()).collect::<Result<Vec<u32>>>()?;
         Ok(all.into_iter().filter(|&n| n != LIVE).collect())
@@ -231,7 +215,7 @@ impl<B: Bus> Fuji<B> {
 
     fn act(&mut self, what: &'static str, action: u16) -> Result<()> {
         self.write(what, ACTION, &action.to_le_bytes())?;
-        self.patiently(what, CAPTURE, &[0, 0], None, SOON).map(drop)
+        self.ptp.patiently(what, CAPTURE, &[0, 0], None, SOON).map(drop)
     }
 
     fn release(&mut self) -> Result<()> {
@@ -442,7 +426,7 @@ impl<B: Bus> Tethered for Fuji<B> {
             }
             (false, Some(id)) => {
                 self.live = None;
-                self.patiently(WHAT, END_LIVE_VIEW, &[id], None, SOON)?;
+                self.ptp.patiently(WHAT, END_LIVE_VIEW, &[id], None, SOON)?;
                 self.ptp.bus.sleep(Duration::from_millis(100));
             }
             _ => {}
@@ -472,7 +456,7 @@ impl<B: Bus> Tethered for Fuji<B> {
                 return Ok(None);
             }
             // The next one comes only once this one is gone: the live view's, never another.
-            self.patiently(WHAT, DELETE_OBJECT, &[LIVE, 0], None, SOON)?;
+            self.ptp.patiently(WHAT, DELETE_OBJECT, &[LIVE, 0], None, SOON)?;
             if std::mem::take(&mut self.stale) {
                 continue;
             }
@@ -535,8 +519,8 @@ impl<B: Bus> Tethered for Fuji<B> {
     }
 
     fn fetch(&mut self, number: u32) -> Result<Picture> {
-        let info = ObjectInfo::parse(&self.patiently("describing the picture", GET_OBJECT_INFO, &[number], None, SOON)?)?;
-        let data = self.patiently("sending the picture", GET_OBJECT, &[number], None, SOON)?;
+        let info = ObjectInfo::parse(&self.ptp.patiently("describing the picture", GET_OBJECT_INFO, &[number], None, SOON)?)?;
+        let data = self.ptp.patiently("sending the picture", GET_OBJECT, &[number], None, SOON)?;
         Picture::whole(info, data)
     }
 
@@ -545,13 +529,13 @@ impl<B: Bus> Tethered for Fuji<B> {
         if !self.ours.contains(&number) {
             return Ok(false);
         }
-        let info = self.patiently(WHAT, GET_OBJECT_INFO, &[number], None, SOON)?;
+        let info = self.ptp.patiently(WHAT, GET_OBJECT_INFO, &[number], None, SOON)?;
         let store = Reader(&info).u32()?;
-        let of = self.patiently(WHAT, GET_STORE_INFO, &[store], None, SOON)?;
+        let of = self.ptp.patiently(WHAT, GET_STORE_INFO, &[store], None, SOON)?;
         if Reader(&of).u16()? != FIXED_RAM {
             return Ok(false);
         }
-        self.patiently(WHAT, DELETE_OBJECT, &[number, 0], None, SOON)?;
+        self.ptp.patiently(WHAT, DELETE_OBJECT, &[number, 0], None, SOON)?;
         // Its number may serve again.
         self.ours.retain(|&n| n != number);
         self.told.retain(|&n| n != number);

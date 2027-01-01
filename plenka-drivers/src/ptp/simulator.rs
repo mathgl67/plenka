@@ -5,9 +5,11 @@
 
 use super::*;
 
+mod canon_eos;
 mod fuji;
 mod replay;
 mod undriven;
+pub use canon_eos::{EosCamera, CR3};
 pub use fuji::{FujiCamera, RAF};
 pub use replay::Replay;
 pub use undriven::Undriven;
@@ -29,9 +31,12 @@ pub struct Wire {
 /// What it is asked, the transaction second.
 enum Asked {
     Operation(u16, u32, Vec<u32>),
-    /// A setting's value.
+    /// A setting's value, and its number if it is not with it.
     Write(u32, u32, Vec<u8>),
 }
+
+/// An EOS': the setting's number is in the data.
+const EOS_WRITE: u16 = 0x9110;
 
 impl Wire {
     const PACKET: usize = 512;
@@ -42,8 +47,8 @@ impl Wire {
         let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
         assert_eq!(long(0) as usize, c.len());
         match (kind, self.awaiting.take()) {
-            (COMMAND, None) if code == SET_VALUE => {
-                self.awaiting = Some((id, long(12)));
+            (COMMAND, None) if [SET_VALUE, EOS_WRITE].contains(&code) => {
+                self.awaiting = Some((id, if c.len() > HEADER { long(12) } else { 0 }));
                 None
             }
             (COMMAND, None) => Some(Asked::Operation(code, id, (12..c.len()).step_by(4).map(long).collect())),

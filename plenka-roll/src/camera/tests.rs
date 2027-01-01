@@ -383,6 +383,40 @@ fn the_focus_of_a_lens_is_found() {
     assert_eq!(search(stripes, true).0, Found::Stopped);
 }
 
+/// An EOS: its lens moves by three sizes of steps, and does not say where its travel ends.
+#[test]
+fn the_focus_of_an_eos_is_found() {
+    use plenka_drivers::ptp::simulator::EosCamera;
+    /// Sharpest at 560, the lens at 500 first.
+    fn near(place: i32) -> Vec<u8> {
+        stripes(900 + (place - 560) as i16 * 2)
+    }
+    let d = crate::testutil::tmp_dir("camera-eos");
+    let (ask, asked) = std::sync::mpsc::channel();
+    for what in [Do::Search, Do::Compare, Do::Test, Do::Shoot] {
+        ask.send(what).unwrap();
+    }
+    let r = Quiet(false.into());
+    let (mut found, mut last, mut sharp) = (Vec::new(), State::default(), 0.0);
+    drive(EosCamera::with(|c| (c.view, c.file) = (Some(near as fn(i32) -> Vec<u8>), b"raw".to_vec())), &d, &asked, false, &r, &mut |t| match t {
+        Told::Searched(f) => found.push(f),
+        Told::Seen(s) => sharp = s.sharpness,
+        Told::State(s) => last = s,
+        // The test, then the picture kept, asked too soon: once again.
+        Told::Shooting(false) if r.cancelled() => {}
+        Told::Shooting(false) => {
+            ask.send(Do::Shoot).unwrap();
+        }
+        Told::Taken(_) => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+        Told::Trouble(e) => assert!(e.contains("cannot be measured"), "{e}"),
+        _ => {}
+    }).unwrap();
+    assert_eq!(found, [Found::Sharp; 2]);
+    assert!(sharp > 0.0);
+    assert_eq!((last.model.as_str(), last.battery.as_str(), last.mode.as_str(), last.was.as_str(), last.auto_iso), ("Canon EOS R8", "75%", "M", "Av", false));
+    assert_eq!(left_there(&d).len(), 1);
+}
+
 /// A live view that shows nothing any more: told, the session goes on.
 #[test]
 fn a_live_view_gone_ends_the_search_alone() {

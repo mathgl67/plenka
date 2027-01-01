@@ -37,9 +37,16 @@ pub struct Recorder<B: Bus> {
     began: Instant,
     /// The operation under way: its code, its transaction, its first parameter.
     asked: (u16, u32, u32),
-    /// Its maker, once told: the same numbers are other operations for another.
-    nikon: bool,
+    maker: Maker,
     coming: Option<Coming>,
+}
+
+/// The camera's, once told: the same numbers are other operations for another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Maker {
+    Nikon,
+    Canon,
+    Other,
 }
 
 /// A container not whole yet.
@@ -56,7 +63,7 @@ struct Coming {
 impl<B: Bus> Recorder<B> {
     pub fn new(bus: B) -> (Recorder<B>, Log) {
         let log = Log::default();
-        (Recorder { bus, log: log.clone(), began: Instant::now(), asked: (0, 0, 0), nikon: false, coming: None }, log)
+        (Recorder { bus, log: log.clone(), began: Instant::now(), asked: (0, 0, 0), maker: Maker::Other, coming: None }, log)
     }
 
     fn line(&self, text: &str) {
@@ -66,7 +73,9 @@ impl<B: Bus> Recorder<B> {
 
     fn data(&self, way: char, id: u32, len: usize, head: &[u8]) {
         // Of another transaction, it is not known what it holds.
-        let shown = if id == self.asked.1 { shown(self.asked.0, self.asked.2, self.nikon, head).min(head.len()) } else { 0 };
+        let events = (self.maker == Maker::Canon && self.asked.0 == canon_eos::GET_EVENTS).then(|| canon_eos::without_names(head));
+        let head = events.as_deref().unwrap_or(head);
+        let shown = if id == self.asked.1 { shown(self.asked.0, self.asked.2, self.maker, head).min(head.len()) } else { 0 };
         let hex: String = head[..shown].iter().map(|b| format!("{b:02x}")).collect();
         self.line(format!("{way} data {len} {hex}").trim_end());
     }
@@ -110,7 +119,8 @@ impl<B: Bus> Recorder<B> {
         }
         c.head.truncate(c.len);
         if self.asked.0 == GET_DEVICE_INFO && let Ok(i) = DeviceInfo::parse(&c.head) {
-            self.nikon = i.maker.to_uppercase().starts_with("NIKON");
+            let maker = i.maker.to_uppercase();
+            self.maker = if maker.starts_with("NIKON") { Maker::Nikon } else if maker.starts_with("CANON") { Maker::Canon } else { Maker::Other };
         }
         self.data('<', c.id, c.len, &c.head);
     }
@@ -131,7 +141,7 @@ fn header(c: &[u8]) -> Option<(u16, u16, u32)> {
 
 /// How many of the first bytes of `data`, of the operation `code` and its first parameter `of`,
 /// tell nothing of the owner nor of the camera's own number.
-fn shown(code: u16, of: u32, nikon: bool, data: &[u8]) -> usize {
+fn shown(code: u16, of: u32, maker: Maker, data: &[u8]) -> usize {
     /// Nikon's settings' numbers, its events, its live view.
     const NIKON: [u16; 2] = [0x90CA, 0x90C7];
     const NIKON_VIEW: u16 = 0x9203;
@@ -157,15 +167,19 @@ fn shown(code: u16, of: u32, nikon: bool, data: &[u8]) -> usize {
             r.skip(52)?;
             (0..2).try_for_each(|_| r.text().map(drop))
         }),
-        GET_OBJECT => data.len().min(PICTURE),
+        GET_OBJECT | 0x101B => data.len().min(PICTURE),
         // Its number, its kind, whether it is free; beyond, a text or a list may be a name.
         GET_DESCRIPTION => match data.get(2..4) {
             Some(&[1..=8, 0]) => data.len(),
             _ => data.len().min(5),
         },
         GET_VALUE | SET_VALUE if u16::try_from(of).is_ok_and(|p| value_shown(p, data)) => data.len(),
-        _ if nikon && NIKON.contains(&code) => data.len(),
-        NIKON_VIEW if nikon => data.windows(3).take(1024).position(|w| w == [0xFF, 0xD8, 0xFF]).map_or(0, |at| at + 3),
+        // What may name someone is zeros there already; only numbers are written.
+        canon_eos::GET_EVENTS | canon_eos::WRITE if maker == Maker::Canon => data.len(),
+        // Up to the picture, what comes after it is left out.
+        canon_eos::GET_LIVE_VIEW if maker == Maker::Canon => canon_eos::picture(data).map_or(0, |p| p.as_ptr() as usize - data.as_ptr() as usize + 3),
+        _ if maker == Maker::Nikon && NIKON.contains(&code) => data.len(),
+        NIKON_VIEW if maker == Maker::Nikon => data.windows(3).take(1024).position(|w| w == [0xFF, 0xD8, 0xFF]).map_or(0, |at| at + 3),
         _ => 0,
     }
 }
@@ -205,7 +219,7 @@ impl<B: Bus> Bus for Recorder<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::simulator::{Camera, FujiCamera, Replay, Undriven};
+    use super::super::simulator::{Camera, EosCamera, FujiCamera, Replay, Undriven};
     use super::*;
 
     /// A picture taken, the exposure and the focus set, by the driver on `bus`.
@@ -233,7 +247,8 @@ mod tests {
         const FILE: &[u8] = &[0x5A; 3000];
         let nikon = || Camera::with(|c| c.files = vec![("NEF", FILE.to_vec())]);
         let fuji = || FujiCamera::with(|c| c.file = FILE.to_vec());
-        for (told, (played, log)) in [(session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji()))] {
+        let eos = || EosCamera::with(|c| c.file = FILE.to_vec());
+        for (told, (played, log)) in [(session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
             assert_eq!(told, played);
             assert!(told.iter().any(|t| t.ends_with(" 3000")), "{told:?}");
             assert_eq!(told, session(Replay::of(&log)), "{log}");
@@ -265,19 +280,35 @@ mod tests {
         assert_eq!(describe(Replay::of(&log)).unwrap().0, info);
     }
 
+    /// An EOS tells its owner's name among its settings.
+    #[test]
+    fn an_eos_names_nobody() {
+        let (_, log) = recorded(EosCamera::default());
+        let hex = |t: &[u8]| t.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert!(!log.contains(&hex(&EosCamera::OWNER.as_bytes()[..4])), "{log}");
+        assert!(log.contains(&hex(b"IMG_0001.CR3")));
+        // A name so short that it has the length of a number.
+        let event = |p: u32, v: [u8; 4]| [&16u32.to_le_bytes()[..], &0xC189u32.to_le_bytes(), &p.to_le_bytes(), &v].concat();
+        let all = [event(0xD1FE, *b"Jo\0\0"), event(0xD103, [0x48, 0, 0, 0]), event(0xD115, [0x4A, 0, 0, 0])].concat();
+        let kept = canon_eos::without_names(&all);
+        assert_eq!((&kept[12..16], &kept[28..32], &kept[44..48]), (&[0; 4][..], &[0x48, 0, 0, 0][..], &[0; 4][..]));
+        // Cut in the middle of one: nothing of it.
+        assert_eq!(canon_eos::without_names(&all[..30])[16..], [0; 14]);
+    }
+
     /// An operation of a maker not known here, a list, a text: only their length.
     #[test]
     fn what_is_not_known_is_left_out() {
         let text = [&[3u8][..], &[74, 0, 111, 0, 0, 0]].concat();
-        assert_eq!(shown(0x9209, 0, false, &[1; 40]), 0);
-        assert_eq!(shown(0x9203, 0, false, &[1; 40]), 0);
-        assert_eq!(shown(GET_VALUE, 0xD402, false, &text), 0);
-        assert_eq!(shown(SET_VALUE, 0xD402, false, &text), 0);
-        assert_eq!(shown(GET_VALUE, 0x500F, false, &[100, 0]), 2);
-        assert_eq!(shown(GET_DESCRIPTION, 0xD402, false, &[2, 0xD4, 0xFF, 0xFF, 1, 3, 74, 0]), 5);
-        assert_eq!(shown(GET_DESCRIPTION, 0xD407, false, &[7, 0xD4, 2, 0x40, 1, 3, 74, 0]), 5);
-        assert_eq!(shown(GET_OBJECT, 1, false, &[9; 4000]), PICTURE);
-        assert_eq!(shown(GET_DEVICE_INFO, 0, false, &[0xFF; 20]), 0);
+        assert_eq!(shown(0x9209, 0, Maker::Other, &[1; 40]), 0);
+        assert_eq!(shown(0x9203, 0, Maker::Other, &[1; 40]), 0);
+        assert_eq!(shown(GET_VALUE, 0xD402, Maker::Other, &text), 0);
+        assert_eq!(shown(SET_VALUE, 0xD402, Maker::Other, &text), 0);
+        assert_eq!(shown(GET_VALUE, 0x500F, Maker::Other, &[100, 0]), 2);
+        assert_eq!(shown(GET_DESCRIPTION, 0xD402, Maker::Other, &[2, 0xD4, 0xFF, 0xFF, 1, 3, 74, 0]), 5);
+        assert_eq!(shown(GET_DESCRIPTION, 0xD407, Maker::Other, &[7, 0xD4, 2, 0x40, 1, 3, 74, 0]), 5);
+        assert_eq!(shown(GET_OBJECT, 1, Maker::Other, &[9; 4000]), PICTURE);
+        assert_eq!(shown(GET_DEVICE_INFO, 0, Maker::Other, &[0xFF; 20]), 0);
     }
 
     #[test]
