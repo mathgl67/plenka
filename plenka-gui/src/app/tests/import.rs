@@ -51,8 +51,9 @@ fn a_lab_s_pictures_become_a_roll() {
     assert!(h.query_by_label("3 left out").is_some());
     // 300 dpi is a print's: the format is asked for.
     assert_eq!(h.get_all_by_label_contains("choose the film's format").count(), 2);
-    h.state_mut().importing.as_mut().unwrap().choose("135", "");
+    h.get(By::new().role(Role::ComboBox).label("Film format")).click();
     h.run_steps(3);
+    click(&mut h, "135");
     assert_eq!(h.get_all_by_label("540 x 360 px, 381 dpi, sRGB").count(), 2);
     assert!(h.query_by_label("1 left out").is_some());
     assert!(h.get_by_label("Import 2 pictures").accesskit_node().is_disabled(), "no name yet");

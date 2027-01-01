@@ -857,7 +857,8 @@ fn the_guide_opens_at_its_page() {
     let mut h = harness(d.clone(), false);
     settle(&mut h);
     let opened = |h: &mut Harness<'_, App>, label: &str| {
-        h.get_by_label(label).click();
+        // A window's is after the panel's.
+        h.get_all_by_label(label).last().unwrap().click();
         for _ in 0..3 {
             h.step();
             let url = h.output().platform_output.commands.iter().find_map(|c| match c {
@@ -881,8 +882,14 @@ fn the_guide_opens_at_its_page() {
     let ctx = h.ctx.clone();
     h.state_mut().ask_import(&ctx, Vec::new());
     h.run_steps(3);
-    let import = h.state().importing.is_some().then(|| h.get_all_by_label("In the guide").last().unwrap().click());
-    assert!(import.is_some());
+    // No folder is chosen: nothing is added.
+    for add in ["Add pictures…", "Add a folder…"] {
+        h.get_by_label(add).click();
+        h.run_steps(3);
+        assert_eq!(h.state().importing.as_ref().unwrap().len(), 0);
+    }
+    let import = opened(&mut h, "In the guide");
+    assert!(import.contains("importing"), "{import}");
     assert!(first.contains("introduction") && first.starts_with("https://"), "{first}");
     assert!(setting != first && setting.starts_with("https://"), "{setting}");
 }

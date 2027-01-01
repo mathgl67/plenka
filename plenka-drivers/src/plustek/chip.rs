@@ -371,6 +371,7 @@ pub(super) mod tests {
         // It never ends, or ends otherwise.
         for end in [0x0C, 3] {
             assert!(said(same(&[end]).transfer_done()).contains(&format!("the transfer ended with [{end:02x}]")));
+            assert!(said(same(&[end]).upload(0, &[0; 1024], 1024, true)).contains("the transfer ended"));
         }
     }
 

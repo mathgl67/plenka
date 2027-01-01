@@ -451,4 +451,14 @@ mod tests {
         assert!(said(c.still(&m, 0x03, 3, 6, Duration::ZERO)).contains("the motor's power is not off"));
         assert!(c.bus.sent.is_empty(), "no scan started");
     }
+
+    /// Black read the same whatever the offsets: the calibration ends there.
+    #[test]
+    fn black_that_does_not_move_ends_the_calibration() {
+        let m = Shape::new(Kind::Of135i, 3600, false);
+        let mut c = same(&[(IDLE | LAMP) & !EMPTY, 0x55]);
+        (c.reg02, c.ignored, c.judged) = (Some(0), EMPTY, false);
+        let e = said(c.zero(&m, [0; 3], Duration::ZERO));
+        assert!(e.contains("black does not follow the offsets: [[0, 0, 0], [0, 0, 0]]"), "{e}");
+    }
 }
