@@ -17,8 +17,9 @@ use std::time::Duration;
 /// Bits of reg 0x32 a session leaves set until the power goes.
 const KEPT: u8 = 0x18;
 /// Reg 0x32 after a scan, by its resolution, the home sensor selected; the
-/// second value is never ours (7200 dpi).
-const AFTER_SCAN: [u8; 3] = [0x95, 0x8D, 0x15];
+/// second value is that of 600 dpi, the third of 7200 ([`BOTH_ROWS`]).
+const AFTER_SCAN: [u8; 3] = [0x95, 0x8D, BOTH_ROWS];
+const BOTH_ROWS: u8 = 0x15;
 /// And with the loader's sensor, after the holder was given back.
 const EJECTED: u8 = 0x9F;
 const PAST: u8 = IDLE & !SENSOR | FEED_DONE;
@@ -250,11 +251,16 @@ impl<B: Bus> Chip<B> {
         Ok(true)
     }
 
-    /// Give the holder back: half an inch out, to be pulled.
+    /// Give the holder back: half an inch out, to be pulled. After a scan at
+    /// 7200 dpi no holder is known to be loaded: the scanner is closed as by
+    /// Plustek's program, and started again for the next.
     pub fn eject_i(&mut self) -> Result<()> {
         self.at = "eject";
         let r32 = self.expect(0x32, &[0x05, 0x1D, 0x95, 0x8D, 0x15])?;
         let scanned = AFTER_SCAN.contains(&r32);
+        if r32 == BOTH_ROWS {
+            self.set_bit(STANDBY, false, &[REG31])?;
+        }
         self.write(&[(0x32, r32 & !HOME_SENSOR.1)])?;
         let status = self.expect(STATUS, &[IDLE, IDLE | LAMP, 0xF8, 0xFC, 0xE8, 0xEC, 0xC8, 0xCC])?;
         self.write(&[(0x36, 0xFC)])?;
@@ -266,7 +272,12 @@ impl<B: Bus> Chip<B> {
         } else {
             ([&[(0x1C, 0x00), (0x02, 0x18)][..], &feed(EJECT_STEPS), &IDLE_MOTOR[4..7], &IDLE_MOTOR[8..], &RAMP].concat(), Kind::Of135i.start_table())
         };
-        self.out_move(&registers, &table, ms(2000), |status, _| (status & SENSOR == 0).then(|| "the sensor lost the holder".to_string()))
+        self.out_move(&registers, &table, ms(2000), |status, _| (status & SENSOR == 0).then(|| "the sensor lost the holder".to_string()))?;
+        if r32 == BOTH_ROWS {
+            self.bus.sleep(ms(850));
+            self.set_bit(STANDBY, false, &[REG31 & !STANDBY.1])?;
+        }
+        Ok(())
     }
 }
 
@@ -284,6 +295,9 @@ mod tests {
         assert_eq!(of(0x14, 0x7E, 0x82, 0x70, 0xD0, 0, 0, 0x06), Closed);
         assert_eq!(of(0x15, 0x77, 0x86, 0xF0, 0x48, 0, 0, 0x06), ColdHolder);
         assert_eq!(of(0x95, 0x77, 0x9F, 0xF0, 0xF8, 0x22, 0x18, 0x8E), ClosedHolder);
+        // Closed after a scan at 7200 dpi.
+        assert_eq!(of(0x35, 0x7E, 0x1F, 0xF0, 0xF8, 0x22, 0x18, 0x8E), ClosedHolder);
+        assert_eq!(of(0x35, 0xF7, 0x15, 0xF0, 0xF8, 0x22, 0x30, 0x0E), AfterPass { stopped: false });
         assert_eq!(of(0x35, 0x7F, 0x1B, 0x70, 0xF0, 0x22, 0x18, 0x8E), Closed);
         assert_eq!(of(0x15, 0xFF, 0x03, 0x70, 0xD0, 0x22, 0x78, 0x8E), Started);
         assert_eq!(of(0x15, 0xF7, 0x07, 0xF0, 0xD8, 0x22, 0x78, 0x8E), HolderOut);

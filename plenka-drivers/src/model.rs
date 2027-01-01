@@ -16,7 +16,7 @@ pub enum CommandSet {
     /// Low-level commands, the computer driving the motor and calibrating
     /// (model JSON value 3, Epson's closed interpreter): `docs/v600.md`.
     HostBase,
-    /// Plustek's OpticFilm 135, 135i and 8200i: the registers of their chip
+    /// Plustek's OpticFilm 135, 135i, 8200i and 8300i: the registers of their chip
     /// ([`crate::plustek`], `docs/plustek.md`).
     OpticFilm,
     /// Canon's CanoScan FS4000US: SCSI commands over USB
@@ -316,6 +316,7 @@ pub const MODELS: &[Model] = &[
     optic_film("Plustek OpticFilm 135", 0x1422, false),
     optic_film("Plustek OpticFilm 135i", 0x1436, true),
     optic_film("Plustek OpticFilm 8200i", 0x1825, true),
+    optic_film("Plustek OpticFilm 8300i", 0x181F, true),
     Model {
         // Run on a scanner, whose holder slips (docs/fs4000.md). Its focus is searched on each picture by the driver.
         name: "Canon CanoScan FS4000US",

@@ -19,10 +19,10 @@ pub struct Lay {
     pub flip: bool,
     /// Lines by which red, green and blue lie late.
     pub late: [usize; 3],
-    /// Lines more for the even pixels of the sensor, and whether the line
-    /// begins with one.
+    /// Lines more for one pixel of the line in two, the first or the second:
+    /// the sensor's two rows.
     pub comb: usize,
-    pub even_first: bool,
+    pub comb_first: bool,
     /// Lines of the image before the pass' first one (the pass began late).
     pub before: usize,
     /// One channel, the mean of the three rows (infrared).
@@ -52,6 +52,7 @@ pub struct Stack {
 
 impl Stack {
     pub fn new(lay: Lay, lines: usize) -> Stack {
+        debug_assert!(lay.comb == 0 || lay.across == 1);
         let (width, height) = Self::size(&lay, lines);
         let rows = (0..3)
             .flat_map(|channel| {
@@ -59,7 +60,7 @@ impl Stack {
                 if lay.comb == 0 {
                     vec![(channel, 0, 1, late)]
                 } else {
-                    let even = !lay.even_first as usize;
+                    let even = !lay.comb_first as usize;
                     vec![(channel, even, 2, late + lay.comb), (channel, 1 - even, 2, late)]
                 }
             })
@@ -136,8 +137,8 @@ pub struct Plane {
     pub width: usize,
     pub height: usize,
     pub resolution: u32,
-    gray: bool,
-    data: Vec<u16>,
+    pub(super) gray: bool,
+    pub(super) data: Vec<u16>,
 }
 
 /// Pixels of an area (left, top, width, height).
@@ -172,7 +173,7 @@ mod tests {
         for y in 0..lines {
             for x in 0..lay.pixels {
                 for c in 0..3 {
-                    let even = (x % 2 == 0) == lay.even_first;
+                    let even = (x % 2 == 0) == lay.comb_first;
                     let late = lay.late[c] + if even { lay.comb } else { 0 };
                     out.extend(film(x, y.saturating_sub(late), c).to_le_bytes());
                 }
@@ -183,7 +184,7 @@ mod tests {
 
     #[test]
     fn colors_are_put_back_over_each_other() {
-        let lay = Lay { pixels: 9, across: 1, along: 1, flip: true, late: [4, 2, 0], comb: 0, even_first: true, before: 1, gray: false };
+        let lay = Lay { pixels: 9, across: 1, along: 1, flip: true, late: [4, 2, 0], comb: 0, comb_first: true, before: 1, gray: false };
         for (lay, lines) in [(lay, 20), (Lay { across: 2, along: 2, flip: false, ..lay }, 21), (Lay { comb: 4, before: 0, ..lay }, 24)] {
             let mut s = Stack::new(lay, lines);
             // In pieces that are not whole lines.

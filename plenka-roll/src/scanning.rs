@@ -217,7 +217,7 @@ pub fn check_scan_options(source: SourceArg, film: Option<FilmArg>, mode: ModeAr
 /// transparency unit for film and Digital ICE for `--ice`.
 pub fn check_scanner(model: Option<&plenka_drivers::Model>, source: SourceArg, ice: bool) -> Result<()> {
     let Some(m) = model.filter(|m| matches!(m.command_set, CommandSet::Esci | CommandSet::HostBase | CommandSet::OpticFilm | CommandSet::Canon)) else {
-        bail!("scanning is only implemented for ESC/I scanners, the V600, Plustek's OpticFilm 135, 135i and 8200i and Canon's FS4000US so far");
+        bail!("scanning is only implemented for ESC/I scanners, the V600, Plustek's OpticFilm 135, 135i, 8200i and 8300i and Canon's FS4000US so far");
     };
     if m.command_set != CommandSet::Esci && source != SourceArg::Holder {
         bail!("plenka scans only film in the holder with the {} (--source holder)", m.name);

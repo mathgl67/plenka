@@ -575,6 +575,14 @@ fn shots() {
         h.run_steps(2);
         shot(&mut h, name);
     }
+    // The finest scan of an OpticFilm, without infrared.
+    let film = plenka_roll::device::Connected { id: "07b3:1436@3".into(), name: "Plustek OpticFilm 135i".into(), can: plenka_roll::device::Can { glass: false, samples: false, infrared_to: 3600, resolutions: &[600, 1200, 3600, 7200], ejects: true, ..plenka_roll::device::Can::ALL } };
+    let scan = &mut h.state_mut().scan;
+    (scan.device, scan.resolution) = (None, 7200);
+    scan.receive(crate::work::Msg::Scanners(Ok(vec![film])), &ctx).ok().unwrap();
+    h.run_steps(2);
+    shot(&mut h, "scan-finest");
+    h.state_mut().scan.resolution = 2400;
     // A holder scanned without a preview.
     let canon = plenka_roll::device::Connected { id: "04a9:3042@3".into(), name: "Canon CanoScan FS4000US".into(), can: plenka_roll::device::Can { glass: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true, ..plenka_roll::device::Can::ALL } };
     let scan = &mut h.state_mut().scan;
