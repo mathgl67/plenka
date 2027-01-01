@@ -44,6 +44,10 @@ pub struct SonyCamera {
     pub file: Vec<u8>,
     /// Those in its memory.
     pub pictures: VecDeque<(String, Vec<u8>)>,
+    /// It tells nothing of its settings yet, so many times.
+    pub unready: u32,
+    /// An operation refused, with which code.
+    pub refuse: Option<(u16, u16)>,
     pub wire: Wire,
     connected: Vec<u32>,
     /// The live views asked before the first comes.
@@ -70,6 +74,8 @@ impl Default for SonyCamera {
             view: None,
             file: vec![0x6E; ARW],
             pictures: VecDeque::new(),
+            unready: 0,
+            refuse: None,
             wire: Wire::default(),
             connected: Vec::new(),
             asleep: 3,
@@ -177,6 +183,12 @@ impl SonyCamera {
         let mut data = None;
         let first = p.first().copied().unwrap_or(0);
         let reply = match code {
+            _ if self.refuse.is_some_and(|(c, _)| c == code) => self.refuse.unwrap().1,
+            0x9202 if self.unready > 0 => {
+                self.unready = self.unready.saturating_sub(1);
+                data = Some(vec![0; 2]);
+                OK
+            }
             0x1001 => {
                 let mut all = vec![0x1001, 0x1002, 0x1003, 0x1008, 0x1009, 0x1014, 0x1015];
                 if !self.bare {

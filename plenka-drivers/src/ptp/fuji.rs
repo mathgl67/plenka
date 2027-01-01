@@ -701,6 +701,40 @@ mod tests {
     }
 
     #[test]
+    fn modes_in_words() {
+        let of = |property: u32, v: u16, name: &str| {
+            let mut c = Fuji::open(FujiCamera::with(|c| drop(c.settings.insert(property, v.to_le_bytes().to_vec())))).unwrap();
+            c.settings().unwrap().into_iter().find(|s| s.name == name).unwrap().value
+        };
+        assert_eq!([1, 0x8001, 0x8002, 0x8005].map(|v| of(FOCUS_MODE.into(), v, "focus")), ["manual", "AF-S", "AF-C", "0x8005"]);
+        assert_eq!([6, 4].map(|v| of(EXPOSURE_MODE.into(), v, "mode")), ["P", "S"]);
+    }
+
+    /// Settings it does not have are left out, and nothing is asked of them.
+    #[test]
+    fn a_camera_with_fewer_settings() {
+        let without = [0x500F, u32::from(QUALITY), u32::from(EXPOSURE_PREVIEW)];
+        let mut c = Fuji::open(FujiCamera::with(|c| c.settings.retain(|p, _| !without.contains(p)))).unwrap();
+        let names: Vec<&str> = c.settings().unwrap().iter().map(|s| s.name).collect();
+        assert_eq!(names, ["mode", "shutter", "aperture", "focus"]);
+        c.raw_only().unwrap();
+        assert!(!c.preview_exposure().unwrap());
+        assert!(c.ptp.bus.written.is_empty());
+    }
+
+    #[test]
+    fn the_focus_is_waited_for() {
+        let mut c = Fuji::open(FujiCamera::with(|c| c.focusing = 3)).unwrap();
+        c.shoot().unwrap();
+        assert_eq!((c.ptp.bus.focusing, c.arrived().unwrap().len()), (0, 1));
+        // The lens never tells its travel.
+        let mut c = Fuji::open(FujiCamera::with(|c| c.lost = true)).unwrap();
+        c.live_view(true).unwrap();
+        assert!(c.move_focus(0).unwrap(), "no move, nothing asked");
+        assert!(matches!(c.move_focus(10), Err(Error::Refused { code: 0xA004, .. })));
+    }
+
+    #[test]
     fn damaged_answers_are_errors() {
         for cut in 0..600 {
             let _ = Fuji::open(FujiCamera::with(|c| c.wire.cut = Some(cut))).and_then(|mut c| {

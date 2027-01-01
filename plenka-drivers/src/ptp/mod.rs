@@ -536,3 +536,88 @@ fn container(kind: u16, code: u16, id: u32, body: &[u8]) -> Vec<u8> {
     c.extend(body);
     c
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// A camera that sends these transfers, whatever it is asked.
+    struct Says(VecDeque<Vec<u8>>);
+
+    impl Bus for Says {
+        fn send(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn receive(&mut self, _: usize) -> Result<Vec<u8>> {
+            self.0.pop_front().ok_or(Error::Timeout)
+        }
+        fn packet(&self) -> usize {
+            512
+        }
+        fn sleep(&mut self, _: Duration) {}
+    }
+
+    fn says(all: impl IntoIterator<Item = Vec<u8>>) -> Ptp<Says> {
+        Ptp { bus: Says(all.into_iter().collect()), transaction: 5, replied: Vec::new() }
+    }
+
+    #[test]
+    fn an_answer_that_makes_no_sense_is_an_error() {
+        let error = |all: Vec<Vec<u8>>| says(all).ask("asking", 0x1001, &[], None).unwrap_err().to_string();
+        assert!(error(vec![container(4, OK, 5, &[])]).contains("container of kind 4"));
+        assert!(error(vec![vec![1; 5]]).contains("5 bytes for a header"));
+        for wrong in [3, u32::MAX] {
+            let mut c = container(RESPONSE, OK, 5, &[]);
+            c[..4].copy_from_slice(&wrong.to_le_bytes());
+            assert!(error(vec![c]).contains(&format!("a container of {wrong} bytes")));
+        }
+        // More than it told, or the rest that never comes.
+        let begun = container(DATA, 0x1001, 5, &[7; 600])[..512].to_vec();
+        assert!(error(vec![begun.clone(), vec![7; 101]]).contains("613 bytes of 612 came"));
+        assert!(error([vec![begun], vec![vec![]; 9]].concat()).contains("512 bytes of 612 came"));
+        // Answers of other transactions, without end.
+        assert!(error(vec![container(RESPONSE, OK, 4, &[]); 20]).contains("no response to 0x1001"));
+        // One of them, then its own.
+        let good = says([container(RESPONSE, OK, 4, &[]), container(DATA, 0x1001, 5, &[1, 2]), container(RESPONSE, OK, 5, &[])]).ask("asking", 0x1001, &[], None);
+        assert_eq!(good.unwrap(), [1, 2]);
+    }
+
+    #[test]
+    fn a_busy_camera_is_asked_again_until_the_limit() {
+        let replies = |codes: &[u16]| says(codes.iter().enumerate().map(|(i, &c)| container(RESPONSE, c, 5 + i as u32, &[])).collect::<Vec<_>>());
+        let wait = Duration::from_millis(100);
+        assert!(replies(&[BUSY, BUSY, OK]).while_busy("waiting", 0x90C8, wait).is_ok());
+        assert!(matches!(replies(&[BUSY; 4]).while_busy("waiting", 0x90C8, wait), Err(Error::Timeout)));
+        assert!(matches!(replies(&[BUSY, 0xA002]).while_busy("waiting", 0x90C8, wait), Err(Error::Refused { what: "waiting", code: 0xA002 })));
+        assert!(replies(&[BUSY; 9]).patiently("asking", 0x1001, &[], None, wait).unwrap_err().is_busy());
+        // The first transaction of a session is 0.
+        assert!(matches!(says([container(RESPONSE, 0x2002, 0, &[])]).start(), Err(Error::Refused { what: "opening a session", code: 0x2002 })));
+    }
+
+    #[test]
+    fn what_it_refuses_is_told_in_words() {
+        let told = |code| Error::Refused { what: "releasing the shutter", code }.to_string();
+        assert_eq!(told(0x200C), "releasing the shutter: the camera refused, its card is full (0x200c)");
+        for (code, words) in [(0x2005, "does not know"), (0x200E, "protected"), (0x2013, "no card"), (BUSY, "busy"), (0xA00E, "too small a move"), (0xA101, "battery"), (0xA102, "not ready")] {
+            assert!(told(code).contains(words), "{code:#x}: {}", told(code));
+        }
+        assert!(told(0x2FFF).ends_with("refused, code 0x2fff"));
+    }
+
+    /// At the end, a refusal does not stop the rest, and the first is the one told.
+    #[test]
+    fn the_first_refusal_of_the_end_is_kept() {
+        let refused = |code| Err(Error::Refused { what: "ending", code });
+        let mut kept = Ok(());
+        assert!(go_on(&mut kept, refused(1)).is_ok() && go_on(&mut kept, refused(2)).is_ok() && go_on(&mut kept, Ok(())).is_ok());
+        assert!(matches!(kept, Err(Error::Refused { code: 1, .. })));
+        assert!(matches!(go_on(&mut Ok(()), Err(Error::Timeout)), Err(Error::Timeout)));
+    }
+
+    #[test]
+    fn makers_and_modes() {
+        assert!([NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID].into_iter().all(has_driver) && !has_driver(crate::EPSON_VID));
+        assert_eq!([1, 2, 3, 4, 0x8010].map(mode), ["M", "P", "A", "S", "0x8010"]);
+    }
+}

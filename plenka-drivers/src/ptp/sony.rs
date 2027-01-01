@@ -917,6 +917,40 @@ mod tests {
     }
 
     #[test]
+    fn modes_in_words() {
+        let of = |property: u32, v: u64, name: &str| {
+            let mut c = Sony::open(SonyCamera::with(|c| _ = c.settings.insert(property, v))).unwrap();
+            c.settings().unwrap().into_iter().find(|s| s.name == name).unwrap().value
+        };
+        assert_eq!([1, 2, 0x8004, 0x8005, 0x8006, 9].map(|v| of(FOCUS_MODE.into(), v, "focus")), ["manual", "AF-S", "AF-C", "AF-A", "DMF", "0x0009"]);
+        assert_eq!([1, 16, 17].map(|v| of(DESTINATION.into(), v, "pictures go to")), ["the computer", "the card", "the computer and the card"]);
+    }
+
+    /// Not ready yet, then ready; never ready; settings it refuses to tell.
+    #[test]
+    fn one_that_wakes_up() {
+        let mut c = Sony::open(SonyCamera::with(|c| c.unready = 2)).unwrap();
+        assert!(c.can_shoot() && c.writes);
+        let e = Sony::open(SonyCamera::with(|c| c.unready = u32::MAX)).err();
+        assert!(matches!(e, Some(Error::Refused { code: 0xA102, .. })));
+        c.live_view(true).unwrap();
+        c.ptp.bus.refuse = Some((GET_ALL, BUSY));
+        assert!(c.arrived().unwrap().is_empty(), "busy: asked again later");
+        c.ptp.bus.refuse = Some((GET_ALL, 0x2002));
+        assert!(matches!(c.arrived(), Err(Error::Refused { what: "reading its settings", code: 0x2002 })));
+        c.ptp.bus.refuse = Some((GET_OBJECT, 0x2002));
+        assert!(matches!(c.seen(), Err(Error::Refused { what: "live view", code: 0x2002 })));
+    }
+
+    #[test]
+    fn what_is_so_already_is_not_written() {
+        let mut c = Sony::open(SonyCamera::with(|c| _ = c.settings.remove(&EFFECT.into()))).unwrap();
+        c.set(Dial::Aperture, 560).unwrap();
+        assert!(!c.preview_exposure().unwrap(), "it has no such setting");
+        assert!(c.ptp.bus.written.is_empty());
+    }
+
+    #[test]
     fn damaged_answers_are_errors() {
         for cut in (0..3000).step_by(7) {
             let _ = Sony::open(SonyCamera::with(|c| c.wire.cut = Some(cut))).and_then(|mut c| {
