@@ -31,6 +31,9 @@ pub struct Replay {
     owed: usize,
     /// Registers whose values may differ: they follow from the image.
     pub free: Vec<u8>,
+    /// The program recorded reads registers more often than plenka: reads of
+    /// its own are passed over, never a write.
+    pub chatty: bool,
 }
 
 impl Replay {
@@ -62,7 +65,7 @@ impl Replay {
                 (at, item, times, last)
             })
             .collect();
-        Replay { items, now: Cell::new(0.0), images: VecDeque::new(), owed: 0, free: vec![] }
+        Replay { items, now: Cell::new(0.0), images: VecDeque::new(), owed: 0, free: vec![], chatty: false }
     }
 
     /// On to the first transfer `wanted` says, from `skip` transfers before.
@@ -90,6 +93,10 @@ impl Replay {
 
     fn next(&mut self, asked: &str, same: impl Fn(&Item) -> bool) -> Result<Item> {
         self.signals_passed();
+        while self.chatty && matches!(self.items.front(), Some((_, i @ Item::In(..), ..)) if !same(i)) {
+            self.items.pop_front();
+            self.signals_passed();
+        }
         let Some((at, item, times, last)) = self.items.front_mut() else { return Err(Error::Invalid(format!("{asked}: the recording is over"))) };
         if !same(item) {
             return Err(Error::Invalid(format!("{asked} where the recording has {item:02x?} at {at} ms")));
@@ -224,7 +231,7 @@ mod tests {
         let lights = 1 + m.infrared as usize;
         let short = |black: u16| line(SHORT_PIXELS, [black; 3], LIT).repeat(lights);
         let block = |light| line(m.pixels, [light; 3], [light; 3]).repeat(SHADING_LINES * lights);
-        VecDeque::from([short(2500), short(5100), line(SENSOR_PIXELS, [0; 3], [35000; 3]).repeat(lights), short(5000), short(10000), block(600), block(60000)])
+        VecDeque::from([short(2500), short(5100), line(m.sensor, [0; 3], [35000; 3]).repeat(lights), short(5000), short(10000), block(600), block(60000)])
     }
 
     #[test]
@@ -240,6 +247,13 @@ mod tests {
     /// not done here.
     fn a_scan(text: &str, dpi: u32, infrared: bool) {
         let mut c = of_135i(text);
+        c.bus.chatty = dpi == 7200;
+        // Two writes of that unit's program are not the sequence's: a bit of
+        // reg 0x35 whenever it finds it set, and its red gain a step lower
+        // before the pass, at every resolution.
+        for own in [vec![0x35, 0xBB], vec![0x51, 0x02, 0x5D, 0x00, 0x5E, 0x2F]] {
+            c.bus.items.retain(|i| i.1 != Item::Out(0x83, 0, own.clone()));
+        }
         c.bus.now.set(300.0);
         c.sequence(Chip::start_i).unwrap();
         if !infrared {
@@ -257,8 +271,11 @@ mod tests {
             true
         }).unwrap());
         assert_eq!(bytes, m.lines * m.line_bytes());
-        // The program's quit begins with the lamp and the standby bit.
-        c.bus.seek(1, |d, _| d.len() == 2 && d[0] == 0x32 && d[1] & 0x02 == 0);
+        // The program's quit begins with the lamp and the standby bit, which
+        // is ours too after 7200 dpi.
+        let first = if dpi == 7200 { 0x31 } else { 0x32 };
+        let reads = if dpi == 7200 { 2 } else { 1 };
+        c.bus.seek(reads, |d, _| d.len() == 2 && d[0] == first && (first == 0x31 || d[1] & 0x02 == 0));
         c.sequence(Chip::eject_i).unwrap();
     }
 
@@ -270,6 +287,12 @@ mod tests {
     #[test]
     fn a_scan_of_a_135i_at_1200_dpi_as_recorded() {
         a_scan(include_str!("testdata/of135i-1200.txt"), 1200, false);
+    }
+
+    /// Both rows of the sensor: 4.6 GB, here in blank reads of eight lines.
+    #[test]
+    fn a_scan_of_a_135i_at_7200_dpi_as_recorded() {
+        a_scan(include_str!("testdata/of135i-7200.txt"), 7200, false);
     }
 
     #[test]

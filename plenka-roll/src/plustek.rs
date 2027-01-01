@@ -49,12 +49,27 @@ pub fn a_frame(model: OpticFilm) -> AreaMm {
     if model == OpticFilm::Of8200i { (1.0, 1.0, 34.0, 23.0) } else { (6.0, 26.0, 24.0, 36.0) }
 }
 
+/// Whether a scan that takes `room` bytes has the `free` mebibytes for it, where
+/// they are known, and some for the rest.
+fn fits(room: u64, free: Option<u64>) -> plenka_drivers::Result<()> {
+    let gb = |bytes: u64| bytes as f64 / 1e9;
+    match free.map(|mb| mb << 20) {
+        Some(free) if room / 8 * 9 > free => Err(plenka_drivers::Error::Invalid(format!(
+            "the scan of the whole holder takes {:.1} GB of memory at this resolution, and {:.1} GB are free: close other programs, or scan at a lower resolution",
+            gb(room),
+            gb(free)
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// An OpticFilm that takes the resolutions the other scanners do.
 pub struct Film<B: Bus>(pub Plustek<B>);
 
 impl<B: Bus> Scanner for Film<B> {
     fn check(&self, req: &ScanRequest, ice: bool) -> plenka_drivers::Result<()> {
-        check(self.0.model, req, ice)
+        check(self.0.model, req, ice)?;
+        fits(self.0.room(req.resolution, ice)?, crate::perf::available_mb())
     }
 
     /// Three quarters of full scale is open light; film passes less.
@@ -63,12 +78,14 @@ impl<B: Bus> Scanner for Film<B> {
     }
 
     fn scan_image(&mut self, req: &ScanRequest, progress: Progress<'_>) -> plenka_drivers::Result<Option<Image>> {
+        self.check(req, false)?;
         let image = self.0.scan_image(&native(self.0.model, req, false)?, progress)?;
         let image = if req.color == ColorFormat::Gray16 { image.map(on_gray) } else { image };
         Ok(image.map(|i| at_resolution(i, req.resolution)))
     }
 
     fn scan_ice(&mut self, req: &ScanRequest, ir_color: ColorFormat, lite: bool, progress: Progress<'_>) -> plenka_drivers::Result<Option<(Image, Image)>> {
+        self.check(req, true)?;
         let images = self.0.scan_ice(&native(self.0.model, req, true)?, ir_color, lite, progress)?;
         Ok(images.map(|(rgb, ir)| {
             let ir = at_resolution(ir, req.resolution);
@@ -112,6 +129,13 @@ mod tests {
     use crate::scanning::{check_areas, frame_request, preview, scan_batch, scan_frames_args};
     use crate::testutil::tmp_dir;
     use plenka_drivers::plustek::simulator::{Place, Sim, World};
+
+    #[test]
+    fn a_scan_that_memory_has_no_room_for_is_refused() {
+        assert!(fits(0, Some(0)).is_ok() && fits(4 << 30, None).is_ok() && fits(4 << 30, Some(4608)).is_ok());
+        let e = fits(4_600_000_000, Some(4096)).unwrap_err().to_string();
+        assert!(e.contains("4.6 GB") && e.contains("4.3 GB are free"), "{e}");
+    }
 
     /// The six windows of the holder of a 135 with negatives in them.
     fn negatives(x: f64, y: f64) -> f64 {

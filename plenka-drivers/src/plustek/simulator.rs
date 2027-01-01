@@ -505,6 +505,9 @@ mod tests {
             let img = s.scan_image(&request(600, None), &mut |_, _| true).unwrap().unwrap();
             assert_eq!((img.width, img.height), (876, 6033));
             shows_the_film(&img, true, 0.0);
+            // Memory for the whole holder, but for the pass held.
+            let held = 876 * 6033 * 6;
+            assert_eq!([(600, false), (7200, false), (3600, true)].map(|(r, ice)| s.room(r, ice).unwrap()), [0, 10512 * 72389 * 6 - held, 5256 * 36175 * 8 - held]);
             assert!(s.scan_image(&request(300, None), &mut |_, _| true).unwrap().is_some());
             assert!(s.eject().unwrap());
             let (asked, mut does) = person(&w, signal);
@@ -625,9 +628,11 @@ mod tests {
         ] {
             assert!(refused(Of135, &wrong, false).contains("cannot do this"));
         }
+        assert!(Of135i.check(&request(7200, good.area), false).is_ok());
+        assert!(refused(Of135i, &request(7200, None), true).contains("3600 dpi at most with infrared"));
         // Resolutions that divide a pass'.
         assert_eq!([100, 250, 300, 800, 1000, 2400].map(|r| Of135.native(r, false).unwrap()), [100, 300, 300, 900, 1200, 3600]);
-        assert_eq!([100, 1800, 2400].map(|r| Of135i.native(r, false).unwrap()), [100, 1800, 3600]);
+        assert_eq!([100, 1800, 2400, 4800].map(|r| Of135i.native(r, false).unwrap()), [100, 1800, 3600, 7200]);
         assert_eq!([2400, 4800].map(|r| Of8200i.native(r, false).unwrap()), [2400, 7200]);
         assert_eq!([OpticFilm::of(0x1422), OpticFilm::of(0x181F)], [Some(Of135), None]);
     }

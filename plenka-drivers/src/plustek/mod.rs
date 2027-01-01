@@ -71,7 +71,7 @@ pub enum OpticFilm {
     Of8200i,
 }
 
-/// The finest pass of a holder.
+/// The finest pass of a holder with one row of the sensor.
 const HOLDER_DPI: u32 = 3600;
 /// The byte of a holder pushed in.
 const PUSHED: u8 = 0x08;
@@ -188,6 +188,27 @@ fn within(plane: &Plane, area: Option<(f64, f64, f64, f64)>, (x0, y0): (f64, f64
         return Err(Error::Invalid("the area lies outside what the scanner sees".into()));
     }
     Ok((l, t, r - l, b - t))
+}
+
+/// How the lines of a pass over the holder lie.
+fn holder_lay(kind: Kind, (dpi, kept): (u32, u32), pixels: usize) -> Lay {
+    let row = (12 * dpi / HOLDER_DPI) as usize;
+    // The width of a 135's lines is the sensor's whatever the lines'.
+    let sensor = if kind == Kind::Of135 { HOLDER_DPI } else { dpi };
+    Lay {
+        pixels,
+        across: (sensor / kept) as usize,
+        along: (dpi / kept) as usize,
+        flip: true,
+        late: [2 * row, row, 0],
+        // With both rows, the even pixels see the film 4 lines before the
+        // others.
+        comb: if dpi > HOLDER_DPI { 4 } else { 0 },
+        comb_first: false,
+        // The preview of a 135 begins 8.1 lines late.
+        before: if (kind, dpi) == (Kind::Of135, 300) { (8.1 * kept as f64 / 300.0).round() as usize } else { 0 },
+        gray: false,
+    }
 }
 
 /// A pass of the holder, for the frames cut from it.
@@ -420,25 +441,38 @@ impl<B: Bus> Plustek<B> {
         Levels::linear(kind)
     }
 
+    /// The kind of a scanner that draws the holder in.
+    fn kind(&self) -> Option<Kind> {
+        match self.model {
+            OpticFilm::Of135 => Some(Kind::Of135),
+            OpticFilm::Of135i => Some(Kind::Of135i),
+            OpticFilm::Of8200i => None,
+        }
+    }
+
+    /// Whether the pass kept is good for a frame at `resolution`.
+    fn good(&self, resolution: u32, ice: bool) -> bool {
+        self.kept.as_ref().is_some_and(|k| k.color.resolution == resolution && (!ice || k.infrared.is_some()))
+    }
+
+    /// The bytes of memory that a scan at `resolution` takes more than is
+    /// held: the whole holder's, 4.6 GB at 7200 dpi.
+    pub fn room(&self, resolution: u32, ice: bool) -> Result<u64> {
+        let (Some(kind), (dpi, kept)) = (self.kind(), self.model.pass_for(resolution, ice)?) else { return Ok(0) };
+        if self.good(kept, ice) {
+            return Ok(0);
+        }
+        let m = Shape::new(kind, dpi, ice);
+        let (w, h) = Stack::size(&holder_lay(kind, (dpi, kept), m.pixels), if ice { m.lines / 2 } else { m.lines });
+        let held = self.kept.as_ref().map_or(0, |k| (k.color.data.len() + k.infrared.as_ref().map_or(0, |i| i.data.len())) * 2);
+        Ok((w * h * if ice { 8 } else { 6 }).saturating_sub(held) as u64)
+    }
+
     /// One pass over the whole holder at `dpi`, averaged to `kept`; `None`
     /// when it was cancelled.
     fn holder_pass(&mut self, kind: Kind, (dpi, kept): (u32, u32), infrared: bool, progress: Progress<'_>) -> Result<Option<Kept>> {
         let m = self.next_pass(kind, dpi, infrared)?;
-        let row = (12 * dpi / HOLDER_DPI) as usize;
-        // The width of a 135's lines is the sensor's whatever the lines'.
-        let sensor = if kind == Kind::Of135 { HOLDER_DPI } else { dpi };
-        let lay = Lay {
-            pixels: m.pixels,
-            across: (sensor / kept) as usize,
-            along: (dpi / kept) as usize,
-            flip: true,
-            late: [2 * row, row, 0],
-            comb: 0,
-            even_first: true,
-            // The preview of a 135 begins 8.1 lines late.
-            before: if (kind, dpi) == (Kind::Of135, 300) { (8.1 * kept as f64 / 300.0).round() as usize } else { 0 },
-            gray: false,
-        };
+        let lay = holder_lay(kind, (dpi, kept), m.pixels);
         let lines = if infrared { m.lines / 2 } else { m.lines };
         let mut color = Stack::new(lay, lines);
         // An infrared line comes before its color line, a pair late.
@@ -479,7 +513,7 @@ impl<B: Bus> Plustek<B> {
             // Red comes first.
             late: [0, row, 2 * row],
             comb: if window.dpi == carriage::SENSOR_DPI { 4 } else { 0 },
-            even_first: window.first.is_multiple_of(2),
+            comb_first: window.first.is_multiple_of(2),
             before: 0,
             gray: infrared,
         };
@@ -502,14 +536,9 @@ impl<B: Bus> Plustek<B> {
         if kept != req.resolution {
             return Err(Error::Invalid(format!("{} dpi: scan at {kept} dpi and reduce", req.resolution)));
         }
-        let kind = match self.model {
-            OpticFilm::Of135 => Kind::Of135,
-            OpticFilm::Of135i => Kind::Of135i,
-            OpticFilm::Of8200i => return self.scan_window(req, pass, ice, progress),
-        };
+        let Some(kind) = self.kind() else { return self.scan_window(req, pass, ice, progress) };
         // Every frame of a batch is cut from one pass; a preview is a new one.
-        let good = |k: &Kept| k.color.resolution == kept && (!ice || k.infrared.is_some());
-        if req.area.is_none() || !self.kept.as_ref().is_some_and(good) {
+        if req.area.is_none() || !self.good(kept, ice) {
             self.kept = None;
             self.kept = self.holder_pass(kind, (pass, kept), ice, progress)?;
         }
@@ -554,5 +583,33 @@ impl<B: Bus> Scanner for Plustek<B> {
     /// The infrared is on 16 bits, whatever `ir_color`.
     fn scan_ice(&mut self, req: &ScanRequest, _ir_color: ColorFormat, _lite: bool, progress: Progress<'_>) -> Result<Option<(Image, Image)>> {
         Ok(self.scan(req, true, progress)?.and_then(|(image, ir)| Some((image, ir?))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A slanted line on the film seen by both rows of a 135i's sensor comes
+    /// out straight, each color with it.
+    #[test]
+    fn both_rows_of_the_sensor_make_one_image() {
+        let lay = holder_lay(Kind::Of135i, (7200, 7200), 12);
+        assert_eq!((lay.late, lay.comb), ([48, 24, 0], 4));
+        let film = |x: usize, y: usize, c: usize| (300 * y + 20 * x + 5 * c) as u16;
+        let mut s = Stack::new(lay, 90);
+        for y in 0..90usize {
+            // A pixel sees at line y what lies `late` lines before.
+            let line: Vec<u8> = (0..36).flat_map(|i| {
+                let (x, c) = (i / 3, i % 3);
+                film(x, y.saturating_sub(lay.late[c] + 4 * (x % 2)), c).to_le_bytes()
+            }).collect();
+            s.add(&line);
+        }
+        let p = s.done(7200);
+        assert_eq!((p.width, p.height), (12, 90 - 52));
+        for (i, v) in p.data.iter().enumerate() {
+            assert_eq!(*v, film(11 - i / 3 % 12, i / 36, i % 3), "{i}");
+        }
     }
 }
