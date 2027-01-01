@@ -1,0 +1,2 @@
+# The recordings the tests replay: the same bytes on Windows, where Git may end lines by CR LF.
+**/testdata/*.txt text eol=lf
