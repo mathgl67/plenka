@@ -71,9 +71,9 @@ keys then act on all of them:
   [their own](signatures.md#borders), in place of the roll's;
 - **Delete…**: asked once for all of them.
 
-The panel then edits them, and turns amber: their numbers take the place of
-**The whole roll**, and a setting you change gets the same value on each of them.
-Back to one frame selected, it edits the whole roll again. The crop, its angle and
+The panel edits what is selected, one frame or several, and turns amber: their
+numbers take the place of **The whole roll**, and a setting you change gets the same
+value on each of them. With none selected, it edits the whole roll again. The crop, its angle and
 its perspective stay the active frame's. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the change on all
 of them.
 

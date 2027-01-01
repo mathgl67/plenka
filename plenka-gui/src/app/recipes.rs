@@ -244,7 +244,7 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     let mut px = r.size.unwrap_or(1920);
-                    let drag = ui.add_enabled(on, egui::DragValue::new(&mut px).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id);
+                    let drag = ui.add_enabled(on, egui::DragValue::new(&mut px).custom_parser(crate::app::typed_number).range(16..=20000).speed(10).suffix(" px")).labelled_by(check.id);
                     if drag.changed() {
                         r.size = Some(px);
                     }

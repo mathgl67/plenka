@@ -6,8 +6,8 @@ preset of contrast and one of grain go together.
 
 ## Use one
 
-1. Go where what it is for is set: the **sheet** for the whole roll, or for the
-   frames selected there; **Frame** for one alone.
+1. Go where what it is for is set: the **sheet**, for the frames selected
+   there, or for the whole roll when none is; **Frame** for one alone.
 2. **Presets**, then its name. The settings it holds show under the pointer;
    the first line of the menu says what it will change.
 

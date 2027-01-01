@@ -5,13 +5,15 @@ grand](frame-view.md) : l'histogramme, puis les réglages, par groupe.
 
 ## Les réglages du rouleau et ceux d'une vue
 
-L'endroit où vous êtes dit à qui sont les réglages, et le panneau l'écrit sous
-son titre :
+La sélection dit à qui sont les réglages, et le panneau l'écrit sous son titre :
 
-- sur la **planche**, **Tout le rouleau** : ce que font toutes les vues ;
-- [plusieurs vues sélectionnées](light-table.md#plusieurs-vues-à-la-fois), ces vues ;
-- sur une [vue en grand](frame-view.md), ou avec un outil, **Vue N seule** : ce
-  qu'elle fait autrement.
+- aucune vue sélectionnée, **Tout le rouleau** : ce que font toutes les vues ;
+- une vue sélectionnée sur la planche, ou [en grand](frame-view.md), **Vue N seule** : ce
+  qu'elle fait autrement ;
+- [plusieurs vues sélectionnées](light-table.md#plusieurs-vues-à-la-fois), ces vues.
+
+Pour revenir au rouleau entier, sur la [planche](light-table.md) : **Tout le rouleau** en haut
+du panneau, <kbd>Échap</kbd>, ou un clic à côté des vues.
 
 Le panneau est en ambre quand ce ne sont pas ceux de tout le rouleau. Une ligne
 sous l'histogramme dit, pour le rouleau, la taille de l'image et les vues
@@ -109,5 +111,5 @@ n'importe quel réglage) ; <kbd>Alt</kbd>+<kbd>Gauche</kbd> et
 alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau
 (dans la vue en grand, <kbd>Haut</kbd> et <kbd>Bas</kbd> seules), et
 <kbd>Retour arrière</kbd> le remet.
-La molette sur le réglage actif fait de même. Voir [Clavier et
+La molette sur un réglage fait de même avec <kbd>Ctrl</kbd> enfoncée. Voir [Clavier et
 souris](keyboard.md).

@@ -18,7 +18,7 @@ lit at a time, and the panel on the right is that step's:
 | **Export** | [write the positives](export.md) |
 
 Under its title, the panel says whose it is: **The whole roll**, or, in amber,
-the frames it is about. The step decides: nothing to switch.
+the frames it is about. The selection decides: a frame selected, its own; none, the whole roll's.
 
 A number on **Scan** or **Export** is the work under way there: go on with
 another step meanwhile.

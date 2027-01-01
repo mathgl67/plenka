@@ -75,9 +75,10 @@ sélectionnée et les touches agissent alors sur toutes :
   [les leurs](signatures.md#bordures), à la place de celles du rouleau ;
 - **Supprimer…** : une seule confirmation pour toutes.
 
-Le panneau les règle alors, et passe en ambre : leurs numéros prennent la place de
-**Tout le rouleau**, et un réglage que vous changez prend la même valeur sur chacune. De
-retour à une seule vue sélectionnée, il règle à nouveau le rouleau entier. Le recadrage, son angle et
+Le panneau règle ce qui est sélectionné, une vue ou plusieurs, et passe en ambre :
+leurs numéros prennent la place de **Tout le rouleau**, et un réglage que vous changez
+prend la même valeur sur chacune. Sans vue sélectionnée, il règle à nouveau le rouleau
+entier. Le recadrage, son angle et
 sa perspective restent ceux de la vue active. <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule le
 changement sur toutes.
 

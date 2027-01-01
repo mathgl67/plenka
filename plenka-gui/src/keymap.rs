@@ -131,7 +131,7 @@ pub mod place {
     pub const FRAME: u8 = VIEW | CROP | MASKS | RETOUCH | LINES | PRINT;
     pub const ROLL: u8 = TABLE | FRAME;
     /// Where the side panel shows the settings, not a tool's.
-    pub const SETTINGS: u8 = TABLE | VIEW | CROP;
+    pub const SETTINGS: u8 = TABLE | VIEW;
     pub const ANY: u8 = ROLL | SCAN;
 }
 use place::*;
@@ -334,7 +334,7 @@ const SECTIONS: &[Section] = &[
         title: "Print",
         at: PRINT,
         rows: &[
-            named(PRINT, &[(Act::Darker, &[key(Key::ArrowUp)]), (Act::Lighter, &[key(Key::ArrowDown)])], "Up, Down", "a step more exposure, darker; a step less"),
+            named(PRINT, &[(Act::Lighter, &[key(Key::ArrowUp)]), (Act::Darker, &[key(Key::ArrowDown)])], "Up, Down", "a step less exposure, lighter; a step more, darker"),
             row(PRINT, &[(Act::Harder, &[key(Key::PageUp)]), (Act::Softer, &[key(Key::PageDown)])], "half a grade harder, softer (black and white)"),
         ],
     },
@@ -395,7 +395,7 @@ const SECTIONS: &[Section] = &[
                 "exposure, contrast, black point, white point, saturation active (or click a setting's name)",
             ),
             named(
-                VIEW | CROP,
+                VIEW,
                 &[(Act::SettingUp, &[key(Key::ArrowUp)]), (Act::SettingDown, &[key(Key::ArrowDown)]), (Act::SettingUpFine, &[shift(Key::ArrowUp)]), (Act::SettingDownFine, &[shift(Key::ArrowDown)])],
                 "Up, Down",
                 "move the active setting a step, in the frame view; with Shift, a fine step",
@@ -414,7 +414,7 @@ const SECTIONS: &[Section] = &[
             named(SETTINGS, &[(Act::SettingBefore, &[alt(Key::ArrowLeft)]), (Act::SettingAfter, &[alt(Key::ArrowRight)])], "Alt+Left, Right", "the previous, the next setting active"),
             row(SETTINGS, &[(Act::SettingDefault, &[key(Key::Backspace)])], "the active setting back to its default (a frame's: to the roll's)"),
             row(SETTINGS, &[(Act::Pipette, &[key(Key::I)])], "the pipette in the frame view: what should be black; again: white, then gray"),
-            note(SETTINGS, "wheel", "on the active setting: move it a step (Shift: a fine step); with Ctrl, on any setting; elsewhere: scroll"),
+            note(SETTINGS, "wheel", "scroll; with Ctrl, over a setting: move it a step (also with Shift: a fine step)"),
             note(SETTINGS, "double-click", "on a setting's name or slider: back to its default"),
         ],
     },

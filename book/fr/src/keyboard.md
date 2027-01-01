@@ -88,7 +88,7 @@ Dans un outil :
 |---|---|
 | <kbd>O</kbd> | recadrage : le repère suivant (tiers, nombre d'or, spirale, diagonales, grille, aucun), <kbd>Maj</kbd>+<kbd>O</kbd> tourne la spirale ; masques : celui choisi en rouge ; retouche : les contours |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Maj</kbd>+molette | un pinceau ou un trait plus petit, plus grand |
-| <kbd>Haut</kbd>, <kbd>Bas</kbd> | tirage : un pas de pose en plus, plus sombre ; un pas en moins |
+| <kbd>Haut</kbd>, <kbd>Bas</kbd> | tirage : un pas de pose en moins, plus clair ; un pas en plus, plus sombre |
 | <kbd>Page préc.</kbd>, <kbd>Page suiv.</kbd> | tirage : un demi-grade plus dur, plus doux (noir et blanc) |
 | <kbd>X</kbd> | retouche : une autre source |
 | <kbd>P</kbd> | recadrage : [les lignes de la perspective](crop.md#redresser-un-bâtiment), tracées le long de ce qui devrait être vertical ou horizontal |
@@ -108,9 +108,11 @@ Dans un outil :
 
 ## La souris
 
-- La **molette sur le réglage actif** le change d'un pas par cran
-  (<kbd>Maj</kbd> : un pas fin) ; <kbd>Ctrl</kbd>+molette, n'importe quel
-  réglage. Ailleurs, elle fait défiler le panneau.
+- <kbd>Ctrl</kbd>+**molette sur un réglage** le change d'un pas par cran
+  (avec <kbd>Maj</kbd> aussi : un pas fin). Seule, la molette fait défiler le
+  panneau, où que soit le pointeur.
+- Un **clic sur le nombre d'un réglage** permet de le taper, avec un point ou
+  une virgule ; <kbd>Entrée</kbd> termine.
 - Un **double-clic sur le nom d'un réglage ou sur son curseur** le remet
   à sa valeur par défaut (celui d'une vue : à celle du rouleau).
 - Un **clic droit sur une vue** de la planche ou du bandeau de film

@@ -26,8 +26,8 @@ dans le menu **Afficher** (ou <kbd>F6</kbd>) le masque, pour une vue plus grande
 fenêtre en plein écran.
 
 Les réglages sont alors ceux de **cette vue seule**, et le panneau passe en
-ambre. Pour changer ce que toutes partagent, revenez à la
-[planche](settings-panel.md#les-réglages-du-rouleau-et-ceux-dune-vue).
+ambre. Pour changer ce que toutes partagent, revenez à la planche et
+[ne sélectionnez aucune vue](settings-panel.md#les-réglages-du-rouleau-et-ceux-dune-vue).
 
 ## Les outils
 
@@ -55,13 +55,14 @@ négatif, chacun ramène au positif.
 |---|---|
 | **‹** **›** | la vue précédente, la suivante |
 | **Positif**, **Négatif** (<kbd>N</kbd>), **Avant/après** (<kbd>A</kbd>) | l'image, le scan avec [la place du recadrage](crop.md#voir-où-est-tombé-le-recadrage-automatique), ou [les deux côtés de vos changements](#comparer) |
-| **Ajuster**, **100%** | la vue entière, ou un pixel pour un pixel |
+| **Entière**, **100%** | la vue entière, ou un pixel pour un pixel |
 | **Afficher** | ce qu'on voit avec l'image, chacun avec sa touche : |
 | – **Bandeau de film** (<kbd>F6</kbd>) | les vues du rouleau |
 | – **Écrêtage** (<kbd>J</kbd>) | [là où l'image est écrêtée](#écrêtage-et-valeurs) |
 | – **Poussières** (<kbd>D</kbd>) | [ce que le nettoyage infrarouge répare](dust.md#voir-ce-qui-est-réparé) |
 | – **Fond** (<kbd>F9</kbd>) | [gris, noir ou blanc](#le-fond) |
 | – **Comparer à partir d'ici** | [un nouvel « avant »](#comparer) |
+| les icônes (**Actions** dans une petite fenêtre) | tourner, mettre en miroir, réinitialiser, écarter ou supprimer la vue, comme sur la [planche](light-table.md#plusieurs-vues-à-la-fois) |
 
 La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 
@@ -72,7 +73,7 @@ La [pipette](tone.md#points-noir-et-blanc--la-pipette) s'utilise ici aussi.
 | molette | zoomer autour du pointeur |
 | glisser, ou <kbd>Espace</kbd>+glisser | déplacer l'image |
 | double-clic, **100%**, <kbd>Z</kbd> | un pixel de l'image par pixel de l'écran |
-| **Ajuster**, <kbd>F</kbd> | l'image entière |
+| **Entière**, <kbd>F</kbd> | l'image entière |
 | <kbd>+</kbd> <kbd>-</kbd> | zoomer, dézoomer |
 | <kbd>Gauche</kbd> <kbd>Droite</kbd>, **‹** **›** | vue précédente, suivante |
 | un clic dans le bandeau de film | cette vue |

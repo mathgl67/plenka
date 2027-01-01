@@ -39,4 +39,7 @@ With the D750, then the X-T3 (its aperture ring on A).
 
 ## On the computer
 
+- [ ] On the sheet, one frame selected: the panel sets that frame, and **Whole roll** (Tout le
+      rouleau) or Escape goes back to the roll. It suits over a whole roll's work.
+- [ ] A number typed in the settings, with a comma; the wheel over the panel scrolls it.
 - [ ] **Import pictures…** with JPEGs or TIFFs from a lab.

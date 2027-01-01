@@ -21,7 +21,7 @@ cargo test                                   # all crates
 cargo test -p plenka-filmscan midtone        # one test (substring of its name)
 cargo test -p plenka-roll rendering_is_unchanged   # golden hashes of a synthetic roll
 cargo test -p plenka-roll detection_on_the_sample  # frame detection on the captures/ previews
-cargo test --release -p plenka-gui shots -- --ignored   # pictures of the interface in target/plenka-gui-shots/
+cargo test --release -p plenka-gui shots -- --ignored --test-threads=1   # pictures of the interface in target/plenka-gui-shots/
 cargo test --release -p plenka-filmscan kernel_speed -- --ignored --nocapture   # filter times (PLENKA_SIMD=scalar to compare)
 cargo clippy --all-targets                   # keep it warning-free
 cargo build -p plenka-gui --no-default-features   # without the graphics card (feature `gpu`)

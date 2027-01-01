@@ -25,7 +25,7 @@ La correction est écrite sous le grade.
 
 | | |
 |---|---|
-| <kbd>Haut</kbd>, <kbd>Bas</kbd> | un pas plus sombre, un pas plus clair |
+| <kbd>Haut</kbd>, <kbd>Bas</kbd> | un pas plus clair, un pas plus sombre |
 | <kbd>Page préc.</kbd>, <kbd>Page suiv.</kbd> | un demi-grade plus dur, plus doux |
 | **Comme le rouleau** | revenir à l'exposition et au contraste du rouleau : 0 stop |
 | <kbd>Échap</kbd> | ranger la bande, puis l'outil |

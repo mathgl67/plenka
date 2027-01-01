@@ -170,6 +170,14 @@ fn unfold(h: &mut Harness<'_, App>, groups: &[&str]) {
     }
 }
 
+/// To the sheet, no frame selected: the roll's settings.
+fn to_the_roll(h: &mut Harness<'_, App>) {
+    go(h, Step::Sheet);
+    h.state_mut().select_none();
+    h.run_steps(2);
+    assert_eq!(h.state().panel.target, Target::Roll);
+}
+
 /// Go to `step`, as its button in the left column does.
 fn go(h: &mut Harness<'_, App>, step: Step) {
     let ctx = h.ctx.clone();

@@ -83,7 +83,7 @@ repository's `CLAUDE.md`.
   export's link;
   `selection.rs` (`selected`, the active frame, and `also`, those selected
   with it: `selection()`; clicks as `Click`, `selection_bar`, the sheet's part of the bar,
-  as high whatever is selected: `selecting_a_frame_moves_nothing`;
+  as high whatever is selected: `selecting_a_frame_moves_nothing`; `actions`, what is done to frames, the frame view's too, as icons or, without room, a menu;
   `spread` gives the others what changed in the active frame's own
   settings, but `picture` and `angle`; a new action on a frame takes
   `selection()`; `reject_frames`, X: the frame's `reject`, no render;
@@ -98,9 +98,9 @@ repository's `CLAUDE.md`.
   and white points and of the curve; the presets: `presets_menu`, `lay_preset`, a
   `save()` before and after it: one step for undo, `of_use`: what the film and
   the target take, `Draft`, the window that saves one, `presets_window`; the roll's or the selected frame's settings,
-  `Target`: `follow_target` alone sets it, from the step: the roll's on the sheet,
-  the frames' when several are selected, the frame's when it is large, but while the
-  pipette picks for the roll (`picks_for_the_roll`); the panel is amber for a frame;
+  `Target`: `follow_target` alone sets it, from the selection: the frames' selected, at
+  every step, the roll's when none is, or while the
+  pipette picks for it (`picks_for_the_roll`; `close_view` then selects none); the panel is amber for a frame;
   `roll_line`, `frame_line`, `several_line` under it, one line
   each (`the_sliders_stay_where_they_are`), then `filter_line`;
   `set_apart`: what makes a frame differ (a turn alone does not), `apart_text`
@@ -113,7 +113,7 @@ repository's `CLAUDE.md`.
   the foot of the panel, `setting_help`: the setting the pointer rests on
   (`Foot`, `explained`), else the active one, and its `page` of the guide; a
   new setting is given one there; each
-  number's step in `Kind::Number`, for the keys and the wheel,
+  number's step in `Kind::Number`, for the keys and Ctrl+wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export step:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
   roll's signature and border (`Mark`), the files that have them (`files_with`),
@@ -224,7 +224,7 @@ repository's `CLAUDE.md`.
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
   densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
-  alike (`shifted`), also by the wheel and the keys (`step_setting`).
+  alike (`shifted`), also by Ctrl+wheel and the keys (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
@@ -326,7 +326,7 @@ repository's `CLAUDE.md`.
   panel made narrower) edits `roll.toml` through `roll::RollFile`
   (`toml_edit`: comments, order and untouched values kept).
 - **`scan.rs`:** the Scan screen (`controls`: five steps, `step` the one to do
-  now, alone in the accent; without a roll, the first alone unfolded; `foot`, pinned under them:
+  now, alone in the accent; without a roll, the first alone; `foot`, pinned under them:
   the Scan button, the progress, how it ended): `work::scan_preview` then
   `work::scan_frames` (both on `scanning::preview`/`scan_batch`) into
   the roll open (`set_folder`, from `App::open`: no folder of its own; a
@@ -387,7 +387,8 @@ repository's `CLAUDE.md`.
   once a frame; it takes Enter, Space and the arrows (`keymap::count`), the
   other keys still act, unless a text is typed (`text_edit_focused`).
 - **Keys:** a slider gives the keyboard back after a drag
-  (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
+  (`pointer_slider`), else egui gives it the arrows; not after a click, which is its
+  number's, to be typed. Every `DragValue` and `Slider` takes `typed_number`: a comma is a point. `canvas` (rects.rs)
   takes + - F 1 and Space+drag itself.
 - **Tests:** `app/tests/`, a file by theme (`steps`, `crop`, `export`…), what
   they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`
@@ -395,7 +396,8 @@ repository's `CLAUDE.md`.
   clicks through the settings. `shots` (ignored) renders the window with
   wgpu to `target/plenka-gui-shots/{en,fr}/*.png`, without a compositor. It uses
   the roll in `PLENKA_GUI_ROLL`, else a synthetic one:
-  `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored`.
+  `PLENKA_GUI_ROLL=dir cargo test --release -p plenka-gui shots -- --ignored --test-threads=1`
+  (one at a time: the language is the program's).
   `perspective_shot` (ignored) makes the guide's picture of the perspective
   (`book/PHOTOS.md`). Look at these PNGs after a change to the interface.
 - **Sliders** go through `slider()` (`SliderClamping::Edits`). egui's

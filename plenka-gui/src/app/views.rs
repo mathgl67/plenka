@@ -7,7 +7,7 @@
 use crate::icons::{self, Icon};
 use crate::look::{self, over};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, keys_of, place, Act};
 use super::export::Mark;
 use super::crop::Bend;
 use super::selection::Click;
@@ -469,6 +469,9 @@ pub(super) const THUMBS: (f32, f32) = (100.0, 480.0);
 /// How much + and - change the frames' size on the sheet.
 const THUMB_STEP: f32 = 1.25;
 
+/// The room the actions' icons take in the bar, points.
+const ACTIONS: f32 = 220.0;
+
 /// The Show menu: open until a click beside it, each choice is seen on the
 /// pictures.
 pub(super) fn show_menu(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
@@ -524,6 +527,8 @@ impl App {
             self.show_strip(None);
         } else if self.printing() {
             self.open_print(false);
+        } else if !self.view.look.scan && (self.view.has(Tool::Ring) || self.view.has(Tool::Compare)) {
+            self.view.tool = Tool::None;
         } else {
             self.close_view();
         }
@@ -664,6 +669,14 @@ impl App {
                 ui.close();
             }
         });
+        // What the sheet does to frames, without going back to it.
+        let (all, part) = (self.selection(), self.place() == place::VIEW);
+        if ui.available_size_before_wrap().x > ACTIONS {
+            ui.separator();
+            self.action_icons(ui, &all, part);
+        } else {
+            self.action_menu(ui, &all, part);
+        }
         if clips && self.pressed(&ctx, Act::Clipping) {
             self.show_clipping(!self.view.clipping);
         }
@@ -1064,10 +1077,16 @@ impl App {
         self.view.look = Look::default();
         self.follow_target();
     }
-    /// Back to the sheet.
+    /// Back to the sheet; no frame selected if the pipette was picking for the
+    /// roll: its settings again.
     pub(super) fn close_view(&mut self) {
+        let of_roll = self.picks_for_the_roll();
         self.view.open = false;
         self.view.last = self.selected;
+        if of_roll {
+            self.view.put_down_pick();
+            self.select_none();
+        }
         self.leave_tools();
         self.follow_target();
     }
@@ -1284,6 +1303,9 @@ impl App {
         if let Some(strokes) = strokes.filter(|_| !peek) {
             self.edit_strokes(ui, i, strokes, &resp, &painter, img);
         }
+        if self.rejected(i) && !peek {
+            tag(&painter, seen.left_top() + egui::vec2(8.0, 8.0), egui::Align2::LEFT_TOP, tr!("rejected: left out of the export"));
+        }
         if let Some(pick) = self.view.picking() {
             let text = match pick.aim {
                 Aim::Black => tr!("Click what should be black (Escape: cancel)"),
@@ -1336,10 +1358,10 @@ impl App {
 
     /// The pipette put down; the sheet again if it picked for the roll.
     pub(super) fn end_pick(&mut self) {
-        let back = self.picks_for_the_roll();
-        self.view.put_down_pick();
-        if back {
+        if self.picks_for_the_roll() {
             self.close_view();
+        } else {
+            self.view.put_down_pick();
         }
     }
 

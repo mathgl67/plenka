@@ -55,7 +55,7 @@ fn an_exposure_and_a_grade_by_steps() {
     assert_eq!((own(&h), now(&h).0.as_str()), ([None, None], "0"));
     let auto = h.state().number(Some(1), "exposure").unwrap().0;
     // More darkens: less exposure for the scene, a stop of the film.
-    key(&mut h, egui::Key::ArrowUp);
+    key(&mut h, egui::Key::ArrowDown);
     assert_eq!(now(&h).0, "+1/3");
     let stop = h.state().easel(1).unwrap().print.stop();
     assert!((own(&h)[0].unwrap() as f32 - (auto - stop / 3.0)).abs() < 2e-3, "{:?} from {auto}", own(&h));
@@ -101,7 +101,7 @@ fn between_two_steps_and_at_the_ends() {
     h.run_steps(2);
     assert!(now(&h).0.contains('≈') && now(&h).1.contains('≈'), "{:?}", now(&h));
     // The next step from there is a whole one.
-    key(&mut h, egui::Key::ArrowUp);
+    key(&mut h, egui::Key::ArrowDown);
     assert!(!now(&h).0.contains('≈'));
     for _ in 0..13 {
         key(&mut h, egui::Key::PageUp);
@@ -112,7 +112,7 @@ fn between_two_steps_and_at_the_ends() {
     }
     assert_eq!(now(&h).1, "00");
     for _ in 0..40 {
-        key(&mut h, egui::Key::ArrowDown);
+        key(&mut h, egui::Key::ArrowUp);
     }
     let e = own(&h)[0].unwrap();
     assert!(e <= 8.0 && !now(&h).0.contains('≈'), "{e}");
@@ -141,7 +141,7 @@ fn a_strip_of_exposures_then_of_grades() {
     assert_eq!(h.state().view.print.made(), made);
     assert_eq!(tiles(&h), shades);
     // By a key: around the new one.
-    key(&mut h, egui::Key::ArrowUp);
+    key(&mut h, egui::Key::ArrowDown);
     strip_made(&mut h);
     settle(&mut h);
     assert!(h.state().view.print.made() > made);
@@ -212,7 +212,7 @@ fn color_negatives_and_slides() {
     h.state_mut().changed(Some(1));
     h.run_steps(2);
     assert_eq!(now(&h).0, "0");
-    key(&mut h, egui::Key::ArrowUp);
+    key(&mut h, egui::Key::ArrowDown);
     key(&mut h, egui::Key::PageUp);
     assert_eq!((now(&h).0.as_str(), own(&h)[1]), ("+1/3", Some(0.4)));
     h.state_mut().show_strip(Some(Vary::Exposure));

@@ -18,7 +18,7 @@ est allumée à la fois, et le panneau de droite est le sien :
 | **Exporter** | [écrire les positifs](export.md) |
 
 Sous son titre, le panneau dit ce qu'il règle : **Tout le rouleau**, ou, en ambre,
-les vues dont il s'agit. C'est l'étape qui le décide : rien à basculer.
+les vues dont il s'agit. C'est la sélection qui le décide : une vue sélectionnée, les siens ; aucune, ceux du rouleau.
 
 Un nombre sur **Numériser** ou **Exporter** est le travail en cours là : passez à
 une autre étape en attendant.

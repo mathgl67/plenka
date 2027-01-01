@@ -326,7 +326,6 @@ impl App {
     pub(super) fn selection_bar(&mut self, ui: &mut egui::Ui) {
         let all = &self.selection()[..];
         let some = !all.is_empty();
-        let icon = |ui: &mut egui::Ui, on: bool, icon: Icon, name: &str, hover: &str| ui.add_enabled(on, |ui: &mut egui::Ui| icons::button(ui, icon, name, hover));
         let n = self.frames.len();
         let count = match (some, n) {
             (true, n) => tr!("{} of {} selected", all.len(), n),
@@ -376,30 +375,67 @@ impl App {
             self.backdrop_row(ui);
         });
         ui.separator();
-        if icon(ui, some, Icon::TurnLeft, tr!("Turn left"), &hint(tr!("Turn left"), Act::TurnLeft)).clicked() {
-            self.turn_frames(all, -1);
-        }
-        if icon(ui, some, Icon::TurnRight, tr!("Turn right"), &hint(tr!("Turn right"), Act::TurnRight)).clicked() {
-            self.turn_frames(all, 1);
-        }
-        if icon(ui, some, Icon::Mirror, tr!("Mirror"), &hint(tr!("Mirror"), Act::Mirror)).clicked() {
-            self.mirror_frames(all);
-        }
-        let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
-        if icon(ui, own, Icon::Reset, tr!("Reset settings"), &hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames)).clicked() {
-            self.reset_frames(all);
-        }
-        let back = some && self.not_rejected(all.iter().copied()).is_empty();
-        let (name, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
-        if icon(ui, some, Icon::Reject, name, &hint(about, Act::Reject)).clicked() {
-            self.reject_frames(all);
-        }
-        let busy = self.files_busy();
-        let delete = if busy { tr!("Not while frames are measured, exported, scanned or protected").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
-        if icon(ui, some && !busy, Icon::Trash, tr!("Delete…"), &delete).clicked() {
-            self.delete = all.to_vec();
+        self.action_icons(ui, all, true);
+    }
+
+    /// What is done to the frames `all`, as icons: the sheet's, and a frame
+    /// large's; `part`: to reject and delete them too, no tool in hand.
+    pub(super) fn action_icons(&mut self, ui: &mut egui::Ui, all: &[usize], part: bool) {
+        for a in self.actions(all, part) {
+            if ui.add_enabled(a.on, |ui: &mut egui::Ui| icons::button(ui, a.icon, a.name, &a.about)).clicked() {
+                self.act_on(all, a.act);
+            }
         }
     }
+
+    /// The same by name, in a menu, where the bar has no room for the icons.
+    pub(super) fn action_menu(&mut self, ui: &mut egui::Ui, all: &[usize], part: bool) {
+        ui.menu_button(tr!("Actions"), |ui| {
+            for a in self.actions(all, part) {
+                if ui.add_enabled(a.on, egui::Button::new(a.name).shortcut_text(keys_of(a.act))).on_hover_text(a.about).clicked() {
+                    self.act_on(all, a.act);
+                }
+            }
+        });
+    }
+
+    fn actions(&self, all: &[usize], part: bool) -> [Action; 6] {
+        let some = !all.is_empty();
+        let own = all.iter().any(|&i| self.settings.frames.contains_key(&self.frames[i].number));
+        let back = some && self.not_rejected(all.iter().copied()).is_empty();
+        let (reject, about) = if back { (tr!("No longer rejected"), tr!("The selected frames exported again")) } else { (tr!("Reject"), tr!("The selected frames left out of the export; their scans stay")) };
+        let busy = self.files_busy();
+        let delete = if busy { tr!("Not while frames are measured, exported, scanned or protected").to_string() } else { hint(tr!("The selected frames' scans to the trash, after asking"), Act::DeleteFrames) };
+        let a = |on, icon, name, about, act| Action { on, icon, name, about, act };
+        [
+            a(some, Icon::TurnLeft, tr!("Turn left"), hint(tr!("Turn left"), Act::TurnLeft), Act::TurnLeft),
+            a(some, Icon::TurnRight, tr!("Turn right"), hint(tr!("Turn right"), Act::TurnRight), Act::TurnRight),
+            a(some, Icon::Mirror, tr!("Mirror"), hint(tr!("Mirror"), Act::Mirror), Act::Mirror),
+            a(own, Icon::Reset, tr!("Reset settings"), hint(tr!("The selected frames back to the roll's settings, their pictures, masks and retouching kept"), Act::ResetFrames), Act::ResetFrames),
+            a(some && part, Icon::Reject, reject, hint(about, Act::Reject), Act::Reject),
+            a(some && part && !busy, Icon::Trash, tr!("Delete…"), delete, Act::DeleteFrames),
+        ]
+    }
+
+    fn act_on(&mut self, all: &[usize], act: Act) {
+        match act {
+            Act::TurnLeft => self.turn_frames(all, -1),
+            Act::TurnRight => self.turn_frames(all, 1),
+            Act::Mirror => self.mirror_frames(all),
+            Act::ResetFrames => self.reset_frames(all),
+            Act::Reject => self.reject_frames(all),
+            _ => self.delete = all.to_vec(),
+        }
+    }
+}
+
+/// One of [`App::actions`]: what its icon says, and its key's [`Act`].
+struct Action {
+    on: bool,
+    icon: Icon,
+    name: &'static str,
+    about: String,
+    act: Act,
 }
 
 #[cfg(test)]

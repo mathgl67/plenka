@@ -174,11 +174,11 @@ impl App {
     /// Whether step `s` can be gone to: a frame to work on, a roll open.
     pub(super) fn can_go(&self, s: Step) -> bool {
         match s {
-            Step::Scan | Step::Sheet => true,
+            Step::Scan => true,
             Step::Frame => self.frame_to_open().is_some(),
             Step::Tool(Tool::Print) => self.frame_to_open().is_some() && !self.is_slide(),
             Step::Tool(_) => self.frame_to_open().is_some(),
-            Step::Information | Step::Export => self.dir.is_some(),
+            Step::Sheet | Step::Information | Step::Export => self.dir.is_some(),
         }
     }
 
@@ -322,7 +322,8 @@ impl App {
     /// Whether the side panel is about frames, not the roll: tinted, then.
     pub(super) fn about_frames(&self) -> bool {
         match self.task {
-            _ if self.selected.is_none() => false,
+            // What is scanned is no frame of the roll yet.
+            _ if self.selected.is_none() || self.screen == Screen::Scan => false,
             Task::Settings => self.panel.target == Target::Frame,
             Task::Information | Task::Export => true,
         }
@@ -343,7 +344,7 @@ impl App {
         let (mut done, mut roll) = (false, false);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.on_frame_alone() {
+                if self.on_frame_alone() || step == Step::Tool(Tool::Ring) {
                     done = ui.button(hint(tr!("Done"), Act::Done)).on_hover_text(tr!("The tool put down, what it did kept")).clicked();
                 } else if own && !self.view.open {
                     roll = ui.button(tr!("Whole roll")).on_hover_text(tr!("No frame selected: back to what is the whole roll's (or click beside the frames)")).clicked();

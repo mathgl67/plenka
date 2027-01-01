@@ -538,6 +538,10 @@ impl App {
         let check = widgets::checkbox(ui, &mut contact, tr!("Contact sheet (PDF)")).on_hover_text(tr!("A one-page PDF of the roll, frames as on the film, with the roll's information"));
         if check.changed() {
             set = Some(("contact-sheet", contact.then_some(toml::Value::Boolean(true))));
+            // In the interface's language, until one is chosen.
+            if contact && !self.info.file.says_lang() && crate::i18n::lang() == crate::i18n::Lang::Fr {
+                self.info.file.set_lang(Lang::Fr);
+            }
         }
         if !contact {
             return set;
@@ -548,7 +552,7 @@ impl App {
         ui.indent("contact", |ui| {
             egui::Grid::new("contact-sheet").num_columns(2).min_col_width(NAMES - ui.spacing().indent).show(ui, |ui| {
                 let mut on = roll.contact_row.is_some();
-                let check = widgets::checkbox(ui, &mut on, tr!("Per strip")).on_hover_text(tr!("Frames per strip, for scans that do not record their place in the holder; off: from the frame size"));
+                let check = widgets::checkbox(ui, &mut on, tr!("Frames per strip")).on_hover_text(tr!("For scans that do not record their place in the holder; off: from the frame size"));
                 if check.changed() {
                     set = Some(("contact-row", on.then_some(toml::Value::Integer(6))));
                 }
@@ -557,7 +561,7 @@ impl App {
                     if !on {
                         weak(ui);
                     }
-                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
+                    if ui.add(egui::DragValue::new(&mut n).custom_parser(crate::app::typed_number).range(1..=40)).labelled_by(check.id).changed() {
                         set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
                     }
                 });

@@ -36,7 +36,7 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(1);
     assert_eq!(h.state().selected, Some(1));
-    assert_eq!(h.state().panel.target, Target::Roll);
+    assert_eq!(h.state().panel.target, Target::Frame);
     // Up and Down change no setting: both frames are in one row, they stay.
     assert_eq!(h.state().columns, 2);
     h.key_press(egui::Key::ArrowUp);
@@ -44,7 +44,8 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
     assert_eq!(roll(&h, "contrast"), Some(0.004));
-    // One frame large: its own settings; on the sheet, the roll's again.
+    // One frame large: its own settings; on the sheet, still, until none is
+    // selected.
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert!(h.state().view.open);
@@ -60,7 +61,11 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);
-    assert_eq!(h.state().panel.target, Target::Roll);
+    assert_eq!(h.state().panel.target, Target::Frame);
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().panel.target), (None, Target::Roll));
     settle(&mut h);
 }
 
@@ -243,13 +248,15 @@ fn more_keys_of_the_roll_screen() {
         assert_eq!(h.state().panel.active, name);
     }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
+    let n = h.state().frames[0].number;
+    let has = |h: &Harness<'_, App>| h.state().settings.frames.get(&n).is_some_and(|t| t.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::PageUp);
-    assert!(h.state().settings.roll.contains_key("contrast"));
+    assert!(has(&h));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
-    assert!(!h.state().settings.roll.contains_key("contrast"));
+    assert!(!has(&h));
     // Alt+Up moves it too; Up alone is the sheet's.
     press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowUp);
-    assert!(h.state().settings.roll.contains_key("contrast"));
+    assert!(has(&h) && !h.state().settings.roll.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
     // H mirrors the frame, Ctrl+Shift+R gives it the roll's settings back.
     press(&mut h, egui::Modifiers::NONE, egui::Key::H);
@@ -569,4 +576,52 @@ fn a_message_stays_as_long_as_it_takes_to_read() {
     assert!(toast_time("saved") < Duration::from_millis(1500));
     assert!(toast_time("frame 12 rejected: left out of the export") > Duration::from_millis(2500));
     assert_eq!(toast_time(&"x".repeat(1000)), Duration::from_secs(6));
+}
+
+/// Cropping, the settings' keys leave alone what is not shown.
+#[test]
+fn the_crop_leaves_the_settings_alone() {
+    let d = synthetic_roll("crop-keys", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    go(&mut h, Step::Tool(Tool::Crop));
+    settle(&mut h);
+    let before = (h.state().settings.roll.clone(), h.state().settings.frames.clone());
+    for key in [egui::Key::ArrowUp, egui::Key::PageUp, egui::Key::Backspace, egui::Key::I, egui::Key::Delete, egui::Key::Num2] {
+        h.key_press(key);
+        h.run_steps(3);
+        assert_eq!(h.state().step(), Step::Tool(Tool::Crop), "{key:?}");
+        assert!(h.state().delete.is_empty() && (&h.state().settings.roll, &h.state().settings.frames) == (&before.0, &before.1), "{key:?}");
+    }
+    settle(&mut h);
+}
+
+/// Escape and Enter put the variants and the comparison down, the frame still
+/// large, then go back to the sheet; the variants have their Done.
+#[test]
+fn the_variants_and_the_comparison_are_put_down_first() {
+    let d = synthetic_roll("put-down", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    for key in [egui::Key::Escape, egui::Key::Enter] {
+        for tool in [Tool::Ring, Tool::Compare] {
+            go(&mut h, Step::Frame);
+            h.state_mut().toggle(tool);
+            settle(&mut h);
+            h.key_press(key);
+            h.run_steps(3);
+            assert!(h.state().view.open && h.state().view.tool == Tool::None, "{key:?} {tool:?}");
+            h.key_press(key);
+            h.run_steps(3);
+            assert!(!h.state().view.open, "{key:?} {tool:?}");
+        }
+    }
+    go(&mut h, Step::Tool(Tool::Ring));
+    settle(&mut h);
+    h.get_by_label("Done (Enter)").click();
+    h.run_steps(3);
+    assert_eq!(h.state().step(), Step::Frame);
+    settle(&mut h);
 }

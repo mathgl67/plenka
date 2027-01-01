@@ -32,15 +32,16 @@ fn one_step_at_a_time() {
             assert_eq!((h.state().step(), lit(&h)), (to, vec![to.name().to_string()]), "from {from:?}");
             let scope = match to {
                 Step::Scan => None,
-                // Info stays on the frame selected; Export is the roll's.
-                Step::Sheet | Step::Export => Some("The whole roll"),
-                Step::Information if from == Step::Export => Some("The whole roll"),
+                // The frame selected, at every step; Export lets it go.
+                Step::Export => Some("The whole roll"),
+                Step::Sheet | Step::Information if from == Step::Export => Some("The whole roll"),
                 _ => Some("Frame 2 alone"),
             };
             if let Some(scope) = scope {
                 h.get_by_label(scope);
             }
-            assert_eq!(h.state().panel.target == Target::Frame, h.state().view.open, "{from:?} {to:?}");
+            assert!(to != Step::Scan || h.query_by_label("Whole roll").is_none());
+            assert_eq!(h.state().panel.target == Target::Frame, h.state().selected.is_some(), "{from:?} {to:?}");
         }
     }
     settle(&mut h);
@@ -64,13 +65,14 @@ fn a_tool_from_the_column() {
     settle(&mut h);
 }
 
-/// Without a roll, nothing to go to but the Scan screen and the start.
+/// Without a roll, nothing to go to but the Scan screen, its first step alone.
 #[test]
 fn the_steps_without_a_roll() {
     let mut h = Harness::builder().with_size(egui::vec2(960.0, 600.0)).build_eframe(|cc| App::new(cc, None));
     h.run_steps(2);
+    assert!(h.query_by_label("Preview").is_none());
     for s in ALL {
-        let can = matches!(s, Step::Scan | Step::Sheet);
+        let can = s == Step::Scan;
         assert_eq!(h.state().can_go(s), can, "{s:?}");
         assert_eq!(h.get(By::new().role(Role::Button).label(s.name())).accesskit_node().is_disabled(), !can, "{s:?}");
         let before = h.state().step();

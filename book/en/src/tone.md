@@ -35,7 +35,7 @@ in tone.
 
 Its **step** (0.1, 0.2 or 0.4) moves the exposure by that many stops and
 the contrast by as much. A click sets the **Exposure** and the **Contrast** of
-this frame alone. The whole roll's are set on the [sheet](light-table.md).
+this frame alone. The whole roll's are set on the [sheet](light-table.md), no frame selected.
 
 In black and white, **Stops** instead of **EV** goes by stops under the enlarger and
 by half grades: see [Print as under the enlarger](darkroom.md).
@@ -61,14 +61,14 @@ share of its pixels clipped (**Black clip %**, **White clip %**, under
    detail, a white wall). The film's densities there, over 0.3 mm, become the
    point. <kbd>Escape</kbd> puts the pipette down, nothing changed.
 
-Taken from the sheet, which then comes back, the pipette sets the whole roll;
+Taken from the sheet with no frame selected, the pipette sets the whole roll, and the sheet then comes back;
 taken from a frame's own settings, that frame. On color film, the point is also
 made neutral: a gray wall picked as white comes out without a cast.
 
 **With the sliders**: click the **A**. The values measured stay, as densities of
 the film above its base (R, G, B for color), and can be dragged. The slider
 above them moves every channel alike: their balance, the color a pick made
-neutral, stays. The mouse wheel over it does the same, as do <kbd>Up</kbd> and
+neutral, stays. <kbd>Ctrl</kbd>+wheel over it does the same, as do <kbd>Up</kbd> and
 <kbd>Down</kbd> once its name is clicked, or <kbd>3</kbd>, <kbd>4</kbd>
 pressed. Moved while automatic, it sets the point.
 

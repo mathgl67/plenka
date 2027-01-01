@@ -598,7 +598,7 @@ fn number_with(ui: &mut egui::Ui, m: &mut Moves, name: &str, hover: &str, v: &mu
         let r = pointer_slider(ui, look(slider(v, range)), label).on_hover_text(hover);
         m.held |= r.dragged() || r.is_pointer_button_down_on();
         m.began |= r.drag_started();
-        m.ended |= r.drag_stopped() || r.clicked();
+        m.ended |= r.drag_stopped() || r.lost_focus();
         if super::settings_panel::reset_asked(&r) {
             *v = default;
             (m.changed, m.ended) = (true, true);

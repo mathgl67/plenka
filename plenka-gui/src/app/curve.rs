@@ -74,11 +74,15 @@ fn removed(points: &mut Vec<(f32, f32)>, i: usize) -> bool {
     true
 }
 
-/// The editor of `curve`, `side` points square, `hist` drawn behind it,
+/// The air around the graph, for its points at the edges, points.
+const EDGE: f32 = 6.0;
+
+/// The editor of `curve`, `size` points large, `hist` drawn behind it,
 /// the point being dragged kept in `drag`; labelled by `label`. The new
 /// curve when it changed.
-pub(super) fn editor(ui: &mut egui::Ui, side: f32, curve: &Curve, hist: Option<&[f32]>, drag: &mut Option<usize>, label: egui::Id, hint: &str) -> Option<Curve> {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click_and_drag());
+pub(super) fn editor(ui: &mut egui::Ui, size: egui::Vec2, curve: &Curve, hist: Option<&[f32]>, drag: &mut Option<usize>, label: egui::Id, hint: &str) -> Option<Curve> {
+    let (outer, resp) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let rect = outer.shrink(EDGE);
     let resp = resp.labelled_by(label).on_hover_text(hint);
     let to_screen = |p: (f32, f32)| egui::pos2(rect.left() + p.0 * rect.width(), rect.bottom() - p.1 * rect.height());
     let of_screen = |p: egui::Pos2| ((p.x - rect.left()) / rect.width(), (rect.bottom() - p.y) / rect.height());
@@ -128,7 +132,7 @@ pub(super) fn editor(ui: &mut egui::Ui, side: f32, curve: &Curve, hist: Option<&
 /// The grid, the histogram, the diagonal, the curve and its points.
 fn paint(ui: &egui::Ui, rect: egui::Rect, curve: &Curve, hist: Option<&[f32]>, drag: Option<usize>, to_screen: &dyn Fn((f32, f32)) -> egui::Pos2) {
     let v = ui.visuals();
-    let painter = ui.painter_at(rect.expand(4.0));
+    let painter = ui.painter_at(rect.expand(EDGE));
     painter.rect_filled(rect, 2.0, v.extreme_bg_color);
     let weak = v.weak_text_color();
     if let Some(h) = hist.filter(|h| !h.is_empty()) {

@@ -954,7 +954,7 @@ impl ScanScreen {
                 }).response.labelled_by(combo_label.id);
                 if custom {
                     // Not while typing: "3" on the way to 3000 is no choice.
-                    ui.add(egui::DragValue::new(&mut self.resolution).range(*RESOLUTION_DPI.start()..=most).speed(10).suffix(" dpi").update_while_editing(false))
+                    ui.add(egui::DragValue::new(&mut self.resolution).custom_parser(crate::app::typed_number).range(*RESOLUTION_DPI.start()..=most).speed(10).suffix(" dpi").update_while_editing(false))
                         .labelled_by(combo_label.id)
                         .on_hover_text(tr!("Any other resolution: type it here"));
                 }
@@ -963,10 +963,10 @@ impl ScanScreen {
             if self.can().samples {
                 let combo_label = ui.label(tr!("Multisampling"));
                 egui::ComboBox::from_id_salt("samples")
-                    .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
+                    .selected_text(format!("{}x", self.samples))
                     .show_ui(ui, |ui| {
                         for n in 1..=4u32 {
-                            ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
+                            ui.selectable_value(&mut self.samples, n, format!("{n}x"));
                         }
                     })
                     .response
@@ -992,12 +992,12 @@ impl ScanScreen {
         egui::CollapsingHeader::new(tr!("Detection")).id_salt("detection").show(ui, |ui| {
             egui::Grid::new("scan-detection").num_columns(2).min_col_width(84.0).show(ui, |ui| {
                 let label = ui.label(tr!("Margin"));
-                ui.add(egui::DragValue::new(&mut self.margin).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
+                ui.add(egui::DragValue::new(&mut self.margin).custom_parser(crate::app::typed_number).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
                     .labelled_by(label.id)
                     .on_hover_text(tr!("Film kept around each frame found (negative: inside it); at the next preview"));
                 ui.end_row();
                 let label = ui.label(tr!("Shortest frame"));
-                ui.add(egui::DragValue::new(&mut self.min_frame).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
+                ui.add(egui::DragValue::new(&mut self.min_frame).custom_parser(crate::app::typed_number).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
                     .labelled_by(label.id)
                     .on_hover_text(tr!("Shorter pieces of film are not frames; at the next preview"));
                 ui.end_row();
@@ -1091,11 +1091,9 @@ impl ScanScreen {
         let now = self.step();
         step_heading(ui, 1, tr!("Roll"), now);
         let Some(there) = self.there() else {
-            // The buttons are in the middle of the window; the next steps wait.
+            // The buttons are in the middle of the window; the next steps come
+            // with the roll.
             ui.label(egui::RichText::new(tr!("Its folder receives the scans.")).weak());
-            for (n, title) in [(2, tr!("Film")), (3, tr!("Preview")), (4, tr!("Frames")), (5, tr!("Scan"))] {
-                step_heading(ui, n, title, now);
-            }
             if let Some(Err(e)) = &self.status {
                 ui.add_space(crate::look::GAP);
                 crate::app::notice::error(ui, e.clone());

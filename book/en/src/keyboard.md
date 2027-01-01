@@ -87,7 +87,7 @@ In a tool:
 |---|---|
 | <kbd>O</kbd> | cropping: the next guide (thirds, golden ratio, spiral, diagonals, grid, none), <kbd>Shift</kbd>+<kbd>O</kbd> turns the spiral; masks: the chosen one in red; retouching: the outlines |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush or stroke |
-| <kbd>Up</kbd>, <kbd>Down</kbd> | print: a step more exposure, darker; a step less |
+| <kbd>Up</kbd>, <kbd>Down</kbd> | print: a step less exposure, lighter; a step more, darker |
 | <kbd>Page Up</kbd>, <kbd>Page Down</kbd> | print: half a grade harder, softer (black and white) |
 | <kbd>X</kbd> | retouching: another source |
 | <kbd>P</kbd> | cropping: [the perspective's lines](crop.md#straighten-a-building), drawn along what should be upright or level |
@@ -107,9 +107,11 @@ In a tool:
 
 ## The mouse
 
-- The **wheel over the active setting** moves it a step a notch
-  (<kbd>Shift</kbd>: a fine step); <kbd>Ctrl</kbd>+wheel, any setting.
-  Elsewhere it scrolls the panel.
+- <kbd>Ctrl</kbd>+**wheel over a setting** moves it a step a notch
+  (with <kbd>Shift</kbd> too: a fine step). Alone, the wheel scrolls the
+  panel, whatever it is over.
+- A **click on a setting's number** lets you type it, with a point or a
+  comma; <kbd>Enter</kbd> ends it.
 - A **double-click on a setting's name or its slider** sets it back to
   its default (a frame's: to the roll's).
 - A **right click on a frame** of the sheet or the filmstrip turns

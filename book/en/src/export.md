@@ -25,7 +25,7 @@ in `plenka.toml` with the other settings.
 | **on:** | with two recipes or more: the files that get it, all of them by default (the `signature-on` and `border-on` keys); never a DNG |
 | **frame N has its own** | the frames whose signature or border is not the roll's; **As the roll** brings them back to it. To give one to some frames: select them, or use their menu (right-click) |
 | **Seen as** | when the recipes do not all give the same: the one the frames are shown as |
-| **Contact sheet (PDF)** | also `<number>-contact.pdf` at the roll's root, with the frames per strip (**Per strip**), the strips' turn (**Strips**) and the page's orientation (**Page**) |
+| **Contact sheet (PDF)** | also `<number>-contact.pdf` at the roll's root, with the **Frames per strip**, the strips' turn (**Strips**) and the page's orientation (**Page**) |
 
 At this step, the frames are shown with their signature and their
 border, on the sheet and large, as the export will write them.

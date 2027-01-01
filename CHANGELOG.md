@@ -46,6 +46,18 @@
   (RUSTSEC-2026-0740 and 0741).
 - **A Flatpak** for Linux is attached to the releases; the udev rule is still to be installed
   on the system.
+- **The selection says whose the settings are**, at every step: a frame selected on the
+  sheet, its own; none, the whole roll's. Before, one frame selected on the sheet left the
+  panel to the roll.
+- **Numbers can be typed** in the settings, the crop and the masks: a click on one had no
+  effect. A decimal comma is taken too.
+- **The wheel scrolls the panel**, and moves a setting only with Ctrl held: it changed
+  the exposure of the roll by surprise.
+- A frame large is turned, mirrored, rejected and deleted from the bar, and says when it is
+  rejected. Escape and Enter put the variants and the comparison down before going back to
+  the sheet; cropping, the keys of the settings no longer act on what is not shown.
+- In **Print**, Up makes the picture lighter and Down darker, as everywhere else.
+- The curve's graph is as wide as the panel, and seen whole.
 - French texts reread, in the interface and the guide: clumsy or ambiguous phrases put right.
 - The Scan button, its progress and its messages stay in sight at the bottom of the Scan panel.
 - A roll's `plenka.toml` that cannot be read is no longer written over with other settings.

@@ -201,6 +201,10 @@ fn shots() {
     h.run_steps(4);
     shot(&mut h, "rejected-frames");
     h.state_mut().reject_frames(&[3]);
+    h.state_mut().reject_frames(&[1]);
+    h.run_steps(4);
+    shot(&mut h, "rejected-large");
+    h.state_mut().reject_frames(&[1]);
     h.state_mut().view.open = true;
     h.run_steps(2);
     shot(&mut h, "frame-preview");

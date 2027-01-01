@@ -26,7 +26,7 @@ enregistré dans `plenka.toml` avec les autres réglages.
 | **sur :** | avec deux recettes ou plus : les fichiers qui la prennent, tous par défaut (les clés `signature-on` et `border-on`) ; jamais un DNG |
 | **la vue N a la sienne** | les vues dont la signature ou la bordure n'est pas celle du rouleau ; **Comme le rouleau** les y ramène. Pour en donner une à quelques vues : sélectionnez-les, ou passez par leur menu (clic droit) |
 | **Vu comme** | quand les recettes ne donnent pas toutes la même chose : celle dont les vues montrent les fichiers |
-| **Planche contact (PDF)** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les vues par bande (**Par bande**), le sens des bandes (**Bandes**) et celui de la page (**Page**) |
+| **Planche contact (PDF)** | aussi `<numéro>-contact.pdf` à la racine du rouleau, avec les **Vues par bande**, le sens des bandes (**Bandes**) et celui de la page (**Page**) |
 
 À cette étape, les vues sont montrées avec leur signature et
 leur bordure, sur la planche et en grand, telles que l'export les

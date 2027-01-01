@@ -12,7 +12,7 @@ the negatives.
    film, camera, development… It is printed at the top of the sheet, and a
    frame's note under the frame.
 2. At the **Export** step, tick **Contact sheet (PDF)**. **Labels**, under it, is
-   the language printed on the sheet, not the interface's.
+   the language printed on the sheet: the interface's at first, then the one you choose.
 3. Export. The sheet is written at the root of the roll's folder.
 
 ## At the command line

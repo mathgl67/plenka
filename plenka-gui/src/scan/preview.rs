@@ -125,10 +125,11 @@ impl ScanScreen {
         let doubts = self.doubts();
         for (i, a) in areas.iter().enumerate() {
             let r = at.on_screen(a);
+            // Amber, what is selected, as on the sheet.
             let (color, width) = if self.selected == Some(i) || scanning == Some(i) {
-                (egui::Color32::from_rgb(80, 200, 255), 2.5)
+                (over::RING, 2.5)
             } else {
-                (egui::Color32::from_rgb(255, 200, 40), 1.5)
+                (egui::Color32::from_rgb(80, 200, 255), 1.5)
             };
             let color = if stale { color.gamma_multiply(0.4) } else { color };
             let unsure = if doubts.iter().any(|d| d.0 == i) { " ?" } else { "" };

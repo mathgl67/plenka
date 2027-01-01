@@ -28,7 +28,7 @@ Click the pipette by **Balance** (or <kbd>I</kbd>: on a negative, the third one,
 after black and white; on a slide, the only one), then what should be gray in
 the picture: a road, a stone, a cloud, a gray card. The balance that makes it
 gray is set, its brightness kept, for the whole roll when the
-pipette is taken from the [sheet](light-table.md), which then comes back, or for the frame when it is
+pipette is taken from the [sheet](light-table.md) with no frame selected, or for the frame when it is
 taken from the frame's own settings. Neither the
 deepest shadows nor a vivid color will do: plenka says so and changes nothing.
 

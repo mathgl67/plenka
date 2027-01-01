@@ -128,7 +128,7 @@ pub(super) fn ratio_rows(ui: &mut egui::Ui, r: &mut Recipe) {
             .on_hover_text(tr!("The file's width and height, the picture never cut: the border grows to reach it, or white is added"));
         if let Some((w, h)) = &mut r.ratio {
             // Taken once typed: 16 is not 1 on the way.
-            let mut side = |v: &mut f32| ui.add(egui::DragValue::new(v).range(1.0..=100.0).speed(0.05).max_decimals(2).update_while_editing(false)).labelled_by(label.id).changed();
+            let mut side = |v: &mut f32| ui.add(egui::DragValue::new(v).custom_parser(crate::app::typed_number).range(1.0..=100.0).speed(0.05).max_decimals(2).update_while_editing(false)).labelled_by(label.id).changed();
             if side(w) {
                 *h = side_for(*w, *h);
             }

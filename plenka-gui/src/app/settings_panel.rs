@@ -73,8 +73,7 @@ pub(super) struct Panel {
     pub(super) active: &'static str,
     /// The wheel's turn over a setting not yet a whole step.
     pub(super) wheel: f32,
-    /// When the panel last scrolled, and where it was.
-    pub(super) scrolled: Option<std::time::Instant>,
+    /// How far the panel is scrolled.
     pub(super) offset: f32,
     /// Text settings while they are typed (not valid yet), by
     /// [`text_key`].
@@ -114,7 +113,7 @@ const REST: f64 = 0.25;
 
 impl Default for Panel {
     fn default() -> Panel {
-        Panel { target: Target::default(), active: "exposure", wheel: 0.0, scrolled: None, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
+        Panel { target: Target::default(), active: "exposure", wheel: 0.0, offset: 0.0, texts: Default::default(), curve_drag: None, curve_name: None, curve_error: None, no_recipe: false, changed_only: false, reveal: false, foot: Foot::default() }
     }
 }
 
@@ -776,17 +775,12 @@ impl App {
         });
     }
 
-    /// The steps the wheel turned over `rect`, setting `key`'s row, this
-    /// frame (a notch a step, Shift: [`FINE`]), the scroll taken from the
-    /// panel; none, the panel scrolled, unless it is the active setting or
-    /// Ctrl is held, nor while the panel is scrolling (the pointer only
-    /// passing over the row).
-    fn wheel_over(&mut self, ui: &egui::Ui, key: &str, rect: egui::Rect) -> f32 {
+    /// The steps the wheel turned over `rect`, a setting's row, this frame (a
+    /// notch a step, Shift: [`FINE`]), with Ctrl held; without it, none: the
+    /// wheel scrolls the panel, whatever is under the pointer.
+    fn wheel_over(&mut self, ui: &egui::Ui, rect: egui::Rect) -> f32 {
         let ctrl = |i: &egui::InputState| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { modifiers, .. } if modifiers.command));
-        if self.panel.active != key && !ui.input(ctrl) {
-            return 0.0;
-        }
-        if !ui.rect_contains_pointer(rect) || self.panel.scrolled.is_some_and(|t| t.elapsed() < WHEEL_GRACE) {
+        if !ui.input(ctrl) || !ui.rect_contains_pointer(rect) {
             return 0.0;
         }
         // Notches, a fine one FINE of a notch (Shift).
@@ -956,7 +950,7 @@ impl App {
                 changed = Some(c.key);
             }
             if !idle && matches!(c.kind, Kind::Number(..) | Kind::Point(..)) {
-                let steps = self.wheel_over(ui, c.key, label.rect.union(rect));
+                let steps = self.wheel_over(ui, label.rect.union(rect));
                 if steps != 0.0 && self.step_setting(i, c.key, steps).is_some() {
                     changed = Some(c.key);
                 }
@@ -1005,7 +999,7 @@ impl App {
             self.set(n, KEY, Some(toml::Value::Float(round(stops))));
             changed = Some(KEY);
         }
-        let steps = self.wheel_over(ui, KEY, name.rect.union(r.rect));
+        let steps = self.wheel_over(ui, name.rect.union(r.rect));
         if steps != 0.0 && self.step_setting(i, KEY, steps).is_some() {
             changed = Some(KEY);
         }
@@ -1201,11 +1195,11 @@ impl App {
         }
     }
 
-    /// Whose the settings are: the step says it. The sheet has the roll's, or
-    /// those of several frames selected; a frame large, its own (but while the
-    /// pipette picks there for the roll).
+    /// Whose the settings are: the frames selected have theirs, at every step;
+    /// none selected, the roll's (and while the pipette picks for it on a frame
+    /// large).
     pub(super) fn follow_target(&mut self) {
-        let frames = self.selected.is_some() && (self.view.open || !self.also.is_empty()) && !self.picks_for_the_roll();
+        let frames = self.selected.is_some() && !self.picks_for_the_roll();
         self.panel.target = if frames { Target::Frame } else { Target::Roll };
     }
 
@@ -1494,12 +1488,13 @@ impl App {
     }
 }
 
-/// A slider that gives the keyboard back once the pointer is done with it:
-/// the arrows move through the frames and the active setting, not the
-/// slider last dragged.
+/// A slider that gives the keyboard back once dragged: the arrows move
+/// through the frames and the active setting, not the slider last dragged. A
+/// click is its number's (egui's rails sense drags alone), which keeps the
+/// keyboard: to be typed.
 pub(super) fn pointer_slider(ui: &mut egui::Ui, s: egui::Slider<'_>, label: egui::Id) -> egui::Response {
     let r = ui.add(s).labelled_by(label);
-    if r.drag_stopped() || r.clicked() {
+    if r.drag_stopped() {
         r.surrender_focus();
     }
     r
@@ -1525,7 +1520,7 @@ pub(super) fn fine_slider(ui: &mut egui::Ui, v: &mut f32, (rail, limits): (Range
         *v as f64
     };
     let bounds = *rail.start() as f64..=*rail.end() as f64;
-    let mut r = pointer_slider(ui, how(egui::Slider::from_get_set(bounds, get_set).clamping(clamping)), label);
+    let mut r = pointer_slider(ui, how(egui::Slider::from_get_set(bounds, get_set).clamping(clamping).custom_parser(crate::app::typed_number)), label);
     if fine && ui.ctx().is_being_dragged(r.id) {
         let span = (rail.end() - rail.start()) / width.max(1.0);
         let now = (from.unwrap_or(before) + by * span * if shift { FINE } else { 1.0 }).clamp(*limits.start(), *limits.end());
@@ -1693,10 +1688,6 @@ fn default_mark(ui: &egui::Ui, rect: egui::Rect, now: f32, value: f32, range: Ra
 
 /// The wheel's notch, points (egui's line).
 const LINE_POINTS: f32 = 40.0;
-
-/// After the panel scrolled, the wheel goes on scrolling it this long,
-/// even over a slider.
-const WHEEL_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[cfg(test)]
 mod tests {
