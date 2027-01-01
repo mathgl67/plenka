@@ -27,8 +27,17 @@ pub trait Bus {
     fn now(&self) -> Duration;
 }
 
-/// The request number of every control transfer.
-const REQUEST: u8 = 0xA0;
+/// The request number of a control transfer: one for all of them, but on an
+/// 8300i, whose registers and bulk announcements have another than the rest.
+pub(super) fn request(pid: u16, value: u16, index: u16) -> u8 {
+    let register = matches!(value & 0xFF, 0x82 | 0x83) || value & 0xFF == 0x8E && index & 0xFF == 0x22;
+    match (pid, register) {
+        (super::PID_8300I, true) => 0x04,
+        (super::PID_8300I, false) => 0x0C,
+        _ => 0xA0,
+    }
+}
+
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
 const BULK_TIMEOUT: Duration = Duration::from_secs(5);
 const EP_OUT: u8 = 0x02;
@@ -44,6 +53,7 @@ pub struct UsbBus {
     bulk_out: Endpoint<Bulk, Out>,
     interrupt: Endpoint<Interrupt, In>,
     began: Instant,
+    pid: u16,
 }
 
 impl UsbBus {
@@ -57,18 +67,19 @@ impl UsbBus {
             interrupt: interface.endpoint(EP_INTERRUPT)?,
             interface,
             began: Instant::now(),
+            pid: info.product_id(),
         })
     }
 }
 
 impl Bus for UsbBus {
     fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
-        let c = ControlOut { control_type: ControlType::Vendor, recipient: Recipient::Device, request: REQUEST, value, index, data };
+        let c = ControlOut { control_type: ControlType::Vendor, recipient: Recipient::Device, request: request(self.pid, value, index), value, index, data };
         self.interface.control_out(c, CONTROL_TIMEOUT).wait().map_err(Error::from)
     }
 
     fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
-        let c = ControlIn { control_type: ControlType::Vendor, recipient: Recipient::Device, request: REQUEST, value, index, length: len as u16 };
+        let c = ControlIn { control_type: ControlType::Vendor, recipient: Recipient::Device, request: request(self.pid, value, index), value, index, length: len as u16 };
         self.interface.control_in(c, CONTROL_TIMEOUT).wait().map_err(Error::from)
     }
 

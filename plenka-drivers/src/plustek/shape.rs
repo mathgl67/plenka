@@ -11,7 +11,8 @@ use super::tables::{self, curve, packed, steps, Group};
 pub const LINE_PERIOD: u32 = 14000;
 /// Lines of the shading measures.
 pub const SHADING_LINES: usize = 128;
-/// Pixels of a line of the sensor read for the light's level.
+/// Pixels of a line of the sensor read for the light's level; twice as many
+/// with both its rows.
 pub const SENSOR_PIXELS: usize = 5184;
 /// Pixels of the short lines, for the black.
 pub const SHORT_PIXELS: usize = 512;
@@ -49,7 +50,7 @@ impl Kind {
         match (self, infrared) {
             (Kind::Of135, false) => &[300, 3600],
             (Kind::Of135, true) => &[],
-            (Kind::Of135i, false) => &[600, 1200, 3600],
+            (Kind::Of135i, false) => &[600, 1200, 3600, 7200],
             (Kind::Of135i, true) => &[3600],
         }
     }
@@ -122,6 +123,8 @@ pub struct Shape {
     pub infrared: bool,
     /// Pixels of a line of the pass.
     pub pixels: usize,
+    /// Pixels of the line read for the light's level.
+    pub sensor: usize,
     /// Lines of the pass, the infrared ones included.
     pub lines: usize,
     /// Lines of a read.
@@ -164,6 +167,7 @@ impl Shape {
             kind: Kind::Of135,
             infrared: false,
             pixels,
+            sensor: SENSOR_PIXELS,
             lines: count,
             read_lines: 16,
             access: 0x0C,
@@ -181,20 +185,27 @@ impl Shape {
     }
 
     /// The 135i: another clock, 32 banks of shading, a line of 5256 pixels.
+    /// At 7200 dpi both rows of the sensor are read: twice the pixels, a line
+    /// in two line periods, and one shading table for the two.
     fn of_135i(dpi: u32) -> Shape {
         // Pixels made of the sensor's 5256, and what follows: registers of
         // the dark and white lines, lines of a read.
+        let both = dpi > 3600;
+        let rows = 1 + both as usize;
         let (across, pixels, dark, (white_steps, white_buffer), read_lines) = match dpi {
             600 => (200, 876, 0x01, (0x0B, 0x07), 99),
             1200 => (400, 1752, 0x02, (0x0B, 0x0D), 49),
-            _ => (1200, 5256, 0x04, (0x04, 0x1F), 16),
+            3600 => (1200, 5256, 0x04, (0x04, 0x1F), 16),
+            _ => (1200, 2 * 5256, 0x08, (0x03, 0x3E), 8),
         };
-        let fine = dpi == 3600;
-        let table = curve(266, (30, 5000, 180), Some(LINE_PERIOD * dpi / 7200));
-        let count = holder_lines(dpi);
+        let fine = dpi >= 3600;
+        let table = curve(266, (30, 5000, 180), Some(LINE_PERIOD * dpi / 7200 * rows as u32));
+        // Four lines more at 7200 dpi, those between the two rows.
+        let count = holder_lines(dpi) + if both { 4 } else { 0 };
+        let sensor = SENSOR_PIXELS * rows;
         let longest = |pixels: usize| wide::<2>(0x29, 10807 + pixels / if fine { 2 } else { 4 });
-        let window = [&wide::<2>(0x2C, across)[..], &wide::<2>(0x86, 35 + 5256), &longest(pixels)].concat();
-        let still = [&window[..], &[(0x1D, fine as u8)]].concat();
+        let window = [&wide::<2>(0x2C, across)[..], &wide::<2>(0x86, 35 + 5256 * rows), &longest(pixels)].concat();
+        let still = [&window[..], &[(0x1D, fine as u8 + both as u8)]].concat();
         // The first group begins with reg 0x1C there.
         let mut mode = with(lines(tables::SCAN_MODE_TABLE), &[(0x15, 0x90), (0x3B, 0x00), (0x3C, 0x01), (0x91, 0x2A), (0x92, 0xF8), (0x0B, 0x8C)]);
         let at = mode[0].iter().position(|r| r.0 == 0x1C).expect("reg 0x1C");
@@ -203,22 +214,34 @@ impl Shape {
         if dpi == 600 {
             mode = with(mode, &[(0x3B, 0x02), (0x3C, 0x00)]);
         }
+        if both {
+            mode = with(mode, tables::BOTH_ROWS);
+        }
+        let mut line = with(lines(tables::CAL_LINE), &longest(sensor));
+        if both {
+            line = with(line, &[&wide::<2>(0x86, 35 + sensor)[..], &[(0x2B, 0x08)]].concat());
+        }
         Shape {
             kind: Kind::Of135i,
             infrared: false,
             pixels,
+            sensor,
             lines: count,
             read_lines,
             access: 0x0E,
             mode,
             front_end: (0x1C, 0x80),
-            reg32: if dpi == 600 { (0x8D, 0x8F) } else { (0x95, 0x97) },
+            reg32: match dpi {
+                600 => (0x8D, 0x8F),
+                7200 => (0x15, 0x17),
+                _ => (0x95, 0x97),
+            },
             clock: buffer_layout(32),
             short: with(lines(tables::CAL_SHORT), &longest(SHORT_PIXELS)),
-            line: with(lines(tables::CAL_LINE), &longest(SENSOR_PIXELS)),
+            line,
             dark: with(lines(tables::CAL_DARK), &[&still[..], &[(0x2B, dark)]].concat()),
             white: with(lines(tables::CAL_WHITE), &[&still[..], &[(0xA5, white_steps), (0xAB, white_steps), (0x2B, white_buffer)]].concat()),
-            pass: with(lines(tables::PASS), &[&window[..], &[(0x91, 0x2A), (0x92, 0xF8)], &pass_values(&table, count, pixels)].concat()),
+            pass: with(lines(tables::PASS), &[&window[..], &[(0x91, 0x2A), (0x92, 0xF8), (0x1D, both as u8)], &pass_values(&table, count, pixels)].concat()),
             scan_table: packed(&table),
         }
     }
@@ -263,7 +286,7 @@ impl Shape {
         Shape {
             mode: if after_pass { rising(self.mode) } else { self.mode },
             short: with(self.short, &eight(SHORT_PIXELS)),
-            line: with(self.line, &eight(SENSOR_PIXELS)),
+            line: with(self.line, &eight(self.sensor)),
             dark: with(self.dark, &eight(line_bytes)),
             ..self
         }
@@ -324,7 +347,7 @@ mod tests {
         assert_eq!((m.lines, m.scan_table[510..].to_vec()), (3019, 583u16.to_le_bytes().to_vec()));
         assert_eq!([600, 1200].map(holder_lines), [6037, 12073]);
         let value = |l: &Lines, reg: u16| l.iter().flatten().find(|r| r.0 == reg).unwrap().1;
-        for (dpi, n, buffers) in [(600, 0x75, 0x10), (1200, 0x23, 0x14), (3600, 0x06, 0x1F)] {
+        for (dpi, n, buffers) in [(600, 0x75, 0x10), (1200, 0x23, 0x14), (3600, 0x06, 0x1F), (7200, 0x02, 0x2F)] {
             let m = Shape::new(Kind::Of135i, dpi, false);
             assert_eq!([0xA5, 0xAB, 0x2B].map(|r| value(&m.pass, r)), [n, n, buffers], "{dpi} dpi");
         }

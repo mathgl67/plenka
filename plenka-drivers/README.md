@@ -10,7 +10,7 @@ the Expression XL speak) and ESC/I-2.
 Ported from the LGPL sources of Epson Scan 2 and checked against USB
 captures; tested on the Perfection V850 Pro.
 
-Plustek: the OpticFilm 135, 135i and 8200i, ported from
+Plustek: the OpticFilm 135, 135i, 8200i and 8300i, ported from
 [OptiScan 135](https://github.com/sasha-nordiclab/optiscan135) (MIT);
 checked against its recordings, not yet tried on a scanner.
 

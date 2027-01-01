@@ -88,13 +88,15 @@ pub struct Chip<B: Bus> {
     pub light: u8,
     /// A 135i: some pins are not the same on every one.
     pub pins: bool,
+    /// What the chip answers after a transfer is known: not on an 8300i.
+    pub judged: bool,
     /// The motor's stop was sent already.
     stopped: bool,
 }
 
 impl<B: Bus> Chip<B> {
     pub fn new(bus: B) -> Self {
-        Chip { bus, at: "", reg02: None, ignored: 0, light: 0, pins: false, stopped: false }
+        Chip { bus, at: "", reg02: None, ignored: 0, light: 0, pins: false, judged: true, stopped: false }
     }
 
     /// Run a sequence. When an answer is not the one known, nothing more is
@@ -196,6 +198,9 @@ impl<B: Bus> Chip<B> {
 
     /// The chip done with a bulk transfer.
     pub fn transfer_done(&mut self) -> Result<()> {
+        if !self.judged {
+            return Ok(());
+        }
         let mut last = Vec::new();
         for _ in 0..256 {
             last = self.bus.control_in(READ, 0x18, 1)?;

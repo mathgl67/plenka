@@ -61,12 +61,14 @@ repository's `CLAUDE.md`.
   (`usbseq.py --replay target/v600-replay` first): run it after any
   change there. The firmware is Epson's: never commit it, nor the captures.
   `captures/usbseq.py` reads the captures.
-- **`plustek`:** the OpticFilm 135, 135i and 8200i (`docs/plustek.md`),
+- **`plustek`:** the OpticFilm 135, 135i, 8200i and 8300i (`docs/plustek.md`),
   ported from optiscan135 (`src/optiscan135`, MIT, notice in `mod.rs`);
   never run on a scanner. `Plustek<B: Bus>`: `prepare` (asks for the holder,
   `Ask`), `eject`; `chip` (registers), `holder` (135), `holder_i` (135i),
-  `carriage` (8200i: never send it the 135's moves), `scan`, `levels`,
-  `shape`, `tables`, `image`. The last whole-holder pass is kept, frames cut
+  `carriage` (8200i, 8300i: never send them the 135's moves) with `machine`
+  (what each has of its own, `Take`: one pass), `scan`, `levels`, `shape`,
+  `tables`, `image`, `register` (infrared laid on the color), `exposure`
+  (8200i: longer for a dense frame, told by the preview). The last whole-holder pass is kept, frames cut
   from it. Tests: `replay.rs` (recordings, `testdata/`), `simulator.rs`
   (public with `mock`). `plenka-roll`'s `plustek.rs` opens it, reduces its
   resolutions, and sends its requests as `Event::Ask` (the GUI shows them,

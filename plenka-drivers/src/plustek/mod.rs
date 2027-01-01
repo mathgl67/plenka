@@ -37,7 +37,10 @@ mod chip;
 mod holder;
 mod holder_i;
 mod image;
+mod exposure;
 mod levels;
+mod machine;
+mod register;
 #[cfg(test)]
 mod replay;
 mod scan;
@@ -51,7 +54,8 @@ pub use usb::{Bus, UsbBus};
 
 use crate::esci::job::{gamma, ColorFormat, Image, Progress, ScanRequest, Source};
 use crate::{Error, Result, Scanner};
-use carriage::{Aim, Window, WINDOWS};
+use carriage::Aim;
+use machine::{Machine, Take, Window, OF8200I, OF8300I};
 use chip::{Chip, FEED_DONE, MOTOR, SCAN_DONE, SENSOR, STATUS};
 use holder::Stage;
 use holder_i::StageI;
@@ -68,9 +72,12 @@ pub enum OpticFilm {
     Of135,
     Of135i,
     Of8200i,
+    Of8300i,
 }
 
-/// The finest pass of a holder.
+const PID_8300I: u16 = 0x181F;
+
+/// The finest pass of a holder with one row of the sensor.
 const HOLDER_DPI: u32 = 3600;
 /// The byte of a holder pushed in.
 const PUSHED: u8 = 0x08;
@@ -92,6 +99,7 @@ impl OpticFilm {
             0x1422 => Some(OpticFilm::Of135),
             0x1436 => Some(OpticFilm::Of135i),
             0x1825 => Some(OpticFilm::Of8200i),
+            PID_8300I => Some(OpticFilm::Of8300i),
             _ => None,
         }
     }
@@ -99,6 +107,11 @@ impl OpticFilm {
     /// The resolutions it scans at without infrared, finest last.
     pub fn resolutions(self) -> &'static [u32] {
         self.passes(false)
+    }
+
+    /// The finest scan with infrared; 0 without its light.
+    pub fn finest_infrared(self) -> u32 {
+        self.passes(true).last().copied().unwrap_or(0)
     }
 
     /// The passes made, with infrared or not, finest last.
@@ -109,6 +122,7 @@ impl OpticFilm {
             // Those run with infrared on a scanner.
             (OpticFilm::Of8200i, true) => &[600, 1200, 3600],
             (OpticFilm::Of8200i, false) => &[600, 1200, 2400, 3600, 7200],
+            (OpticFilm::Of8300i, _) => &[1200, 3600],
         }
     }
 
@@ -137,15 +151,27 @@ impl OpticFilm {
         Ok(self.pass_for(resolution, ice)?.1)
     }
 
+    /// The scanner whose holder is moved by hand, above a carriage.
+    fn machine(self) -> Option<&'static Machine> {
+        match self {
+            OpticFilm::Of135 | OpticFilm::Of135i => None,
+            OpticFilm::Of8200i => Some(&OF8200I),
+            OpticFilm::Of8300i => Some(&OF8300I),
+        }
+    }
+
+    /// Whether it draws the holder in, and gives it back.
+    pub fn draws(self) -> bool {
+        self.machine().is_none()
+    }
+
     /// What a preview shows, width and height in inches.
     fn field(self) -> (f64, f64) {
         match self {
             OpticFilm::Of135 => (5184.0 / 3600.0, 10.04),
             OpticFilm::Of135i => (5256.0 / 3600.0, 10.04),
-            OpticFilm::Of8200i => {
-                let w = &WINDOWS[0];
-                ((w.last - w.first) as f64 / carriage::SENSOR_DPI as f64, w.lines as f64 / w.dpi as f64)
-            }
+            OpticFilm::Of8200i => OF8200I.field(),
+            OpticFilm::Of8300i => OF8300I.field(),
         }
     }
 
@@ -189,6 +215,27 @@ fn within(plane: &Plane, area: Option<(f64, f64, f64, f64)>, (x0, y0): (f64, f64
     Ok((l, t, r - l, b - t))
 }
 
+/// How the lines of a pass over the holder lie.
+fn holder_lay(kind: Kind, (dpi, kept): (u32, u32), pixels: usize) -> Lay {
+    let row = (12 * dpi / HOLDER_DPI) as usize;
+    // The width of a 135's lines is the sensor's whatever the lines'.
+    let sensor = if kind == Kind::Of135 { HOLDER_DPI } else { dpi };
+    Lay {
+        pixels,
+        across: (sensor / kept) as usize,
+        along: (dpi / kept) as usize,
+        flip: true,
+        late: [2 * row, row, 0],
+        // With both rows, the even pixels see the film 4 lines before the
+        // others.
+        comb: if dpi > HOLDER_DPI { 4 } else { 0 },
+        comb_first: false,
+        // The preview of a 135 begins 8.1 lines late.
+        before: if (kind, dpi) == (Kind::Of135, 300) { (8.1 * kept as f64 / 300.0).round() as usize } else { 0 },
+        gray: false,
+    }
+}
+
 /// A pass of the holder, for the frames cut from it.
 struct Kept {
     color: Plane,
@@ -201,6 +248,9 @@ pub struct Plustek<B: Bus> {
     chip: Chip<B>,
     /// The last pass over the holder still in the scanner.
     kept: Option<Kept>,
+    /// The last preview of an 8200i's window, for the exposure of a frame
+    /// placed on it.
+    preview: Option<Plane>,
     /// The levels aimed at.
     #[cfg(test)]
     vendor: bool,
@@ -213,10 +263,12 @@ impl<B: Bus> Plustek<B> {
     pub fn new(model: OpticFilm, bus: B) -> Self {
         let mut chip = Chip::new(bus);
         chip.pins = model == OpticFilm::Of135i;
+        chip.judged = model != OpticFilm::Of8300i;
         Plustek {
             model,
             chip,
             kept: None,
+            preview: None,
             #[cfg(test)]
             vendor: false,
         }
@@ -232,7 +284,8 @@ impl<B: Bus> Plustek<B> {
         Ok(match self.model {
             OpticFilm::Of135 => format!("{:?}", self.chip.stage()?),
             OpticFilm::Of135i => format!("{:?}", self.chip.stage_i()?),
-            OpticFilm::Of8200i => format!("{:?}", self.chip.stage_c()?),
+            OpticFilm::Of8200i => format!("{:?}", self.chip.stage_c(&OF8200I)?),
+            OpticFilm::Of8300i => format!("{:?}", self.chip.stage_c(&OF8300I)?),
         })
     }
 
@@ -243,7 +296,8 @@ impl<B: Bus> Plustek<B> {
         match self.model {
             OpticFilm::Of135 => self.prepare_135(ask),
             OpticFilm::Of135i => self.prepare_135i(ask),
-            OpticFilm::Of8200i => self.chip.start_c().map(|()| true),
+            OpticFilm::Of8200i => self.chip.start_c(&OF8200I).map(|()| true),
+            OpticFilm::Of8300i => self.chip.start_c(&OF8300I).map(|()| true),
         }
     }
 
@@ -385,7 +439,7 @@ impl<B: Bus> Plustek<B> {
                 StageI::Moving => return Self::unknown("its motor runs"),
                 _ => return Ok(false),
             },
-            OpticFilm::Of8200i => return Err(Error::Invalid("the holder of this scanner is moved by hand".into())),
+            OpticFilm::Of8200i | OpticFilm::Of8300i => return Err(Error::Invalid("the holder of this scanner is moved by hand".into())),
         }
         Ok(true)
     }
@@ -419,25 +473,38 @@ impl<B: Bus> Plustek<B> {
         Levels::linear(kind)
     }
 
+    /// The kind of a scanner that draws the holder in.
+    fn kind(&self) -> Option<Kind> {
+        match self.model {
+            OpticFilm::Of135 => Some(Kind::Of135),
+            OpticFilm::Of135i => Some(Kind::Of135i),
+            OpticFilm::Of8200i | OpticFilm::Of8300i => None,
+        }
+    }
+
+    /// Whether the pass kept is good for a frame at `resolution`.
+    fn good(&self, resolution: u32, ice: bool) -> bool {
+        self.kept.as_ref().is_some_and(|k| k.color.resolution == resolution && (!ice || k.infrared.is_some()))
+    }
+
+    /// The bytes of memory that a scan at `resolution` takes more than is
+    /// held: the whole holder's, 4.6 GB at 7200 dpi.
+    pub fn room(&self, resolution: u32, ice: bool) -> Result<u64> {
+        let (Some(kind), (dpi, kept)) = (self.kind(), self.model.pass_for(resolution, ice)?) else { return Ok(0) };
+        if self.good(kept, ice) {
+            return Ok(0);
+        }
+        let m = Shape::new(kind, dpi, ice);
+        let (w, h) = Stack::size(&holder_lay(kind, (dpi, kept), m.pixels), if ice { m.lines / 2 } else { m.lines });
+        let held = self.kept.as_ref().map_or(0, |k| (k.color.data.len() + k.infrared.as_ref().map_or(0, |i| i.data.len())) * 2);
+        Ok((w * h * if ice { 8 } else { 6 }).saturating_sub(held) as u64)
+    }
+
     /// One pass over the whole holder at `dpi`, averaged to `kept`; `None`
     /// when it was cancelled.
     fn holder_pass(&mut self, kind: Kind, (dpi, kept): (u32, u32), infrared: bool, progress: Progress<'_>) -> Result<Option<Kept>> {
         let m = self.next_pass(kind, dpi, infrared)?;
-        let row = (12 * dpi / HOLDER_DPI) as usize;
-        // The width of a 135's lines is the sensor's whatever the lines'.
-        let sensor = if kind == Kind::Of135 { HOLDER_DPI } else { dpi };
-        let lay = Lay {
-            pixels: m.pixels,
-            across: (sensor / kept) as usize,
-            along: (dpi / kept) as usize,
-            flip: true,
-            late: [2 * row, row, 0],
-            comb: 0,
-            even_first: true,
-            // The preview of a 135 begins 8.1 lines late.
-            before: if (kind, dpi) == (Kind::Of135, 300) { (8.1 * kept as f64 / 300.0).round() as usize } else { 0 },
-            gray: false,
-        };
+        let lay = holder_lay(kind, (dpi, kept), m.pixels);
         let lines = if infrared { m.lines / 2 } else { m.lines };
         let mut color = Stack::new(lay, lines);
         // An infrared line comes before its color line, a pair late.
@@ -457,12 +524,19 @@ impl<B: Bus> Plustek<B> {
             !stopped
         })?;
         // Stopped on the last lines, the pass ended as a whole one.
-        Ok((whole && !stopped).then(|| Kept { color: color.done(kept), infrared: ir.map(|ir| ir.done(kept)) }))
+        Ok((whole && !stopped).then(|| {
+            let (color, mut infrared) = (color.done(kept), ir.map(|ir| ir.done(kept)));
+            if let Some(ir) = &mut infrared {
+                register::by_the_window(ir, &color);
+            }
+            Kept { color, infrared }
+        }))
     }
 
-    /// One pass of the 8200i's window.
-    fn window_pass(&mut self, window: &Window, kept: u32, infrared: bool, progress: &mut dyn FnMut(u64) -> bool) -> Result<Option<Plane>> {
-        let row = (24 * window.dpi / carriage::SENSOR_DPI) as usize;
+    /// One pass of an 8200i's window, on the scale of exposure 1.
+    fn window_pass(&mut self, take: &Take, kept: u32, progress: &mut dyn FnMut(u64) -> bool) -> Result<Option<Plane>> {
+        let window = take.window;
+        let row = (24 * window.dpi / machine::SENSOR_DPI) as usize;
         let n = (window.dpi / kept) as usize;
         let lay = Lay {
             pixels: window.pixels(),
@@ -471,14 +545,14 @@ impl<B: Bus> Plustek<B> {
             flip: false,
             // Red comes first.
             late: [0, row, 2 * row],
-            comb: if window.dpi == carriage::SENSOR_DPI { 4 } else { 0 },
-            even_first: window.first.is_multiple_of(2),
+            comb: if window.dpi == machine::SENSOR_DPI { 4 } else { 0 },
+            comb_first: window.first.is_multiple_of(2),
             before: 0,
-            gray: infrared,
+            gray: take.infrared,
         };
         let (mut stack, mut got) = (Stack::new(lay, window.lines), 0);
         let mut stopped = false;
-        let whole = self.chip.scan_c(window, infrared, &Aim::linear(), &mut |data| {
+        let whole = self.chip.scan_c(take, &Aim::linear(), &mut |data| {
             stack.push(data);
             got += data.len() as u64;
             stopped |= !progress(got);
@@ -486,7 +560,11 @@ impl<B: Bus> Plustek<B> {
         })?;
         // Stopped on the last lines, the pass ended as a whole one: the
         // infrared pass must not start.
-        Ok((whole && !stopped).then(|| stack.done(kept)))
+        Ok((whole && !stopped).then(|| {
+            let mut plane = stack.done(kept);
+            exposure::at_one(&mut plane, take.period() as f64 / take.of.line_period() as f64);
+            plane
+        }))
     }
 
     fn scan(&mut self, req: &ScanRequest, ice: bool, progress: Progress<'_>) -> Result<Option<(Image, Option<Image>)>> {
@@ -495,14 +573,12 @@ impl<B: Bus> Plustek<B> {
         if kept != req.resolution {
             return Err(Error::Invalid(format!("{} dpi: scan at {kept} dpi and reduce", req.resolution)));
         }
-        let kind = match self.model {
-            OpticFilm::Of135 => Kind::Of135,
-            OpticFilm::Of135i => Kind::Of135i,
-            OpticFilm::Of8200i => return self.scan_window(req, pass, ice, progress),
-        };
+        if let Some(of) = self.model.machine() {
+            return self.scan_window(of, req, pass, ice, progress);
+        }
+        let Some(kind) = self.kind() else { return Ok(None) };
         // Every frame of a batch is cut from one pass; a preview is a new one.
-        let good = |k: &Kept| k.color.resolution == kept && (!ice || k.infrared.is_some());
-        if req.area.is_none() || !self.kept.as_ref().is_some_and(good) {
+        if req.area.is_none() || !self.good(kept, ice) {
             self.kept = None;
             self.kept = self.holder_pass(kind, (pass, kept), ice, progress)?;
         }
@@ -511,21 +587,39 @@ impl<B: Bus> Plustek<B> {
         Ok(Some((k.color.cut(at), if ice { k.infrared.as_ref().map(|i| i.cut(at)) } else { None })))
     }
 
-    fn scan_window(&mut self, req: &ScanRequest, dpi: u32, ice: bool, progress: Progress<'_>) -> Result<Option<(Image, Option<Image>)>> {
-        let window = WINDOWS.iter().find(|w| w.dpi == dpi).ok_or_else(|| Error::Invalid(format!("no window at {dpi} dpi")))?;
-        let bytes = (window.lines * window.line_bytes()) as u64;
-        let total = if ice { 2 * bytes } else { bytes };
-        self.chip.start_c()?;
-        let Some(color) = self.window_pass(window, req.resolution, false, &mut |got| progress(got, total))? else { return Ok(None) };
+    fn scan_window(&mut self, of: &'static Machine, req: &ScanRequest, dpi: u32, ice: bool, progress: Progress<'_>) -> Result<Option<(Image, Option<Image>)>> {
+        let window = of.windows.iter().find(|w| w.dpi == dpi).ok_or_else(|| Error::Invalid(format!("no window at {dpi} dpi")))?;
+        let first = &of.windows[0];
+        let bytes = |w: &Window| (w.lines * w.line_bytes()) as u64;
+        // A scan finer than the preview has the exposure its film allows. The
+        // whole window asked for: the holder may have been moved since.
+        let (longer, known) = (dpi > first.dpi && of.longest(dpi) > 1.0, req.area.is_some() && self.preview.is_some());
+        let before = if longer && !known { bytes(first) } else { 0 };
+        let total = before + bytes(window) * if ice { 2 } else { 1 };
+        self.chip.start_c(of)?;
+        let mut take = Take { of, window, infrared: false, exposure: 1.0 };
+        if before > 0 {
+            self.preview = None;
+            let Some(seen) = self.window_pass(&Take { window: first, ..take }, first.dpi, &mut |got| progress(got, total))? else { return Ok(None) };
+            self.preview = Some(seen);
+        }
+        if let Some(seen) = self.preview.as_ref().filter(|_| longer) {
+            take.exposure = exposure::of_frame(seen, within(seen, req.area, (0.0, 0.0))?, of.longest(dpi));
+        }
+        let Some(color) = self.window_pass(&take, req.resolution, &mut |got| progress(before + got, total))? else { return Ok(None) };
+        if dpi == first.dpi && req.area.is_none() {
+            self.preview = Some(Plane { data: color.data.clone(), ..color });
+        }
         let ir = if ice {
-            let Some(ir) = self.window_pass(window, req.resolution, true, &mut |got| progress(bytes + got, total))? else { return Ok(None) };
+            let take = Take { infrared: true, exposure: 1.0, ..take };
+            let Some(mut ir) = self.window_pass(&take, req.resolution, &mut |got| progress(before + bytes(window) + got, total))? else { return Ok(None) };
+            register::by_the_dust(&mut ir, &color);
             Some(ir)
         } else {
             None
         };
         // Places are those of the preview, whose window is the widest.
-        let preview = &WINDOWS[0];
-        let from = ((window.first - preview.first) as f64 / carriage::SENSOR_DPI as f64, (window.feed - preview.feed) as f64 / carriage::STEPS_PER_INCH as f64);
+        let from = ((window.first - first.first) as f64 / machine::SENSOR_DPI as f64, (window.feed - first.feed) as f64 / machine::STEPS_PER_INCH as f64);
         let at = within(&color, req.area, from)?;
         if req.area.is_none() {
             return Ok(Some((color.whole(), ir.map(|i| i.whole()))));
@@ -546,5 +640,33 @@ impl<B: Bus> Scanner for Plustek<B> {
     /// The infrared is on 16 bits, whatever `ir_color`.
     fn scan_ice(&mut self, req: &ScanRequest, _ir_color: ColorFormat, _lite: bool, progress: Progress<'_>) -> Result<Option<(Image, Image)>> {
         Ok(self.scan(req, true, progress)?.and_then(|(image, ir)| Some((image, ir?))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A slanted line on the film seen by both rows of a 135i's sensor comes
+    /// out straight, each color with it.
+    #[test]
+    fn both_rows_of_the_sensor_make_one_image() {
+        let lay = holder_lay(Kind::Of135i, (7200, 7200), 12);
+        assert_eq!((lay.late, lay.comb), ([48, 24, 0], 4));
+        let film = |x: usize, y: usize, c: usize| (300 * y + 20 * x + 5 * c) as u16;
+        let mut s = Stack::new(lay, 90);
+        for y in 0..90usize {
+            // A pixel sees at line y what lies `late` lines before.
+            let line: Vec<u8> = (0..36).flat_map(|i| {
+                let (x, c) = (i / 3, i % 3);
+                film(x, y.saturating_sub(lay.late[c] + 4 * (x % 2)), c).to_le_bytes()
+            }).collect();
+            s.add(&line);
+        }
+        let p = s.done(7200);
+        assert_eq!((p.width, p.height), (12, 90 - 52));
+        for (i, v) in p.data.iter().enumerate() {
+            assert_eq!(*v, film(11 - i / 3 % 12, i / 36, i % 3), "{i}");
+        }
     }
 }

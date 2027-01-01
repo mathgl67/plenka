@@ -9,6 +9,10 @@
 - **Canon CanoScan FS4000US** (USB), experimental: strips of six negatives, with
   infrared, panoramic pictures (24x65) put together from pieces, and, not tried with film yet,
   the holder of four slides. With or without a preview.
+- **Plustek OpticFilm**, still experimental and never tried by plenka on a scanner: the
+  **8300i** is added (1200 and 3600 dpi, with infrared); the **135i** scans at 7200 dpi, without
+  infrared, in about 9 minutes and with 4.6 GB of memory; the infrared of the 135i and 8200i is
+  laid on the color, where the dust was up to 2 pixels aside; the 8200i exposes dense film longer.
 - **Turn the preview** (R, Shift+R) on the Scan screen: the holder is seen turned by
   quarters, on the screen only; the scans stay as they are.
 - **Import pictures…** (`plenka import`): JPEGs and TIFFs a lab or another program made

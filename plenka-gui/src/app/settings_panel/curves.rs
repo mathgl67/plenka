@@ -47,7 +47,9 @@ impl App {
             let width = ui.available_width() - SCROLL_GAP;
             let size = egui::vec2(width, (ui.clip_rect().height() / 2.0).clamp(CURVE_LOW, width.max(CURVE_LOW)));
             if ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("curve-reveal"))) == Some(true) {
-                ui.scroll_to_rect(egui::Rect::from_min_size(ui.cursor().min, size), None);
+                // Clear of the panel's edge, which fades.
+                let clear = egui::vec2(0.0, ui.spacing().scroll.fade.size + crate::look::GAP);
+                ui.scroll_to_rect(egui::Rect::from_min_size(ui.cursor().min, size + clear), None);
             }
             let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
             out = crate::app::curve::editor(ui, size, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));

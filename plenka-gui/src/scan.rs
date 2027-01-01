@@ -39,7 +39,12 @@ const MIN_MM: f64 = 5.0;
 
 /// The usual ones; any other in `RESOLUTION_DPI` can be typed.
 pub const RESOLUTIONS: &[u32] = &[800, 1200, 1600, 2400, 3200, 4800, 6400];
-pub const RESOLUTION_DPI: std::ops::RangeInclusive<u32> = 100..=6400;
+pub const RESOLUTION_DPI: std::ops::RangeInclusive<u32> = 100..=7200;
+/// The finest a scanner is asked for: its own, the finest of the usual ones
+/// where it takes any.
+fn finest(can: Can) -> u32 {
+    resolutions(can).into_iter().max().unwrap_or(*RESOLUTION_DPI.end())
+}
 /// Those offered for a scanner: its own, the usual ones where it takes any.
 fn resolutions(can: Can) -> Vec<u32> {
     let own = if can.resolutions.is_empty() { RESOLUTIONS } else { can.resolutions };
@@ -485,15 +490,20 @@ impl ScanScreen {
     }
 
     fn can_infrared(&self) -> bool {
-        self.film != Film::Bw && !self.on_glass() && self.can().infrared
+        self.film != Film::Bw && !self.on_glass() && self.can().infrared && !self.too_fine_for_infrared()
+    }
+
+    /// Whether the scanner has infrared, but not at this resolution.
+    fn too_fine_for_infrared(&self) -> bool {
+        self.can().infrared && self.resolution_read() > self.can().infrared_to
     }
 
     /// The resolution scanned at: a usual one the scanner does not have is
-    /// its nearest; one typed is kept.
+    /// its nearest; one typed is kept, up to the scanner's finest.
     fn resolution_read(&self) -> u32 {
         let offered = resolutions(self.can());
         if self.custom_resolution || offered.contains(&self.resolution) || !RESOLUTIONS.contains(&self.resolution) {
-            return self.resolution;
+            return self.resolution.min(finest(self.can()));
         }
         offered.into_iter().min_by_key(|r| r.abs_diff(self.resolution)).unwrap_or(self.resolution)
     }
@@ -938,7 +948,7 @@ impl ScanScreen {
             let combo_label = ui.label(tr!("Resolution"));
             ui.horizontal(|ui| {
                 let offered = resolutions(self.can());
-                let most = self.can().resolutions.iter().copied().max().unwrap_or(u32::MAX).min(*RESOLUTION_DPI.end());
+                let most = finest(self.can());
                 let now = self.resolution_read();
                 let custom = self.custom_resolution || !offered.contains(&now);
                 let shown = if custom { tr!("Custom…").to_string() } else { format!("{now} dpi") };
@@ -982,7 +992,12 @@ impl ScanScreen {
             if check.changed() {
                 self.ice = ice;
             }
-            check.on_hover_text(tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)"));
+            let about = if self.too_fine_for_infrared() {
+                tr!("This scanner has no infrared above {} dpi", self.can().infrared_to)
+            } else {
+                tr!("Digital ICE: an infrared pass finds the dust (not for silver B&W film, which blocks infrared, nor on the glass)").into()
+            };
+            check.on_hover_text(about.clone()).on_disabled_hover_text(about);
             ui.end_row();
         });
     }
@@ -1588,13 +1603,40 @@ mod tests {
         assert_eq!(s.connected.as_deref(), Some(&two()[..]));
     }
 
+    /// The finest scan of an OpticFilm is offered, without infrared there, and
+    /// never asked of a scanner that does not have it.
+    #[test]
+    fn the_finest_scan_has_no_infrared() {
+        use egui_kittest::{kittest::{NodeT, Queryable}, Harness};
+        let can = Can { glass: false, infrared_to: 3600, samples: false, resolutions: &[600, 1200, 3600, 7200], ejects: true, ..Can::ALL };
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.connected = Some([two(), vec![Connected { id: "07b3:1436@3".into(), name: "OpticFilm 135i".into(), can }]].concat());
+        let chosen = Choices { resolution: 7200, film: Film::Color, ice: true, device: Some("07b3:1436@3".into()), ..s.choices() };
+        s.choose(chosen);
+        assert_eq!(resolutions(can), [600, 1200, 3600, 7200]);
+        let a = s.args("x").unwrap();
+        assert!(a.resolution == 7200 && !a.ice);
+        assert!(s.choices().ice, "kept for another resolution");
+        let mut h = Harness::new_ui_state(|ui, s: &mut ScanScreen| s.quality_grid(ui), s);
+        for (resolution, offered) in [(7200, false), (3600, true)] {
+            h.state_mut().resolution = resolution;
+            h.run_steps(3);
+            assert_eq!(!h.get_by_label("Infrared cleaning").accesskit_node().is_disabled(), offered, "{resolution}");
+        }
+        let s = h.state_mut();
+        assert!(s.args("x").unwrap().ice);
+        (s.resolution, s.device) = (7200, None);
+        let a = s.args("x").unwrap();
+        assert!(a.resolution == 6400 && a.ice, "{}", a.resolution);
+    }
+
     /// Nothing is offered that the scanner refuses; what was chosen stays for
     /// another scanner.
     #[test]
     fn only_what_the_scanner_can_do() {
         use egui_kittest::{kittest::{By, Queryable}, Harness};
         use egui::accesskit::Role;
-        let can = Can { glass: false, infrared: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true };
+        let can = Can { glass: false, infrared: false, infrared_to: u32::MAX, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true };
         assert_eq!(resolutions(can), [500, 1000, 2000, 4000]);
         assert_eq!(resolutions(Can::ALL), RESOLUTIONS);
         let mut s = ScanScreen::new(work::usb_scanner());

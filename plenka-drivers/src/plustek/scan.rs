@@ -8,7 +8,7 @@
 
 use super::chip::*;
 use super::levels::{self, offset_code, samples, shading_level, OFFSETS};
-use super::shape::{Kind, Levels, Lines, Shape, SENSOR_PIXELS, SHADING_LINES, SHORT_PIXELS};
+use super::shape::{Kind, Levels, Lines, Shape, SHADING_LINES, SHORT_PIXELS};
 use super::tables::{AFTER_MOVE, CAL_SHORT_WINDOW};
 use super::usb::Bus;
 use crate::{Error, Result};
@@ -206,7 +206,7 @@ impl<B: Bus> Chip<B> {
         self.front_end(2, &[0; 3])?;
         self.write(&[(0x0D, 7)])?;
         self.write(&[(0x0D, 7)])?;
-        let white = levels::white(&self.one_line(m, SENSOR_PIXELS)?);
+        let white = levels::white(&self.one_line(m, m.sensor)?);
         if white.iter().any(|&w| w < 0x1000) {
             return self.fail(format!("the lamp gives too little light: {white:?}"));
         }

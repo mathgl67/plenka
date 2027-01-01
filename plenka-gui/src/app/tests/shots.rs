@@ -368,6 +368,10 @@ fn shots() {
     h.state_mut().resolve();
     h.run_steps(3);
     shot(&mut h, "export");
+    // Ticked in French, the sheet is in French: the French guide's picture.
+    h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::Fr);
+    shot(&mut h, "export-french");
+    h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::En);
     h.state_mut().set(None, "contact-sheet", None);
     h.state_mut().resolve();
     // The light theme, on the sheet.
@@ -571,6 +575,14 @@ fn shots() {
         h.run_steps(2);
         shot(&mut h, name);
     }
+    // The finest scan of an OpticFilm, without infrared.
+    let film = plenka_roll::device::Connected { id: "07b3:1436@3".into(), name: "Plustek OpticFilm 135i".into(), can: plenka_roll::device::Can { glass: false, samples: false, infrared_to: 3600, resolutions: &[600, 1200, 3600, 7200], ejects: true, ..plenka_roll::device::Can::ALL } };
+    let scan = &mut h.state_mut().scan;
+    (scan.device, scan.resolution) = (None, 7200);
+    scan.receive(crate::work::Msg::Scanners(Ok(vec![film])), &ctx).ok().unwrap();
+    h.run_steps(2);
+    shot(&mut h, "scan-finest");
+    h.state_mut().scan.resolution = 2400;
     // A holder scanned without a preview.
     let canon = plenka_roll::device::Connected { id: "04a9:3042@3".into(), name: "Canon CanoScan FS4000US".into(), can: plenka_roll::device::Can { glass: false, samples: false, resolutions: &[500, 1000, 2000, 4000], pictures: true, ejects: true, ..plenka_roll::device::Can::ALL } };
     let scan = &mut h.state_mut().scan;

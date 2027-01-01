@@ -45,7 +45,7 @@ step, how to do each thing, and every option.
 Tested on the **Epson Perfection V850 Pro**; the V800 is the same scanner
 for software. The V700 was tested by a user, the V600 is experimental, and
 other Epson film scanners are known but untested. Plustek's OpticFilm 135,
-135i and 8200i are experimental, not yet tried on a scanner; Canon's
+135i, 8200i and 8300i are experimental, not yet tried on a scanner; Canon's
 CanoScan FS4000US is experimental, tried with negatives. See [Supported
 scanners](https://mathgl67.github.io/plenka/en/scanners.html). Another
 model can be added from recordings of a program that drives it: see [Getting
