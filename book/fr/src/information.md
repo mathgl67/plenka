@@ -1,6 +1,6 @@
 # Informations
 
-**Infos**, dans la colonne de gauche, est pour ce que l'on sait
+**Infos**, dans la colonne de gauche, rassemble ce que l'on sait
 du rouleau et de ses vues : appareil, objectifs, film,
 développement, dates, lieux, notes. C'est enregistré dans `roll.toml`,
 imprimé sur la [planche contact](contact-sheet.md) et écrit dans chaque
@@ -9,10 +9,10 @@ prêt à la saisie dans le premier champ ; <kbd>Ctrl</kbd>+<kbd>2</kbd>, même
 en cours de saisie, revient à la planche.
 
 Sans vue sélectionnée, le panneau est celui du rouleau. Sélectionnez-en une, ou plusieurs : il devient le
-leur, en ambre ; **Tout le rouleau** revient. Sous chaque vue de la planche se lit
+leur, en ambre ; **Tout le rouleau** ramène à celui du rouleau. Sous chaque vue de la planche se lit
 ce qui en est noté : celles qui restent à remplir se voient d'un coup d'œil. Un
-double-clic en ouvre une en grand, pour la reconnaître, et **Toutes les vues**
-revient.
+double-clic en ouvre une en grand, pour la reconnaître, et **Toutes les vues** ramène à la
+planche.
 
 ![Informations](images/information.webp)
 *Les informations du rouleau, et sous chaque vue ce qui en est noté.*

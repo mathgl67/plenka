@@ -1,4 +1,4 @@
-# Numériser un rouleau entier, à tout format
+# Numériser un rouleau entier, quel que soit le format
 
 ## Un rouleau plus long que le porte-film
 
@@ -65,8 +65,8 @@ en ligne de commande, et plenka sait à quoi s'attendre. C'est `135`, `half` (de
 `4x5`, `5x7`, `8x10`, ou `LxW` en mm (le long du film x en travers). La
 détection alors :
 
-- sépare les vues qui se touchent (une nuit sombre qui déborde sur sa
-  voisine) ;
+- sépare les vues qui se touchent (une photo de nuit qui se confond avec
+  sa voisine) ;
 - garde les vues vides entre deux images, pour que la numérotation suive
   le film ;
 - fixe la largeur en travers du film à celle du format (1 mm de plus, les

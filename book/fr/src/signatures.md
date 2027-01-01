@@ -13,7 +13,7 @@ Les signatures sont les vôtres, pour tous vos rouleaux ; chaque rouleau
 choisit la sienne, aucune par défaut.
 
 1. À l'étape **Exporter**, **Modifier…** à côté de **Signature** ouvre leur
-   fenêtre : on en **ajoute** une, et on la voit sur une vue pendant qu'on la
+   fenêtre : **Ajouter** en crée une, que l'on voit sur une vue pendant qu'on la
    règle ; faites-la glisser vers une des neuf places.
 2. Cochez-y **Utiliser pour ce rouleau**, ou choisissez-la dans la liste
    **Signature**.
@@ -79,8 +79,8 @@ dans leur menu, leur en donne une autre, ou aucune.
 **Modifier…** ouvre la fenêtre des bordures, pour les changer ou faire les
 vôtres : la liste à gauche (**Ajouter** dessous, les icônes d'une bordure la
 dupliquent ou la retirent), la vue sélectionnée dans la bordure, et ses
-réglages ; **Utiliser pour ce rouleau** la choisit. Une bordure supprimée peut
-être **remise** tant que la fenêtre est ouverte ; celle des signatures fait de
+réglages ; **Utiliser pour ce rouleau** la choisit. Une bordure retirée peut
+être remise (**Remettre**) tant que la fenêtre est ouverte ; celle des signatures fait de
 même. Une bordure renommée est suivie par le rouleau ouvert ; les autres
 rouleaux qui la nomment le disent à leur étape **Exporter**.
 

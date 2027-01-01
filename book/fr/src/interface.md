@@ -5,7 +5,7 @@ plenka-gui 2026-014/     # un dossier de scans : 01.tiff, 02.tiff…
 plenka-gui               # sans dossier : Numériser, pour un nouveau rouleau
 ```
 
-La colonne de gauche mène à travers le travail, de haut en bas. Une seule étape
+La colonne de gauche suit le travail, de haut en bas. Une seule étape
 est allumée à la fois, et le panneau de droite est le sien :
 
 | | |
@@ -17,7 +17,7 @@ est allumée à la fois, et le panneau de droite est le sien :
 | **Infos** | [ce que l'on sait](information.md) du rouleau et de ses vues |
 | **Exporter** | [écrire les positifs](export.md) |
 
-Sous son titre, le panneau dit à qui il est : **Tout le rouleau**, ou, en ambre,
+Sous son titre, le panneau dit ce qu'il règle : **Tout le rouleau**, ou, en ambre,
 les vues dont il s'agit. C'est l'étape qui le décide : rien à basculer.
 
 Un nombre sur **Numériser** ou **Exporter** est le travail en cours là : passez à
@@ -56,7 +56,7 @@ Pour le rouleau ouvert, celui où vont les scans :
   nouveaux compris, et refait le rendu du rouleau ;
 - **Renuméroter…** donne aux vues [les numéros du
   négatif](light-table.md#renuméroter-les-vues) ;
-- **Protéger les scans…** [les garde des dégâts du disque](protecting.md) ;
+- **Protéger les scans…** [les protège des défaillances du disque](protecting.md) ;
 - **Historique** montre les [versions des
   réglages](history.md#les-versions-précédentes) gardées dans le rouleau.
 

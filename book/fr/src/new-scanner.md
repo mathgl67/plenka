@@ -248,8 +248,8 @@ et 6400 dpi, celles que propose votre scanner. Nommez-les
 - **C4** A2 avec Digital ICE activé.
 
 **D. Si vous avez le temps :** un petit cadre d'un document posé sur la
-vitre à 300 et à 1200 dpi (porte-film retiré, le cache blanc remis dans
-le capot).
+vitre à 300 et à 1200 dpi (porte-film retiré, le fond blanc remis dans
+le couvercle).
 
 **Si le temps manque :** A1 à A9, C3, C4 et la résolution que vous
 utilisez le plus.
@@ -296,7 +296,7 @@ chacun part ainsi du même endroit.
 - **G2** La même chose sur la dernière vue.
 - **G3** Le porte-film **sans film**, avec l'infrarouge : la première vue
   numérisée trois fois de suite, la première fois juste après avoir allumé le
-  scanner. On y voit la lampe chauffer, et si elle éclaire également partout.
+  scanner. On y voit la lampe chauffer, et si elle éclaire partout de la même façon.
 - **G4** La numérisation de référence en film positif (diapositives), puis en
   niveaux de gris 16 bits : un fichier chacune, `g4-positive.pcapng` et
   `g4-gray.pcapng`.

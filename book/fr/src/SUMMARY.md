@@ -10,7 +10,7 @@
 
 # Guides pratiques
 
-- [Numériser un rouleau entier, à tout format](scan-rolls.md)
+- [Numériser un rouleau entier, quel que soit le format](scan-rolls.md)
 - [Importer des images déjà scannées](importing.md)
 - [Retirer poussières et rayures](dust.md)
 - [Retoucher poussières, poils et rayures à la main](retouch.md)

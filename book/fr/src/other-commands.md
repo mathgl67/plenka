@@ -48,12 +48,13 @@ renommés, et ce que `plenka.toml` et `roll.toml` disent de chaque vue suit.
 - `--frames 1-6,9` : ces vues seulement (pas avec `--map`).
 - `--dry-run` : dit ce qui changerait, et ne change rien.
 
-La même commande avec `--reverse` ou `--reverse-strips` à nouveau remet tout.
+La même commande avec `--reverse` ou `--reverse-strips` à nouveau remet tout
+en place.
 Deux vues n'ont jamais le même numéro, et aucun fichier n'est écrasé : c'est
 refusé avant que rien ne bouge. Interrompue (une coupure de courant), elle est
-terminée quand le rouleau est ouvert, converti ou renuméroté ensuite. Pas sur un
-rouleau ouvert dans l'interface, qui ne la suivrait pas : servez-vous-y de
-**Renuméroter…**.
+terminée quand le rouleau est ouvert, converti ou renuméroté ensuite. Ne l'utilisez
+pas sur un rouleau ouvert dans l'interface, qui ne la suivrait pas : passez alors
+par **Renuméroter…**.
 
 ## protect, verify, repair : les scans bruts gardés intacts
 

@@ -159,7 +159,7 @@ un clic sur leur titre les rouvre.
 
 1. **Mise au point** fait passer l'objectif des deux côtés de l'endroit le plus net, sur le
    grain au milieu de l'image, et l'y laisse : **Net** s'affiche alors, au bout d'une vingtaine
-   de secondes. Ne touchez pas au banc pendant ce temps. Quand rien n'est net à proximité, un
+   de secondes. Ne touchez pas au banc de reproduction pendant ce temps. Quand rien n'est net à proximité, un
    Nikon fait d'abord le point lui-même ; avec un Fujifilm, plenka parcourt toute la course de
    l'objectif, une dizaine de secondes de plus. **À la main** a des flèches qui déplacent
    l'objectif, plus près ou plus loin, et la barre de **netteté**, au plus haut là où c'est le
@@ -174,8 +174,8 @@ un clic sur leur titre les rouvre.
    l'ouverture que vous utiliserez : elle en admet plus. L'objectif doit avoir un moteur de
    mise au point. **Arrêter** abandonne la recherche ou la vérification.
 2. **Exposition** : choisissez l'ouverture et l'ISO, placez sous l'objectif un morceau du film
-   avec son bord clair, puis **Régler l'exposition**. plenka cherche la vitesse par quelques
-   images, 5 au plus, qui ne rejoignent pas le rouleau. Si aucune vitesse ne convient, il dit
+   avec son bord clair, puis **Régler l'exposition**. plenka cherche la vitesse à l'aide de quelques images,
+   5 au plus, qui ne rejoignent pas le rouleau. Si aucune vitesse ne convient, il dit
    s'il faut changer l'ouverture, l'ISO ou l'éclairage. Gardez ensuite les mêmes réglages pour
    tout le rouleau : plenka ne les change pas de lui-même.
 
@@ -199,7 +199,7 @@ refaire le point. La dernière est montrée au-dessus du bouton, avec son exposi
 
 **Déconnecter** rend ses réglages à l'appareil.
 
-Si l'appareil est dit utilisé, un autre programme le tient : `gphoto2`, ou le gestionnaire de
+Si plenka dit que l'appareil est utilisé, un autre programme le tient : `gphoto2`, ou le gestionnaire de
 fichiers du bureau ; éjectez-le là.
 
 > [!NOTE]

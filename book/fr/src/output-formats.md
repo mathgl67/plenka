@@ -4,7 +4,7 @@
 |---|---|
 | **TIFF** | 8 ou 16 bits (`--output-depth`), avec un profil ICC : sRGB, Adobe RGB ou ProPhoto en couleur, gris en N&B ; compressé sans perte (voir [Compression](#compression)) |
 | **JPEG** | 8 bits, avec les mêmes profils ICC ; qualité `--jpeg-quality` (92) |
-| **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les dérawtiseurs ; compressé sans perte |
+| **DNG** | DNG linéaire du positif *avant* la courbe de tons, pour les logiciels de développement raw ; compressé sans perte |
 
 Une [recette](exporting.md#recettes) d'export les règle pour ses positifs ;
 les options ci-dessous sont celles de `plenka convert -o`. Chaque positif

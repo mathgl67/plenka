@@ -117,7 +117,8 @@ le scanner l'entraîne. **Éjecter le porte-film** dans l'écran de numérisatio
 
 - L'aperçu n'est pas nécessaire : **Sans aperçu**, sur l'écran Numériser
   (`--pictures 1-6`), prend les six images à leurs places, entières ; décochez celles
-  à ne pas numériser. Le porte-film ne fait alors qu'avancer : c'est mieux s'il patine.
+  à ne pas numériser. Le porte-film ne fait alors qu'avancer : à préférer
+  quand il a tendance à glisser.
   Après un aperçu, éjectez le porte-film et remettez-le avant de numériser : les
   vues trouvées sont gardées.
 - Il lit à 500, 1000, 2000 et 4000 dpi ; toute autre résolution est lue à la

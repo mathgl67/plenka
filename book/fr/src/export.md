@@ -53,7 +53,7 @@ dossier qui contient des scans du rouleau ou un `plenka.toml` est laissé de cô
 [Sélectionnez les vues](light-table.md#plusieurs-vues-à-la-fois) à
 cette étape : le panneau passe en ambre et le bouton les compte. Plusieurs vues
 sélectionnées avant d'y venir le restent.
-L'export du menu d'une vue fait de même. **Tout le rouleau** revient à toutes. Seuls
+L'export du menu d'une vue fait de même. **Tout le rouleau** les reprend toutes. Seuls
 leurs positifs sont écrits :
 
 - chacun est le même que dans un export du rouleau entier, dont l'analyse

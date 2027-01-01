@@ -14,7 +14,7 @@ montre le temps que prend le travail :
 - **chaque étape** : son temps médian, le dixième le plus lent, et le temps par
   million de pixels.
 
-Pour signaler une lenteur, joignez ces temps : ils disent où il part sur votre
+Pour signaler une lenteur, joignez ces mesures : elles disent où passe le temps sur votre
 machine. **Copier le résumé** copie le tableau en texte. **Garder les
 statistiques** (coché par défaut) ajoute le temps de chaque étape à un fichier
 par jour, gardé 14 jours, dans votre [dossier de
@@ -41,7 +41,7 @@ pour le temps propre à l'ordinateur ; `ir-` pour la passe infrarouge) et
 
 ## La carte graphique
 
-Les filtres lents de la vue en grand (déflouter, grain et bruit de
+Les filtres lents de la vue en grand (déflouter, grain et bruit
 couleur, netteté) peuvent passer sur la carte graphique quand il y en a
 une : Intel, AMD, Nvidia ou Apple, par Vulkan, Metal ou DirectX 12.
 

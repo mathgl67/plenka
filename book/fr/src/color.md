@@ -31,7 +31,7 @@ qui doit être gris dans l'image : une route, une pierre, un nuage, une charte
 grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour tout le
 rouleau quand la pipette est prise sur la [planche](light-table.md), qui revient ensuite, ou pour la
 vue quand elle l'est dans les réglages de la vue. Ni les ombres les plus profondes ni une couleur vive ne
-conviennent : elle le dit et ne change rien.
+conviennent : plenka le dit et ne change rien.
 
 Une chose grise peut être colorée par sa lumière : la neige à l'ombre est bleue,
 un mur le soir orangé. Rendue grise, elle perd cette lumière ; revenez un
@@ -79,8 +79,8 @@ défaut) laisse le rendu tel qu'il était.
   très colorés ne votent pas.
 - Un négatif retrouve aussi le contraste perdu, et les couleurs sont ravivées
   d'autant que le film a pâli.
-- Une diapositive est restaurée pour moitié seule (elle pâlit selon le temps
-  qu'elle a été projetée), pour moitié comme le rouleau.
+- Une diapositive est restaurée pour moitié d'après elle-même (elle pâlit selon le
+  temps qu'elle a été projetée), pour moitié d'après le rouleau.
 
 Sur un film qui n'a pas pâli, elle agit comme un fort équilibre du gris
 sur le rouleau : un rouleau qui mêle intérieurs chauds et plein jour sort

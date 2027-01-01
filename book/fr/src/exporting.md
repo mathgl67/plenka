@@ -99,7 +99,7 @@ encadrer les positifs](signatures.md).
 ## Pour un autre logiciel
 
 - **Lightroom, darktable, RawTherapee** : la recette `dng`. Le fichier porte
-  le positif avant la courbe de ton, avec toute sa latitude : voir
+  le positif avant la courbe de tons, avec toute sa latitude : voir
   [DNG](output-formats.md#dng).
 - **Un logiciel de retouche** : le TIFF 16 bits, en Adobe RGB ou ProPhoto si
   vous comptez pousser les couleurs.

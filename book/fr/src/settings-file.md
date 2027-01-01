@@ -69,8 +69,8 @@ a été [réglée](scan-rolls.md#une-vue-réglée-pendant-que-le-rouleau-grandit
 
 `export` nomme les [recettes](exporting.md#recettes) du rouleau. `format`,
 `resize`, `extra`, `color-space`, `output-depth`, `compression` et
-`jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend
-de ses recettes.
+`jpeg-quality` ne valent que pour `plenka convert -o` : l'export les prend dans
+ses recettes.
 
 ## Erreurs
 

@@ -14,7 +14,7 @@ dans la corbeille du système.
 
 Pour défaire un seul réglage, double-cliquez sur son nom : il revient à sa
 valeur par défaut (celui d'une vue, à celle du rouleau). **Réinitialiser la
-vue** remet tous les réglages de la vue.
+vue** ramène tous les réglages de la vue à ceux du rouleau.
 
 ## Les versions précédentes
 
@@ -29,8 +29,7 @@ dossier `.plenka/history/` du rouleau :
   puis **Garder**. Elles ne sont jamais supprimées.
 
 Les versions automatiques ne sont gardées que si quelque chose a changé,
-les 50 plus récentes. **Restaurer** ramène une version (et annuler annule
-la restauration).
+les 50 plus récentes. **Restaurer** ramène une version (et l'on peut annuler la restauration).
 
 ## Tout mesurer à nouveau
 

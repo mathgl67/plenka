@@ -37,8 +37,8 @@ Devant le nom d'un réglage :
 
 Pour garder sur une vue la valeur qu'elle a du rouleau, quoi que devienne
 celle-ci : clic droit sur le nom, **Garder cette valeur pour la vue**.
-**Réinitialiser la vue** (<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) remet tous
-ceux d'une vue.
+**Réinitialiser la vue** (<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>R</kbd>) ramène tous
+ceux d'une vue à ceux du rouleau.
 
 Un petit trait sur le rail d'un curseur montre où est la valeur par défaut. Avec
 <kbd>Maj</kbd> enfoncée, glisser change la valeur cinq fois plus lentement. Les

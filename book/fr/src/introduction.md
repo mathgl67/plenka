@@ -45,8 +45,8 @@ Il se compose de deux programmes qui partagent tout :
 
 ## Ce qu'il fait
 
-- **Numérise** l'unité de transparence (porte-films ou film posé sur la
-  vitre) et le plateau, en 8 ou 16 bits, linéaire ou gamma 1,8, testé
+- **Numérise** le film (en porte-film ou posé sur la vitre) et les documents
+  sur le plateau, en 8 ou 16 bits, linéaire ou gamma 1,8, testé
   jusqu'à 3200 dpi.
 - **Importe** des images déjà scannées, par un labo ou un autre logiciel, et du film
   [photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique) ;

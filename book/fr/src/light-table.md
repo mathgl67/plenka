@@ -14,14 +14,14 @@ visibles sont rendues en premier.
   <kbd>Entrée</kbd>) pour la [vue en grand](frame-view.md).
 - [Sélectionnez-en plusieurs](#plusieurs-vues-à-la-fois) pour les tourner,
   les réinitialiser, les régler, les exporter ou les supprimer d'un coup.
-- Un clic droit sur une vue l'ouvre en grand, la tourne, la retourne, copie ou colle ses réglages, les
+- Un clic droit sur une vue l'ouvre en grand, la tourne, la met en miroir, copie ou colle ses réglages, les
   réinitialise, l'exporte ou la supprime.
 - **Supprimer la vue…** (clic droit, ou <kbd>Suppr</kbd> sur les vues
   sélectionnées) retire des vues du rouleau, après confirmation : leurs
   scans et leurs passes infrarouges vont à la corbeille du système, leurs
   réglages propres et leurs informations sont retirés (l'[historique](history.md#les-versions-précédentes)
-  du rouleau les garde). Les positifs déjà exportés restent. Pas pendant
-  une mesure, un export ou un scan.
+  du rouleau les garde). Les positifs déjà exportés restent. C'est impossible
+  pendant une mesure, un export ou un scan.
 - <kbd>X</kbd> (ou **Écarter**, dans la barre et au clic droit) **écarte** les vues sélectionnées :
   une vide, une ratée, la moins bonne de deux. Elles restent dans le rouleau,
   assombries, mais aucun export ne les écrit et la planche contact ne les
@@ -107,8 +107,8 @@ réglages, ses informations, sa rotation, ses masques.
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> l'annule, et les
 [versions précédentes](history.md#les-versions-précédentes) sont restaurées
 sous les nouveaux numéros. Les positifs déjà exportés gardent leurs anciens
-noms : exportez à nouveau le rouleau. Pas pendant une mesure, un export ou un
-scan.
+noms : exportez à nouveau le rouleau. C'est impossible pendant une mesure,
+un export ou un scan.
 
 Seul l'ordre des vues change : des images vues du mauvais côté se corrigent par
 [**Miroir**](crop.md). En ligne de commande :

@@ -52,9 +52,9 @@ planche contact :
 
 - titre : numéro / vue ;
 - description : la description et la note de la vue ;
-- auteur : l'auteur ;
+- créateur : l'auteur ;
 - mots-clés : le film et le format ;
-- lieu, appareil, objectif, ouverture, vitesse, et l'IE comme ISO ;
+- lieu, appareil, objectif, ouverture, vitesse, et l'indice d'exposition (`ei`) comme ISO ;
 - date de prise de vue, quand `shot` est une seule date.
 
 Le film, les filtres et le développement vont dans l'espace de noms XMP

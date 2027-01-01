@@ -19,8 +19,8 @@ Chaque côté de chaque vue est mesuré : sa luminosité, son uniformité (le
 ciel, les plafonds et les murs en haut, un sol plus chargé en bas) et, en
 couleur, son bleu (le ciel). Une vue prend le côté que ses indices
 désignent, tirée vers le côté que désignent la plupart des vues du
-rouleau : un rouleau pris l'appareil tenu d'une façon la suit, sauf si une
-vue dit clairement autre chose.
+rouleau : si l'appareil a été tenu de la même façon pour tout le rouleau, toutes
+les vues la suivent, sauf celle qui dit clairement autre chose.
 
 Les choix sont affichés ; corrigez une vue par son numéro :
 `--rotate auto,10=270`. Une liste donne un angle par vue, le dernier se
@@ -107,7 +107,8 @@ comme si l'appareil avait été tenu droit :
 - **Redresser tout seul** se fie aux lignes droites de l'image, verticales et
   horizontales ; avec un horizon seul, il met l'image de niveau.
 - **Verticales seules** redresse les verticales, elles seules, même si la
-  correction est forte. À prendre pour une façade vue de côté : le premier ne sait pas où est le haut, et peut redresser ses horizontales.
+  correction est forte. À prendre pour une façade vue de côté : **Redresser tout
+  seul** ne sait pas où est le haut, et peut redresser ses horizontales.
 - **Tracer des lignes** (<kbd>P</kbd>) : jusqu'à quatre lignes le long de ce qui
   devrait être vertical ou horizontal, les arêtes d'un mur ou d'une fenêtre.
   Une seule est redressée ; deux de même direction sont rendues parallèles ;
@@ -133,8 +134,8 @@ sans qu'on le demande : essayez **Verticales seules**, ou
 **Tracer des lignes**.
 
 Tout cela est propre à la vue, et **Réinitialiser la perspective** le retire
-avec ses lignes, et l'angle qu'elles (ou **Redresser tout seul**) ont donné. Les fichiers DNG y ont droit
-aussi, comme au recadrage.
+avec ses lignes, et l'angle qu'elles (ou **Redresser tout seul**) ont donné. Cela vaut aussi
+pour les fichiers DNG, comme le recadrage.
 
 Pour un rouleau entier, `perspective = "auto"` dans `plenka.toml`, ou
 `--perspective auto` en ligne de commande, regarde chaque vue séparément.
@@ -145,7 +146,7 @@ dans [Convertir](converting.md#géométrie).
 
 **Négatif** (<kbd>N</kbd>) montre le négatif tel que numérisé et redressé,
 la place de l'image entourée et le reste assombri : où le recadrage
-automatique est tombé. **Positif** revient.
+automatique est tombé. **Positif** ramène à l'image.
 
 Cette vue ne fait que montrer. Pour régler l'image à la main, prenez l'outil
 **Recadrer** (<kbd>C</kbd>) : il revient au positif, avec le

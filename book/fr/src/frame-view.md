@@ -2,7 +2,7 @@
 
 Double-cliquez sur une vue (ou <kbd>Entrée</kbd>, ou **Vue** dans la colonne de
 gauche : la vue sélectionnée, sinon la dernière regardée) pour la voir en grand :
-le positif tel que l'export l'écrit. <kbd>Échap</kbd> ou **Planche** revient.
+le positif tel que l'export l'écrit. <kbd>Échap</kbd> ou **Planche** ramène à la planche.
 
 ![La vue d'une image](images/frame.webp)
 *Le positif, le bandeau de film dessous, et les réglages de la vue à côté.*
@@ -44,7 +44,8 @@ aussi : la vue sélectionnée s'ouvre, l'outil en main.
 
 Ce dont un outil a besoin (les proportions du recadrage, les masques, les
 traits, le tirage) prend la place des réglages dans le panneau tant qu'il est en main.
-**Terminé**, <kbd>Entrée</kbd> ou une autre étape le pose, ce qu'il a fait gardé.
+**Terminé**, <kbd>Entrée</kbd> ou une autre étape le pose et garde ce
+qu'il a fait.
 Avec **Variantes**, la variante cliquée devient le réglage de la vue. Depuis le
 négatif, chacun ramène au positif.
 
@@ -86,7 +87,7 @@ L'« avant » d'une comparaison est montré sans ces marques.
 
 Le pointeur sur l'image, le coin en bas à gauche donne les valeurs à cet endroit,
 en moyenne sur 0,3 mm de film : celles du positif, de 0 à 255, et les densités du
-film. Sur un négatif, elles sont comptées au-dessus du support, comme dans les
+film. Sur un négatif, elles sont comptées au-dessus de la base du film, comme dans les
 [points noir et blanc](tone.md#points-noir-et-blanc--la-pipette).
 
 ## Avant et après {#comparer}
@@ -100,7 +101,7 @@ les deux.
 *Le contraste relevé : avant à gauche, après à droite.*
 
 **Comparer à partir d'ici**, dans le menu **Afficher**, fait de la vue telle qu'elle est maintenant le
-nouvel « avant ». Une autre vue recommence.
+nouvel « avant ». Avec une autre vue, la comparaison recommence.
 
 <kbd>A</kbd> tenue montre la vue d'avant les changements, seule, jusqu'à ce que
 la touche soit relâchée ; les masques et la retouche restent en main.
