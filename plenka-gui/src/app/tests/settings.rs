@@ -121,8 +121,10 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     h.run_steps(2);
     h.run_steps(20);
     let r = h.get(By::new().label("Curve")).rect();
-    // Unfolded, it is seen whole, over the foot of the panel.
-    assert!(r.bottom() < h.get_by_label("In the guide").rect().top(), "{r:?}");
+    // Unfolded, it is seen whole, over the foot of the panel (its margin) and
+    // the edge that fades.
+    let fade = h.ctx.global_style().spacing.scroll.fade.size;
+    assert!(r.bottom() + fade <= h.get_by_label("In the guide").rect().top() - 6.0, "{r:?}");
     drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
     let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();
     assert!(curve.points().len() == 3 && (curve.points()[1].0 - 0.5).abs() < 0.02 && (curve.points()[1].1 - 0.75).abs() < 0.02, "{curve:?}");
