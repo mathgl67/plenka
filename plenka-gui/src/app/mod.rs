@@ -76,14 +76,12 @@ use crate::work::{self, Which};
 use crate::widgets;
 use eframe::egui;
 use plenka_roll::convert::{Dirt, Measured, Proxy, RollFrame};
+use plenka_roll::config::UserFile;
 use plenka_roll::curves::CurvePresets;
 use plenka_roll::presets::Presets;
 use plenka_roll::library::Library;
 use plenka_roll::progress::Pass;
-use plenka_roll::recipes::Recipes;
 use plenka_roll::roll::RollFile;
-use plenka_roll::borders::Borders;
-use plenka_roll::signatures::Signatures;
 use plenka_roll::settings_file::{Layer, Resolved, SettingsFile, FILE_NAME};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -322,11 +320,11 @@ impl App {
         // Its keys are ours (`Act::InterfaceLarger`), its sizes too.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         cc.egui_ctx.set_theme(kept.theme);
-        let (recipes, recipes_path, recipes_log) = user_recipes();
-        let (signatures, signatures_path, signatures_log) = user_signatures();
-        let (borders, borders_path, borders_log) = user_borders();
-        let (presets, presets_path, presets_log) = user_presets();
-        let (curves, curves_path, curves_log) = user_curves();
+        let (recipes, recipes_path, recipes_log) = of_user::<plenka_roll::recipes::Recipes>(plenka_roll::recipes::user_path, "the recipes plenka comes with are used");
+        let (signatures, signatures_path, signatures_log) = of_user::<plenka_roll::signatures::Signatures>(plenka_roll::signatures::user_path, "your signatures are not used");
+        let (borders, borders_path, borders_log) = of_user::<plenka_roll::borders::Borders>(plenka_roll::borders::user_path, "the borders plenka comes with are used");
+        let (presets, presets_path, presets_log) = of_user::<Presets>(plenka_roll::presets::user_path, "the presets plenka comes with are used");
+        let (curves, curves_path, curves_log) = of_user::<CurvePresets>(plenka_roll::curves::user_path, "your curves are not shown");
         let mut known = kept.known;
         known.catch_up(&kept.recent);
         let on_disk = by_hand::Known { recipes: recipes.clone(), signatures: signatures.clone(), borders: borders.clone(), presets: presets.clone(), curves: curves.clone() };
@@ -875,64 +873,17 @@ fn dust(d: Dirt) -> String {
     }
 }
 
-/// The user's export recipes and their file; the tests have the ones
-/// plenka comes with, and save none. A line for the report if the file
-/// does not read.
-fn user_recipes() -> (Recipes, Option<PathBuf>, Option<String>) {
-    if cfg!(test) {
-        return (Recipes::default(), None, None);
-    }
-    match plenka_roll::recipes::user_path().and_then(|p| Recipes::load(&p).map(|r| (r, p))) {
-        Ok((r, p)) => (r, Some(p), None),
-        Err(e) => (Recipes::default(), None, Some(format!("{e:#}; the recipes plenka comes with are used, and the file is left as it is"))),
-    }
+/// What one of the user's files holds, and its place; the tests have what plenka comes with,
+/// and save none. A line for the report if the file does not read: `instead` is done.
+fn of_user<T: UserFile + Default>(path: fn() -> anyhow::Result<PathBuf>, instead: &str) -> (T, Option<PathBuf>, Option<String>) {
+    if cfg!(test) { Default::default() } else { read_from(path(), instead) }
 }
 
-/// The user's signatures and their file; the tests have none, and save
-/// none. A line for the report if the file does not read.
-fn user_signatures() -> (Signatures, Option<PathBuf>, Option<String>) {
-    if cfg!(test) {
-        return (Signatures::default(), None, None);
-    }
-    match plenka_roll::signatures::user_path().and_then(|p| Signatures::load(&p).map(|s| (s, p))) {
-        Ok((s, p)) => (s, Some(p), None),
-        Err(e) => (Signatures::default(), None, Some(format!("{e:#}; your signatures are not used, and the file is left as it is"))),
-    }
-}
-
-/// The user's borders and their file; the tests have those plenka comes
-/// with, and save none. A line for the report if the file does not read.
-fn user_borders() -> (Borders, Option<PathBuf>, Option<String>) {
-    if cfg!(test) {
-        return (Borders::default(), None, None);
-    }
-    match plenka_roll::borders::user_path().and_then(|p| Borders::load(&p).map(|b| (b, p))) {
-        Ok((b, p)) => (b, Some(p), None),
-        Err(e) => (Borders::default(), None, Some(format!("{e:#}; the borders plenka comes with are used, and the file is left as it is"))),
-    }
-}
-
-/// The user's presets and their file; the tests have those plenka comes
-/// with, and save none. A line for the report if the file does not read.
-fn user_presets() -> (Presets, Option<PathBuf>, Option<String>) {
-    if cfg!(test) {
-        return (Presets::default(), None, None);
-    }
-    match plenka_roll::presets::user_path().and_then(|p| Presets::load(&p).map(|b| (b, p))) {
-        Ok((b, p)) => (b, Some(p), None),
-        Err(e) => (Presets::default(), None, Some(format!("{e:#}; the presets plenka comes with are used, and the file is left as it is"))),
-    }
-}
-
-/// The user's own curves and their file; the tests have none, and save
-/// none. A line for the report if the file does not read.
-fn user_curves() -> (CurvePresets, Option<PathBuf>, Option<String>) {
-    if cfg!(test) {
-        return (CurvePresets::default(), None, None);
-    }
-    match plenka_roll::curves::user_path().and_then(|p| CurvePresets::load(&p).map(|c| (c, p))) {
-        Ok((c, p)) => (c, Some(p), None),
-        Err(e) => (CurvePresets::default(), None, Some(format!("{e:#}; your curves are not shown, and the file is left as it is"))),
+/// [`of_user`], for the file at `path`, which not being there is no failure.
+fn read_from<T: UserFile + Default>(path: anyhow::Result<PathBuf>, instead: &str) -> (T, Option<PathBuf>, Option<String>) {
+    match path.and_then(|p| T::read(&p).map(|t| (t, p))) {
+        Ok((t, p)) => (t, Some(p), None),
+        Err(e) => (T::default(), None, Some(format!("{e:#}; {instead}, and the file is left as it is"))),
     }
 }
 

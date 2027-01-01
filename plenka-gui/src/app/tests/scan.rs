@@ -556,6 +556,17 @@ fn the_end_of_long_work_is_told_to_who_is_elsewhere() {
     assert!(told.len() == 1 && told[0].0 == "The scan stopped" && told[0].1.contains("the scanner is gone"), "{told:?}");
     let told = end(&mut h, 60, Msg::ScanDone(Ok(())));
     assert!(told.len() == 1 && told[0].0 == "The scan is finished" && told[0].1.contains("scanned"), "{told:?}");
+    let told = end(&mut h, 60, Msg::HolderPreview(Err("the lid is open".into())));
+    assert!(told.len() == 1 && told[0].0 == "The preview failed" && told[0].1.contains("the lid is open"), "{told:?}");
+    // An export, by what it wrote.
+    for (files, result, said) in [(1, Ok(Vec::new()), ("The export is finished", "1 file")), (4, Ok(Vec::new()), ("The export is finished", "4 files")), (4, Err("the disk is full".to_string()), ("The export failed", "the disk is full"))] {
+        let made = Made { files, began: Some(Instant::now() - Duration::from_secs(60)), ..Default::default() };
+        h.state_mut().export = Some(Export { cancel: Default::default(), scans: Vec::new(), pass: Pass::Render, at: 0, count: 1, made, done: None });
+        h.state().work.tx.send(Msg::ExportDone(result)).unwrap();
+        h.run_steps(1);
+        let told = std::mem::take(&mut h.state_mut().away.told);
+        assert_eq!(told, [(said.0.to_string(), said.1.to_string())]);
+    }
     h.input_mut().focused = true;
     h.run_steps(1);
     assert!(end(&mut h, 60, gone()).is_empty(), "seen on the screen");

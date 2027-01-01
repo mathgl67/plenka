@@ -883,3 +883,85 @@ fn a_black_and_white_roll_is_toned() {
     assert_eq!(written(&h), None);
     settle(&mut h);
 }
+
+/// A touchpad turns by points, some mice by pages: both move the setting under the pointer.
+#[test]
+fn a_wheel_in_points_and_in_pages() {
+    let d = synthetic_roll("wheel-units", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let at = h.get_by_role_and_label(Role::Slider, "Contrast").rect().center();
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    let contrast = |h: &Harness<'_, App>| h.state().settings.roll.get("contrast").and_then(|v| v.as_float());
+    let turn = |h: &mut Harness<'_, App>, unit, by: f32| {
+        let modifiers = egui::Modifiers::COMMAND;
+        h.event(egui::Event::MouseWheel { unit, delta: egui::vec2(0.0, by), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers });
+        h.run_steps(3);
+    };
+    // 40 points are a notch.
+    turn(&mut h, egui::MouseWheelUnit::Point, 40.0);
+    assert_eq!(contrast(&h), Some(0.02));
+    turn(&mut h, egui::MouseWheelUnit::Page, 1.0);
+    assert_eq!(contrast(&h), Some(0.12));
+    settle(&mut h);
+}
+
+/// What a frame gets from the roll is kept as its own by its name's menu, whatever its kind: what
+/// is then set for the roll leaves it. Back to the roll's by the same menu.
+#[test]
+fn a_value_kept_for_the_frame() {
+    let d = synthetic_roll("keep-value", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 3000.0));
+    settle(&mut h);
+    unfold(&mut h, &["Geometry"]);
+    h.state_mut().set(None, "balance", Some(toml::Value::String("0.2,0,-0.1".into())));
+    h.state_mut().set(None, "saturation", Some(toml::Value::Float(0.3)));
+    h.state_mut().set(None, "ratio", Some(toml::Value::String("3:2".into())));
+    h.state_mut().changed(None);
+    h.state_mut().select(0);
+    go(&mut h, Step::Frame);
+    settle(&mut h);
+    let choose = |h: &mut Harness<'_, App>, name: &str, item: &str| {
+        h.get_all(By::new().role(Role::Label).label(name)).next().unwrap().click_secondary();
+        h.run_steps(3);
+        h.get_by_label(item).click();
+        h.run_steps(3);
+    };
+    let own = |h: &Harness<'_, App>, k: &str| h.state().settings.frames.get(&1).and_then(|t| t.get(k)).map(|v| v.to_string());
+    for (name, key, kept) in [("Saturation", "saturation", "0.3"), ("Balance", "balance", "\"0.2,0,-0.1\""), ("Mirror", "mirror", "false"), ("Crop", "crop", "\"none\""), ("Ratio", "ratio", "\"3:2\"")] {
+        choose(&mut h, name, "Keep this value for the frame");
+        assert_eq!(own(&h, key).as_deref(), Some(kept), "{name}");
+        choose(&mut h, name, "Back to the roll's");
+        assert_eq!(own(&h, key), None, "{name}");
+        settle(&mut h);
+    }
+    // Measured on the roll: the numbers it has now.
+    choose(&mut h, "Black point", "Keep this value for the frame");
+    assert!(own(&h, "black-point").is_some_and(|v| v.matches(',').count() == 2), "{:?}", own(&h, "black-point"));
+    settle(&mut h);
+}
+
+/// A whole group of the roll's settings back to their defaults, the others left.
+#[test]
+fn a_group_of_the_roll_reset() {
+    let d = synthetic_roll("group-reset", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 2600.0));
+    settle(&mut h);
+    for (k, v) in [("contrast", 0.2), ("clarity", 0.4), ("local", 0.1)] {
+        h.state_mut().set(None, k, Some(toml::Value::Float(v)));
+    }
+    h.state_mut().changed(None);
+    settle(&mut h);
+    h.get_by_label("reset Tone").click();
+    h.run_steps(3);
+    let roll = &h.state().settings.roll;
+    assert!(roll.contains_key("contrast") && !roll.contains_key("clarity") && !roll.contains_key("local"), "{roll:?}");
+    // The active setting alone, by its key.
+    h.state_mut().panel.active = "contrast";
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(3);
+    assert!(!h.state().settings.roll.contains_key("contrast"));
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("Contrast: the default (whole roll)"));
+    settle(&mut h);
+}

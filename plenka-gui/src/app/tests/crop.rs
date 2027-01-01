@@ -579,3 +579,138 @@ fn a_line_gone_during_its_drag() {
         assert_eq!((h.state().lines_of(0).len(), h.state().lines_of(1).len()), (left, 0), "{key:?}");
     }
 }
+
+/// Each guide has its own drawing over the picture, the spiral one for each of its turns; none
+/// draws nothing. Chosen in the panel's list too.
+#[test]
+fn the_guides_are_drawn() {
+    use crate::app::crop::Overlay;
+    let (_d, mut h) = cropping("guides");
+    let mut drawn = |guide, turn| {
+        (h.state_mut().view.crop.overlay, h.state_mut().view.crop.spiral) = (guide, turn);
+        h.run_steps(3);
+        let shapes: Vec<String> = h.output().shapes.iter().map(|s| format!("{:?}", s.shape)).filter(|s| s.starts_with("LineSegment") || s.starts_with("Path")).collect();
+        shapes
+    };
+    let without = drawn(Overlay::None, 0);
+    let mut seen = vec![without.clone()];
+    for (guide, turn) in [(Overlay::Thirds, 0), (Overlay::Golden, 0), (Overlay::Diagonals, 0), (Overlay::Grid, 0), (Overlay::Spiral, 0), (Overlay::Spiral, 1), (Overlay::Spiral, 2), (Overlay::Spiral, 3)] {
+        let now = drawn(guide, turn);
+        assert!(now.len() > without.len(), "{guide:?} {turn}");
+        assert!(!seen.contains(&now), "{guide:?} {turn}: as another");
+        seen.push(now);
+    }
+    h.get_by_label("Turn the spiral").click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.crop.spiral, 0);
+    h.get(By::new().role(Role::ComboBox).label("Guide")).click();
+    h.run_steps(3);
+    h.get_by_label("Diagonals").click();
+    h.run_steps(3);
+    assert_eq!(h.state().view.crop.overlay, Overlay::Diagonals);
+}
+
+/// A ratio typed wrong is told and not taken; typed right, it is the frame's.
+#[test]
+fn a_ratio_typed() {
+    let (_d, mut h) = cropping("ratio-typed");
+    let ratio = |h: &Harness<'_, App>| h.state().settings.frames.get(&1).and_then(|t| t.get("ratio")).and_then(|v| v.as_str()).map(String::from);
+    for (typed, kept) in [("7-5", None), ("7:5", Some("7:5"))] {
+        choose_ratio(&mut h, "Custom…");
+        h.run_steps(3);
+        h.get(By::new().role(Role::TextInput).label("Ratio")).type_text(typed);
+        h.run_steps(2);
+        assert_eq!(h.query_by_label("W:H, such as 7:5").is_some(), kept.is_none(), "{typed}");
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(ratio(&h).as_deref(), kept);
+        assert!(h.state().view.crop.custom.is_none());
+    }
+    settle(&mut h);
+}
+
+/// Four lines at most; those that ask for too much are kept, and change nothing; the stretch has
+/// its slider.
+#[test]
+fn lines_too_many_or_too_strong() {
+    let (_d, mut h) = cropping("lines-most");
+    let scan = h.state().crop_state(0).unwrap().scan;
+    let line = |a: (f64, f64), b: (f64, f64)| ((a.0 * scan.0, a.1 * scan.1), (b.0 * scan.0, b.1 * scan.1));
+    let own = |h: &Harness<'_, App>, k: &str| h.state().settings.frames.get(&1).and_then(|t| t.get(k)).cloned();
+    // Two edges that nearly meet within the picture.
+    h.state_mut().set_lines(0, &[line((0.05, 0.9), (0.48, 0.1)), line((0.95, 0.9), (0.52, 0.1))]);
+    h.run_steps(3);
+    h.get_by_label_contains("These lines ask for too strong a correction");
+    assert!(own(&h, "perspective").is_none() && h.state().lines_of(0).len() == 2);
+    let four: Vec<_> = [0.2, 0.4, 0.6, 0.8].map(|x| line((x, 0.9), (x, 0.1))).to_vec();
+    h.state_mut().set_lines(0, &four);
+    let kept = h.state().lines_of(0);
+    assert_eq!(kept.len(), 4);
+    h.key_press(egui::Key::P);
+    settle(&mut h);
+    h.run_steps(3);
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let at = |x: f32, y: f32| r.lerp_inside(egui::vec2(x, y));
+    drag(&mut h, at(0.5, 0.35), at(0.5, 0.65));
+    assert_eq!(h.state().lines_of(0), kept);
+    assert_eq!(h.state().toast.as_ref().map(|t| t.0.as_str()), Some("4 lines at most: move one, or delete it"));
+    h.get_by_label("Reset perspective").click();
+    h.run_steps(3);
+    settle(&mut h);
+    assert!(h.state().lines_of(0).is_empty());
+    h.get(By::new().role(Role::Slider).label("Stretch")).set_value_accesskit(10.0);
+    h.run_steps(3);
+    let set = own(&h, "stretch").and_then(|v| v.as_float()).expect("set");
+    assert!((set.abs() - 10.0).abs() < 1.0, "{set}");
+    settle(&mut h);
+}
+
+/// A line's end moved takes the line there, its other end where it was; a click chooses a line,
+/// or none.
+#[test]
+fn a_line_s_end_moved() {
+    let (_d, mut h) = cropping("line-moved");
+    h.key_press(egui::Key::P);
+    h.run_steps(2);
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let at = |x: f32, y: f32| r.lerp_inside(egui::vec2(x, y));
+    drag(&mut h, at(0.5, 0.8), at(0.5, 0.3));
+    settle(&mut h);
+    let before = h.state().lines_of(0)[0];
+    drag(&mut h, at(0.5, 0.3), at(0.53, 0.25));
+    settle(&mut h);
+    let lines = h.state().lines_of(0);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].0 == before.0 && lines[0].1 != before.1, "{before:?} {lines:?}");
+    let click = |h: &mut Harness<'_, App>, p: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(p));
+        h.event(main_button(p, true));
+        h.run_steps(1);
+        h.event(main_button(p, false));
+        h.run_steps(2);
+    };
+    click(&mut h, at(0.1, 0.5));
+    assert_eq!(h.state().view.crop.chosen, None);
+    // The line drawn is upright on the screen again.
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let middle = r.lerp_inside(egui::vec2(0.51, 0.55));
+    click(&mut h, middle);
+    assert_eq!(h.state().view.crop.chosen, Some((0, 0)));
+}
+
+/// With Shift, a turn outside the outline goes by half degrees.
+#[test]
+fn a_turn_by_half_degrees() {
+    let (_d, mut h) = cropping("turn-half");
+    h.key_press(egui::Key::Minus);
+    h.key_press(egui::Key::Minus);
+    h.run_steps(2);
+    let r = h.state().view.crop.on_screen.expect("drawn");
+    let from = egui::pos2(r.right() + 30.0, r.center().y);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    drag(&mut h, from, from + egui::vec2(0.0, 23.0));
+    h.event(egui::Event::ModifiersChanged(Default::default()));
+    settle(&mut h);
+    let angle = angle_of(&h, 1).expect("turned");
+    assert!(angle != 0.0 && (angle * 2.0).fract().abs() < 1e-6, "{angle}");
+}

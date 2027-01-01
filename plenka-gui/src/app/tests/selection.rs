@@ -640,3 +640,32 @@ fn a_frame_opened_and_mirrored_from_its_menu() {
     choose(&mut h, "r-03.tiff", "Frame");
     assert_eq!((h.state().view.open, h.state().selected, h.state().selection()), (true, Some(2), vec![0, 1, 2]));
 }
+
+/// Rejected and left out of the analysis from a frame's menu; told in its line.
+#[test]
+fn a_frame_rejected_and_left_out_from_its_menu() {
+    let d = synthetic_roll("menu-reject", 3);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    let action = |h: &mut Harness<'_, App>, item: &str| {
+        h.get_by_label("r-02.tiff").click_secondary();
+        h.run_steps(3);
+        h.get_all_by_label_contains(item).last().unwrap().click();
+        h.run_steps(3);
+        settle(h);
+    };
+    action(&mut h, "Leave out of the roll's analysis");
+    assert!(h.state().uncounted(1) && !h.state().uncounted(0));
+    go(&mut h, Step::Frame);
+    h.get_by_label("not counted");
+    go(&mut h, Step::Sheet);
+    action(&mut h, "Count in the roll again");
+    assert!(!h.state().uncounted(1));
+    action(&mut h, "Reject");
+    assert!(h.state().rejected(1));
+    h.state_mut().select_none();
+    h.state_mut().select_marked(crate::app::selection::Marked::Rejected);
+    assert_eq!(h.state().selection(), [1]);
+    action(&mut h, "No longer rejected");
+    assert!(!h.state().rejected(1));
+}

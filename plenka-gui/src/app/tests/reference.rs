@@ -358,3 +358,39 @@ fn time_to_keep_a_long_history() {
     h.state_mut().analysis_came();
     println!("compared in {:?}", t.elapsed());
 }
+
+/// A frame that stayed is brought to the roll by its tile's menu, or by its line in the panel.
+#[test]
+fn brought_to_the_roll_from_the_menus() {
+    let d = bw_roll("bring-menus", 5);
+    aside(&d, 3, 5);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1400.0));
+    settle(&mut h);
+    set(&mut h, 0, "contrast", Some(0.2));
+    for k in 3..=5 {
+        scan(&mut h, &d, k);
+    }
+    let one = pixels(&h, 0);
+    assert!(h.state().work.apart.contains_key(&0));
+    h.get_by_label("r-01.tiff").click_secondary();
+    h.run_steps(3);
+    h.get_by_label_contains("Bring to the roll as it is now").click();
+    h.run_steps(3);
+    h.get_by_label("Keep its look").click();
+    h.run_steps(3);
+    settle(&mut h);
+    assert!(h.state().work.apart.is_empty() && farthest(&pixels(&h, 0), &one) <= 1);
+    let ctx = h.ctx.clone();
+    h.state_mut().undo(&ctx);
+    settle(&mut h);
+    assert!(h.state().work.apart.contains_key(&0));
+    h.state_mut().select(0);
+    go(&mut h, Step::Frame);
+    let words = h.state().apart_words(0).expect("told in the panel");
+    h.get_all_by_label(&words).last().unwrap().click();
+    h.run_steps(3);
+    h.get_by_label("Keep its settings").click();
+    h.run_steps(3);
+    settle(&mut h);
+    assert!(h.state().work.apart.is_empty() && pixels(&h, 0) != one);
+}

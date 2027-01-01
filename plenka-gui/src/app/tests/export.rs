@@ -1582,3 +1582,72 @@ fn recipes_not_saved_are_told_outside_their_window() {
     assert!(h.state().reciping.window.error.is_none());
     assert!(std::fs::read_to_string(&path).unwrap().contains("proof"));
 }
+
+/// The positives' name: what is typed is the roll's once it reads, a field of the menu added
+/// after a dash, emptied it is the usual one.
+#[test]
+fn the_files_name_typed() {
+    let d = synthetic_roll("name-typed", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    go(&mut h, Step::Export);
+    h.run_steps(3);
+    let set = |h: &Harness<'_, App>| h.state().settings.roll.get("name").and_then(|v| v.as_str()).map(String::from);
+    let name = || By::new().role(Role::TextInput).label("Name");
+    let typed = |h: &mut Harness<'_, App>, text: &str| {
+        h.get(name()).focus();
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.key_press(egui::Key::Backspace);
+        h.run_steps(2);
+        h.get(name()).type_text(text);
+        h.run_steps(2);
+    };
+    typed(&mut h, "{frame}-{nothing}");
+    assert_eq!(set(&h), None, "no such field");
+    typed(&mut h, "{frame}");
+    assert_eq!(set(&h).as_deref(), Some("{frame}"));
+    h.get_by_label("Insert a field").click();
+    h.run_steps(3);
+    h.get_by_label_contains("{film}").click();
+    h.run_steps(3);
+    assert_eq!(set(&h).as_deref(), Some("{frame}-{film}"));
+    typed(&mut h, "");
+    assert_eq!(set(&h), None);
+}
+
+/// The contact sheet's own choices: how many frames a strip has, the language of its labels,
+/// which is kept with the roll's information.
+#[test]
+fn the_contact_sheet_s_strips_and_language() {
+    let d = synthetic_roll("contact-rows", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    h.state_mut().set(None, "contact-sheet", Some(true.into()));
+    h.state_mut().resolve();
+    go(&mut h, Step::Export);
+    h.run_steps(3);
+    h.get(By::new().role(Role::SpinButton).label("Frames per strip")).set_value_accesskit(5.0);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contact-row").and_then(|v| v.as_integer()), Some(5));
+    h.get(By::new().role(Role::ComboBox).label("Labels")).click();
+    h.run_steps(3);
+    h.get_by_label("Français").click();
+    h.run_steps(3);
+    assert!(h.state().info.file.says_lang() && h.state().info.file.lang() == plenka_roll::roll::Lang::Fr);
+}
+
+/// "exported", said in the bar from the other steps, leads to what was written.
+#[test]
+fn exported_leads_to_the_files() {
+    let d = synthetic_roll("exported-link", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    export_roll(&mut h);
+    wait(&mut h, "the export", |a| !a.exporting());
+    h.run_steps(2);
+    h.get_by_label("exported").click();
+    h.run_steps(3);
+    assert_eq!(h.state().step(), Step::Export);
+    h.get_by_label_contains("1 file written in ");
+}

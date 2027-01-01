@@ -1228,6 +1228,8 @@ mod tests {
         assert!((level_angle(o, at(86.0)) - 4.0).abs() < 1e-4);
         assert!((level_angle(o, at(-86.0)) + 4.0).abs() < 1e-4);
         assert_eq!(level_angle(o, o), 0.0);
+        // Drawn to the left, going down.
+        assert!((level_angle(o, at(177.0)) - 3.0).abs() < 1e-4);
     }
 
     /// Up on the screen is up for the sliders, however the picture is shown.
