@@ -18,6 +18,7 @@ adding one.
 | `frame-settings` | the same, cropped to 376 x 482 at the top right: the panel |
 | `preferences` | the same, cropped to 700 x 400 at the bottom left |
 | `scan` | `2026-12-14-bw_6x6/preview-10.tiff` |
+| `export`, in French | the shot `export-french`, its labels in French |
 | `infrared` | the Portra's 02, a detail of the sky: `--no-ice`, `-ir.tiff`, cleaned |
 | `local-tone` | the 6x6's 04, `--local 0`, `0.5` and `1` |
 | `contact-sheet` | the 6x6's 01, 02, 04, 06, 08 and 10, `--contact-row 3 --contact-turn 0`, the top of the page |
@@ -28,9 +29,12 @@ opens: give it a copy, in a folder whose path may be shown.
 
 ```sh
 PLENKA_GUI_ROLL=/media/photos/2026-014 PLENKA_GUI_PREVIEW=$PWD/captures/film/2026-12-14-bw_6x6/preview-10.tiff \
-    cargo test --release -p plenka-gui shots -- --ignored
+    cargo test --release -p plenka-gui shots::shots -- --ignored --test-threads=1
 magick target/plenka-gui-shots/en/frame.png -strip -define webp:use-sharp-yuv=1 -quality 85 book/en/src/images/frame.webp
 ```
+
+Without a `/media/photos`, `bwrap --dev-bind / / --tmpfs /media --bind <folder> /media/photos
+<command>` shows the copies there, for the command alone.
 
 The roll's `plenka.toml`:
 
@@ -61,7 +65,7 @@ format = "135"
 film = "Kodak Portra 160NC"
 ```
 
-The perspective's has a test and a roll of its own (`PLENKA_GUI_PERSPECTIVE=…
+The perspective's has a test and a roll of its own, in a folder named `2026-015` (`PLENKA_GUI_PERSPECTIVE=…
 cargo test --release -p plenka-gui perspective_shot -- --ignored`), whose
 `plenka.toml` is:
 

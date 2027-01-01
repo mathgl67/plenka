@@ -368,6 +368,10 @@ fn shots() {
     h.state_mut().resolve();
     h.run_steps(3);
     shot(&mut h, "export");
+    // Ticked in French, the sheet is in French: the French guide's picture.
+    h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::Fr);
+    shot(&mut h, "export-french");
+    h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::En);
     h.state_mut().set(None, "contact-sheet", None);
     h.state_mut().resolve();
     // The light theme, on the sheet.
