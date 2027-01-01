@@ -25,6 +25,7 @@
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
 //! - [`awake`]: the computer kept from sleeping while a scanner works.
+//! - [`notify`]: a notification of the desktop.
 //! - [`support`]: the report a user sends about a scanner.
 //! - [`imageops`]: small image helpers.
 
@@ -46,6 +47,7 @@ pub mod import;
 pub mod interrupt;
 pub mod library;
 mod ljpeg;
+pub mod notify;
 pub mod output;
 pub mod parity;
 pub mod pdf;

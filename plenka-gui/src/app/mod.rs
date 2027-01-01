@@ -51,6 +51,7 @@ mod ring;
 mod saving;
 mod selection;
 mod settings_panel;
+mod away;
 mod border;
 mod borders;
 mod by_hand;
@@ -307,6 +308,8 @@ pub struct App {
     perf_stats_off: bool,
     /// The graphics card not used for the screen (kept between runs).
     gpu_off: bool,
+    /// Long work over while the user is elsewhere.
+    away: away::Away,
     /// What the pictures are seen on (F9; kept between runs).
     backdrop: views::Backdrop,
 }
@@ -398,6 +401,7 @@ impl App {
             perf: perf::PerfWindow::default(),
             perf_stats_off: kept.perf_stats_off,
             gpu_off: kept.gpu_off,
+            away: away::Away { on: kept.notify, ..Default::default() },
             backdrop: kept.backdrop,
         };
         (app.view.crop.overlay, app.view.crop.spiral) = (kept.overlay, kept.spiral % 4);
@@ -956,6 +960,8 @@ struct Remembered {
     perf_stats_off: bool,
     /// The graphics card not used.
     gpu_off: bool,
+    /// The end of long work told by the desktop.
+    notify: bool,
     /// What the pictures are seen on.
     backdrop: views::Backdrop,
     /// The crop's guide, and how its spiral is turned.
@@ -1054,7 +1060,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, notify: self.away.on, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

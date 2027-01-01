@@ -29,6 +29,7 @@
 //! - [`simd`]: the processor's vector instructions (AVX2, AVX-512), when
 //!   it has them.
 //! - [`stop`]: stopping the slow operations midway.
+//! - [`toning`]: a black and white positive colored as by a toner.
 //! - [`zone`]: masks (circle, gradient, brush) and what they change.
 //! - `gpu` (cargo feature `gpu`): the slow filters on the graphics card.
 
@@ -63,6 +64,7 @@ pub mod sharpen;
 pub mod simd;
 pub mod stop;
 pub mod tone;
+pub mod toning;
 pub mod upright;
 pub mod zone;
 #[cfg(test)]

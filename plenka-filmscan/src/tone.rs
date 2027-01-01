@@ -33,6 +33,16 @@ const RADIUS: f32 = 1.0 / 40.0;
 /// than about a stop are kept in the base.
 const EPS: f32 = 0.25;
 
+/// Highlights and shadows: how far a wholly light, a wholly dark area moves
+/// at strength 1, in stops. Under the distance over which an area comes to
+/// count, by enough that the lighter of two areas stays the lighter.
+const LIGHTS_STOPS: f32 = 1.25;
+const DARKS_STOPS: f32 = 2.0;
+/// Stops over middle grey from which an area is wholly light (white is at
+/// 2.5), and under it, wholly dark; at middle grey it is neither.
+const LIGHTS_AT: f32 = 2.2;
+const DARKS_AT: f32 = 4.0;
+
 /// Clarity: the detail's log contrast added at strength 1 (1: doubled).
 const CLARITY_AMOUNT: f32 = 1.0;
 /// Clarity: largest change, in stops, at strength 1.
@@ -146,6 +156,31 @@ pub fn local_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f32
     if s == 0.0 || w < 4 || h < 4 {
         return Ok(vec![1.0; lum.len()]);
     }
+    let limit = MAX_STOPS * s;
+    by_area(lum, w, h, key, |t| (-COMPRESSION * s * t).clamp(-limit, limit), stop)
+}
+
+/// The gain that prints the light areas of a picture (`lum` as for
+/// [`local_gain`]) darker or lighter by `highlights`, and its dark ones by
+/// `shadows` (-1..1 each; below 0, darker), as a sky is burned in and a dark
+/// corner dodged: the other areas stay, and what lies side by side in an
+/// area keeps its differences. Given up once `stop` says so. After an idea
+/// of OptiScan's (`lights.py`, MIT).
+pub fn lights_gain_until(lum: &[f32], w: usize, h: usize, key: f32, highlights: f32, shadows: f32, stop: Stop) -> Result<Vec<f32>, Stopped> {
+    let (lights, darks) = (LIGHTS_STOPS * highlights.clamp(-1.0, 1.0), DARKS_STOPS * shadows.clamp(-1.0, 1.0));
+    if (lights == 0.0 && darks == 0.0) || w < 4 || h < 4 {
+        return Ok(vec![1.0; lum.len()]);
+    }
+    let share = |t: f32| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    by_area(lum, w, h, key, |t| lights * share(t / LIGHTS_AT) + darks * share(-t / DARKS_AT), stop)
+}
+
+/// The gain that changes each large area of a picture (`lum` as for
+/// [`local_gain`]) by `stops` of its level, in stops over `key`.
+fn by_area(lum: &[f32], w: usize, h: usize, key: f32, stops: impl Fn(f32) -> f32 + Sync, stop: Stop) -> Result<Vec<f32>, Stopped> {
     let log: Vec<f32> = lum.par_iter().map(|&l| l.max(1e-4).log2()).collect();
     let f = w.max(h).div_ceil(WORK_SIZE).max(1);
     let (small, rw, rh) = reduce(&log, w, h, f);
@@ -153,14 +188,13 @@ pub fn local_gain_until(lum: &[f32], w: usize, h: usize, key: f32, strength: f32
     let (a, b) = self_fit(&small, rw, rh, r, EPS);
     stop.check()?;
     let key = key.max(1e-4).log2();
-    let limit = MAX_STOPS * s;
     let at = Sampler::new(w, rw, rh, f);
     let mut gain = vec![0f32; w * h];
     gain.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         let ry = at.row(y);
         for (x, g) in row.iter_mut().enumerate() {
             let base = at.at(&a, x, ry) * log[y * w + x] + at.at(&b, x, ry);
-            *g = 2f32.powf((-COMPRESSION * s * (base - key)).clamp(-limit, limit));
+            *g = 2f32.powf(stops(base - key));
         }
     });
     Ok(gain)
@@ -631,6 +665,37 @@ mod tests {
         let at = |x: usize, y: usize| g[y * w + x];
         assert!((at(120, 100) / at(60, 300) - 1.0).abs() < 0.1, "{} {}", at(120, 100), at(60, 300));
         assert!((at(130, 100) / at(250, 100) - 1.0).abs() < 0.1, "{} {}", at(130, 100), at(250, 100));
+    }
+
+    /// A light area moves by the highlights alone, a dark one by the shadows
+    /// alone; middle grey and the order of the tones stay.
+    #[test]
+    fn highlights_and_shadows_move_their_own_areas() {
+        let (w, h) = (600, 200);
+        let (dark, grey, light) = (0.01f32, 0.18f32, 0.9f32);
+        // Three wide areas, each with a fine texture.
+        let lum: Vec<f32> = (0..w * h).map(|i| [dark, grey, light][(i % w) / 200] * if (i % w + i / w) % 2 == 0 { 1.05 } else { 0.95 }).collect();
+        let at = |highlights: f32, shadows: f32| {
+            let g = lights_gain_until(&lum, w, h, 0.18, highlights, shadows, Stop::NEVER).unwrap();
+            let row = 100 * w;
+            // The texture of the light area is kept.
+            assert!((g[row + 500] / g[row + 501] - 1.0).abs() < 0.01);
+            [100, 300, 500].map(|x| g[row + x].log2())
+        };
+        let close = |a: f32, b: f32| (a - b).abs() < 0.05;
+        let [d, m, l] = at(-1.0, 0.0);
+        assert!(close(d, 0.0) && close(m, 0.0) && l < -1.1, "{d} {m} {l}");
+        let [d, m, l] = at(0.0, 1.0);
+        assert!(d > 1.8 && close(m, 0.0) && close(l, 0.0), "{d} {m} {l}");
+        let [d, _, l] = at(0.5, -0.5);
+        assert!(d < -0.9 && l > 0.5, "{d} {l}");
+        assert!(at(0.0, 0.0) == [0.0; 3]);
+        // From black to white, lighter stays lighter.
+        let steps: Vec<f32> = (0..40).map(|k| 2f32.powf(k as f32 / 5.0 - 7.5)).collect();
+        for (highlights, shadows) in [(-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (1.0, 1.0)] {
+            let out: Vec<f32> = steps.iter().map(|&l| l * lights_gain_until(&vec![l; 64], 8, 8, 0.18, highlights, shadows, Stop::NEVER).unwrap()[0]).collect();
+            assert!(out.windows(2).all(|p| p[1] > p[0]), "{highlights} {shadows}: {out:?}");
+        }
     }
 
     #[test]

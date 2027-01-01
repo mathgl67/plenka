@@ -69,6 +69,11 @@ impl App {
             ui.add_space(look::GAP);
             self.gpu_choice(ui);
             ui.add_space(look::GAP);
+            if plenka_roll::notify::CAN {
+                ui.strong(tr!("Notifications"));
+                self.notify_choice(ui);
+                ui.add_space(look::GAP);
+            }
             ui.strong(tr!("Performance"));
             self.keep_statistics(ui);
         });

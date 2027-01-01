@@ -27,6 +27,7 @@ use crate::work::Which;
 use super::histogram::{self, Histogram};
 use points::{mean, point_range, shifted, POINT_STEP};
 use eframe::egui;
+use plenka_filmscan::toning::{Toning, TONERS};
 use plenka_roll::convert::Dirt;
 use plenka_roll::settings::{self, ConvertArgs};
 use plenka_roll::settings_file::{FILM, FRAME_SIZE, PERSPECTIVE_LINES, PER_FRAME, REFERENCE, REJECT, SettingsFile, UNCOUNTED};
@@ -50,6 +51,8 @@ enum Kind {
     Point(usize, fn(&ConvertArgs) -> Option<Vec<f32>>),
     /// The point curve, edited on a graph.
     Curve,
+    /// A toner, or the tints of the shadows and the highlights.
+    Toning,
 }
 
 /// Whose settings the panel shows, and the keys and the wheel
@@ -215,13 +218,16 @@ const CONTROLS: &[Control] = &[
     control("balance", "Balance", G::Essentials, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance), "Stops per channel on top of the automatic balance: +R warms, -G removes green"),
     control("curve", "Curve", G::Tone, W::Always, K::Curve, "The gray levels of the positive, in (across) and out (up), the frame's histogram behind: click to add a point, drag it, double-click or right-click to remove it; on the luminance, hues stay"),
     control("local", "Local tone", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.local), "Dodge and burn: large bright and dark areas towards middle grey, the detail kept"),
+    control("highlights", "Highlights", G::Tone, W::Always, K::Number(-1.0..=1.0, 0.02, |a| a.highlights), "The light areas alone: below 0 darker, a sky nearly white gets its clouds back; above, lighter. The rest and the colors stay"),
+    control("shadows", "Shadows", G::Tone, W::Always, K::Number(-1.0..=1.0, 0.02, |a| a.shadows), "The dark areas alone: above 0 lighter, what lies in the dark shows; below, darker. The rest and the colors stay"),
     control("clarity", "Clarity", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.clarity), "Local contrast: mid-scale texture brought out, no halos, grain left alone"),
     control("vignette", "Vignette", G::Tone, W::Always, K::Number(-3.0..=3.0, 0.1, |a| a.vignette), "The picture's corners darker (negative) or lighter, in stops, as burnt in under the enlarger; it follows the crop; 0: off (not on DNG)"),
     control("vignette-size", "Vignette size", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.vignette_size), "How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off"),
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee fade to white instead of clipping: the lower, the more gently; 1: off"),
     control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
-    control("balance-shadows", "Shadows", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
-    control("balance-highlights", "Highlights", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
+    control("toning", "Toning", G::Tone, W::Gray, K::Toning, "A black and white positive colored as a print in a toner's bath, its tones unmoved: selenium (cold shadows), sepia (warm), gold (cool highlights), then its tints by hand. The files are in color (not on DNG)"),
+    control("balance-shadows", "Shadow balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
+    control("balance-highlights", "Highlight balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
     control("slide-color", "Slide colors", G::Color, W::ColorSlide, K::Number(0.0..=1.0, 0.02, |a| a.slide_color), "The scanner's own colors corrected, grays kept: without it, blues and greens are dull. For scans of the V700, V750, V800 and V850; 0: off"),
     control("restore", "Faded colors", G::Color, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.restore), "Old film whose dyes faded: each layer matched to the least faded one, the lost contrast and colors given back; 0: off"),
@@ -267,7 +273,7 @@ fn page(key: &str) -> &'static str {
     match key {
         "saturation" | "balance" | "preserve-hue" => "color",
         "slide-color" | FILM => "slides",
-        "film-gamma" => "black-and-white",
+        "film-gamma" | "toning" => "black-and-white",
         FRAME_SIZE => "crop",
         _ => match group {
             None | Some(Group::Essentials | Group::Tone) => "tone",
@@ -302,6 +308,9 @@ fn t_value(v: &str) -> String {
         "none" => tr!("none").to_string(),
         "negative" => tr!("negative").to_string(),
         "slide" => tr!("slide").to_string(),
+        "selenium" => tr!("selenium").to_string(),
+        "sepia" => tr!("sepia").to_string(),
+        "gold" => tr!("gold").to_string(),
         other => other.to_string(),
     }
 }
@@ -471,6 +480,54 @@ impl Film {
     }
 }
 
+/// The toners to choose from; once one is chosen, the tints of the shadows
+/// and of the highlights, a hue and a strength each, which make it one's own.
+fn toning_widget(ui: &mut egui::Ui, now: &Toning, frame: Option<u32>, label: egui::Id, hint: &str, out: &mut Option<Option<toml::Value>>) {
+    let set = |t: Toning| Some((frame.is_some() || !t.is_none()).then(|| toml::Value::String(t.text())));
+    ui.vertical(|ui| {
+        egui::ComboBox::from_id_salt(("toning", frame))
+            .selected_text(now.name().map_or_else(|| tr!("own tints").to_string(), t_value))
+            .show_ui(ui, |ui| {
+                for (name, t) in std::iter::once(("none", Toning::default())).chain(TONERS) {
+                    if ui.selectable_label(*now == t, t_value(name)).clicked() {
+                        *out = set(t);
+                    }
+                }
+            })
+            .response
+            .labelled_by(label)
+            .on_hover_text(hint);
+        if now.is_none() {
+            return;
+        }
+        let mut t = *now;
+        let mut moved = false;
+        let (sw, h) = (ui.spacing().slider_width, ui.spacing().interact_size.y);
+        ui.spacing_mut().slider_width = sw - LETTER_W - ui.spacing().item_spacing.x;
+        for (tint, seen, hue, strength) in [
+            (&mut t.shadows, 0.1, tr!("Hue of the shadows"), tr!("Strength in the shadows")),
+            (&mut t.highlights, 0.45, tr!("Hue of the highlights"), tr!("Strength in the highlights")),
+        ] {
+            // The tint as it is on a gray of its end.
+            let color = Toning { shadows: *tint, highlights: *tint }.of(seen).map(|v| (plenka_filmscan::negative::srgb_encode(v) * 255.0).round() as u8);
+            for (v, most, name, swatch) in [(&mut tint.hue, 360.0, hue, true), (&mut tint.strength, 100.0, strength, false)] {
+                ui.horizontal(|ui| {
+                    let (rect, r) = ui.allocate_exact_size(egui::vec2(LETTER_W, h), egui::Sense::hover());
+                    if swatch {
+                        ui.painter().rect_filled(egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(LETTER_W)), 2.0, egui::Color32::from_rgb(color[0], color[1], color[2]));
+                    }
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+                    moved |= fine_slider(ui, v, (0.0..=most, 0.0..=most), |s| s.step_by(1.0).fixed_decimals(0), r.id).on_hover_text(name).changed();
+                });
+            }
+        }
+        ui.spacing_mut().slider_width = sw;
+        if moved {
+            *out = set(t);
+        }
+    });
+}
+
 impl App {
     /// Set `key` in a settings table: the roll's, or frame `n`'s.
     pub(super) fn set(&mut self, frame: Option<u32>, key: &str, value: Option<toml::Value>) {
@@ -608,6 +665,7 @@ impl App {
                     curves::graph_button(ui);
                 });
             }
+            Kind::Toning => toning_widget(ui, &args.toning, frame, label, t(c.hint), out),
             Kind::Text(check, hint) => {
                 let tk = text_key(frame, c.key);
                 let mut text = self.panel.texts.get(&tk).cloned().unwrap_or_else(|| self.text_of(frame, c.key).unwrap_or_default());
@@ -1355,6 +1413,7 @@ impl App {
             Kind::Text(..) => self.text_of(n, c.key).map(toml::Value::String),
             Kind::Point(end, get) => Some(point_value(&self.point_now(*end, get(fa).as_deref(), n))),
             Kind::Curve => Some(toml::Value::String(fa.curve.clone().unwrap_or_default().text())),
+            Kind::Toning => Some(toml::Value::String(fa.toning.text())),
         }
     }
 
@@ -1734,6 +1793,7 @@ mod tests {
                 Kind::Text(..) if c.key == "ratio" => format!("{} = \"3:2\"", c.key),
                 Kind::Point(..) => format!("{} = \"0.3,0.35,0.4\"", c.key),
                 Kind::Curve => format!("{} = \"0.25:0.2,0.75:0.8\"", c.key),
+                Kind::Toning => format!("{} = \"sepia\"", c.key),
                 Kind::Text(..) => format!("{} = \"0.001,0.001,0.001\"", c.key),
             };
             plenka_roll::settings_file::SettingsFile::parse(&text, "t").unwrap_or_else(|e| panic!("{}: {e:#}", c.key));

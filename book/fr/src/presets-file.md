@@ -24,7 +24,8 @@ s'il a une espace. Les clés et les valeurs sont celles de
 [`plenka.toml`](settings-file.md), et seulement celles-ci :
 
 - ton : `exposure`, `contrast`, `black-point`, `white-point`, `black-clip`,
-  `white-clip`, `curve`, `local`, `clarity`, `vignette`, `vignette-size`,
+  `white-clip`, `curve`, `local`, `highlights`, `shadows`, `clarity`,
+  `vignette`, `vignette-size`, `toning`,
   `shoulder`, `film-gamma`, `frame-exposure`,
   `adapt` ;
 - couleur : `balance`, `balance-shadows`, `balance-highlights`, `saturation`,

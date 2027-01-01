@@ -516,12 +516,36 @@ pub struct ConvertArgs {
     /// windows. 0: off; 1 looks flat
     #[arg(long, default_value_t = 0.5, value_parser = fraction_f32, help_heading = "Tone")]
     pub local: f32,
+    /// Light areas darker or lighter, -1 to 1
+    ///
+    /// -1..1: the light areas alone darker (below 0: a sky nearly white gets
+    /// its clouds back) or lighter, by up to 1.25 stops; the rest of the
+    /// picture and the colors stay. 0: off. Not on DNG
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
+    pub highlights: f32,
+    /// Dark areas lighter or darker, -1 to 1
+    ///
+    /// -1..1: the dark areas alone lighter (above 0: what lies in the dark
+    /// shows) or darker, by up to 2 stops; the rest of the picture and the
+    /// colors stay. 0: off. Not on DNG
+    #[arg(long, hide_short_help = true, default_value_t = 0.0, allow_hyphen_values = true, value_parser = unit_range_f32, help_heading = "Tone")]
+    pub shadows: f32,
     /// 0..1: clarity, local contrast: texture of a few hundredths of the
     /// picture (a face's modelling, bark, clouds) stands out, edges get no
     /// halo, grain is left alone (at 1, that texture's contrast doubled, at
     /// most 1 stop). 0: off
     #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub clarity: f32,
+    /// Black and white: none, selenium, sepia, gold, or tints of your own
+    ///
+    /// Black and white positives colored as a print is in a toner's bath, their
+    /// tones unmoved: none, selenium (cold shadows), sepia (warm), gold (cool
+    /// highlights), or HUE:STRENGTH,HUE:STRENGTH, the shadows' tint then the
+    /// highlights', as 250:10,70:30 (degrees: 30 red, 70 brown, 110 yellow,
+    /// 145 green, 260 blue, 330 purple; strength 0 to 100). The files are
+    /// then in color. Not on DNG
+    #[arg(long, hide_short_help = true, value_name = "TONER", default_value = "none", value_parser = parse_toning, help_heading = "Tone")]
+    pub toning: plenka_filmscan::toning::Toning,
     /// -3..3: vignette, the exposure added in the picture's corners, in
     /// stops: negative burns them in, as under the enlarger, positive lights
     /// them up. It follows the crop, before the highlights' shoulder. 0:

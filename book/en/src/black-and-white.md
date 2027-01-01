@@ -34,6 +34,28 @@ and test strips.
 plenka convert 2026-015/ --contrast 0.3 --clarity 0.1
 ```
 
+## Toning
+
+**Toning** (in **Tone**, on black and white scans) colors the positive as a print is
+in a toner's bath. The tones do not move; black and paper white stay neutral.
+
+| | |
+|---|---|
+| **selenium** | a cold, slightly purple brown, in the shadows |
+| **sepia** | a warm brown, stronger in the light tones |
+| **gold** | a cool blue, in the light tones |
+
+Once one is chosen, two tints appear under it, the shadows' then the highlights': the
+hue, its color shown before it, and the strength. Moving them makes the toning yours:
+a cold shadow under a warm light, for a split tone.
+
+The files are then in color. A DNG is not toned.
+
+```sh
+plenka convert 2026-015/ --toning sepia
+plenka convert 2026-015/ --toning 250:10,70:30
+```
+
 ## Dust
 
 Without infrared, dust shows more. Clean the film well, then try [Dust

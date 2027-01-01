@@ -1087,8 +1087,9 @@ fn every_setting_acts_and_the_cache_knows_it() {
     use super::render::{render_cached, StageCache};
     let d = tmp_dir("every-setting");
     let (w, h) = (300, 200);
-    // What a setting needs to act, it, and whether it does in B&W.
-    let settings: [(&[&str], &[&str], bool); 36] = [
+    // What a setting needs to act, it, and whether it does in B&W (toning
+    // there alone).
+    let settings: [(&[&str], &[&str], bool); 39] = [
         (&[], &["--film-gamma", "0.8"], true),
         (&[], &["--black-clip", "5"], true),
         (&[], &["--white-clip", "5"], true),
@@ -1103,6 +1104,8 @@ fn every_setting_acts_and_the_cache_knows_it() {
         (&[], &["--black", "0.01,0.01,0.01"], false),
         (&[], &["--deblur", "8"], true),
         (&[], &["--local", "1"], true),
+        (&[], &["--highlights", "-1"], true),
+        (&[], &["--shadows", "1"], true),
         (&[], &["--clarity", "1"], true),
         (&[], &["--contrast", "0.4"], true),
         (&[], &["--curve", "0.5:0.7"], true),
@@ -1124,6 +1127,7 @@ fn every_setting_acts_and_the_cache_knows_it() {
         (&["--dust"], &["--dust-strength", "500"], true),
         (&["--dust"], &["--dust-uniformity", "100000"], true),
         (&[], &["--mirror"], true),
+        (&[], &["--toning", "sepia"], true),
         (&[], &["--local", "0"], true),
     ];
     for (name, channels) in [("color", 3), ("gray", 1)] {
@@ -1137,7 +1141,7 @@ fn every_setting_acts_and_the_cache_knows_it() {
         save(&image16(w, h, channels, scan), &path);
         let f = RollFrame { input: path, ir: None, outputs: Vec::new(), mask: None, args: None };
         let (mut idle, mut unkeyed) = (Vec::new(), Vec::new());
-        for (needs, more, _) in settings.iter().filter(|s| channels == 3 || s.2) {
+        for (needs, more, _) in settings.iter().filter(|s| if channels == 3 { !s.1.contains(&"--toning") } else { s.2 }) {
             let mut cache = StageCache::new(1 << 30);
             let mut done = |flags: &[&str]| {
                 // A point has one density in B&W.
@@ -1309,7 +1313,7 @@ fn a_part_renders_as_the_whole_frame_does() {
     let (w, h) = (260u32, 170u32);
     // The frame's settings, then the masks' alone.
     let by_frame = ["--grain", "0.6", "--color-noise", "0.5", "--sharpen", "0.8", "--clarity", "0.3", "--vignette", "-1.5", "--zone", "circle:1.4,0.9,0.6,0.4,20;exposure=1;clarity=-0.6"];
-    let by_masks = ["--color-noise", "0", "--sharpen", "0", "--zone", "circle:1.4,0.9,0.6,0.4,20;follow;exposure=1;grain=0.7;sharpen=1", "--zone", "gradient:0.5,0,2,1;grain=0.4;sharpen=-0.3"];
+    let by_masks = ["--color-noise", "0", "--sharpen", "0", "--zone", "circle:1.4,0.9,0.6,0.4,20;follow;exposure=1;grain=0.7;sharpen=1", "--zone", "gradient:0.5,0,2,1;grain=0.4;sharpen=-0.3", "--toning", "sepia"];
     for (channels, flags) in [(3, &by_frame[..]), (1, &by_frame), (3, &by_masks), (1, &by_masks)] {
         let path = d.join(format!("{channels}.tiff"));
         // Grain: a pseudo-random pattern over the negative.

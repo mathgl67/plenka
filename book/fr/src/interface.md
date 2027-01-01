@@ -65,7 +65,7 @@ Pour le rouleau ouvert, celui où vont les scans :
 | | |
 |---|---|
 | **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
-| la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, statistiques |
+| la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, notifications, statistiques |
 
 ### Arrêter un travail
 
@@ -132,6 +132,14 @@ Les textes et les boutons à 90, 100, 110, 125 ou 150 %, en plus de l'échelle
 du système ; aussi <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>
 et <kbd>Ctrl</kbd>+<kbd>0</kbd> (100 %). La plus petite fenêtre grandit avec
 elle.
+
+### Notifications
+
+Désactivées au départ. **Prévenir à la fin d'un scan ou d'un export** affiche une
+notification du bureau pour un travail de plus de 20 secondes (un aperçu aussi) qui se
+termine, bien ou mal, pendant qu'une autre fenêtre est devant ; pas pour ce que vous avez
+arrêté vous-même. Sous macOS, elle vient au nom de l'Éditeur de script ; sous Windows, il
+n'y en a pas : le bouton de la fenêtre s'allume dans la barre des tâches.
 
 ### Carte graphique, statistiques
 

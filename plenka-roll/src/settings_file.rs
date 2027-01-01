@@ -84,6 +84,8 @@ pub const TONE: &[&str] = &[
     "vibrance",
     "slide-color",
     "local",
+    "highlights",
+    "shadows",
     "clarity",
     "vignette",
     "zone",
@@ -110,9 +112,12 @@ pub const PER_FRAME: &[&str] = &[
     "vibrance",
     "slide-color",
     "local",
+    "highlights",
+    "shadows",
     "clarity",
     "vignette",
     "vignette-size",
+    "toning",
     "zone",
     "grain",
     "color-noise",
@@ -658,7 +663,7 @@ dust = false
             "grain", "color-noise", "sharpen", "sharpen-radius", "sharpen-threshold", "deblur", // its detail
             "crop", "picture", "ratio", "angle", "perspective", "stretch", "deskew", "rotate", "mirror", // where it is
             "ice-width", "ice-threshold", "dust", "dust-size", "dust-strength", "dust-uniformity", "retouch", // its defects
-            "signature", "border",
+            "signature", "border", "toning", // over the finished positive
         ];
         for k in PER_FRAME {
             assert!(TONE.contains(k) != OTHERS.contains(k), "{k}: in TONE or in OTHERS");

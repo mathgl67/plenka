@@ -71,6 +71,8 @@ repository's `CLAUDE.md`.
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
+  `away.rs` (`tell_away`: a scan, a preview or an export over, the window behind:
+  `plenka_roll::notify`, if the gear's menu asks for it),
   `quit.rs` (the window closed during a scan or an export: asked, the work
   stopped, then closed; `Leaving`: another roll opened or the window closed with
   changes that cannot be saved, asked),
@@ -225,6 +227,7 @@ repository's `CLAUDE.md`.
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
   densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
   alike (`shifted`), also by Ctrl+wheel and the keys (`step_setting`).
+  Toning (`Kind::Toning`, `toning_widget`): the toners, then the two tints.
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list

@@ -35,6 +35,29 @@ grades et par bandes d'essai.
 plenka convert 2026-015/ --contrast 0.3 --clarity 0.1
 ```
 
+## Le virage
+
+**Virage** (dans **Ton**, sur les scans noir et blanc) colore le positif comme un tirage
+dans un bain de virage. Les tons ne bougent pas ; le noir et le blanc du papier restent
+neutres.
+
+| | |
+|---|---|
+| **sélénium** | un brun froid, un peu pourpre, dans les ombres |
+| **sépia** | un brun chaud, plus fort dans les tons clairs |
+| **or** | un bleu froid, dans les tons clairs |
+
+Une fois l'un d'eux choisi, deux teintes apparaissent dessous, celle des ombres puis celle
+des hautes lumières : la teinte, sa couleur montrée devant, et la force. Les bouger fait le
+virage à votre goût : une ombre froide sous une lumière chaude, pour un virage partiel.
+
+Les fichiers sont alors en couleur. Un DNG n'est pas viré.
+
+```sh
+plenka convert 2026-015/ --toning sepia
+plenka convert 2026-015/ --toning 250:10,70:30
+```
+
 ## Les poussières
 
 Sans infrarouge, elles se voient davantage. Nettoyez bien le film, puis

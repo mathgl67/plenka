@@ -527,6 +527,40 @@ fn a_failed_scan_is_told_on_the_light_table() {
     assert!(h.state().errors.is_empty() && h.state().log.iter().any(|l| l == "scan: no scanner"));
 }
 
+/// Long work over while another window is in front is told, if asked for:
+/// not short work, nor what the user stopped.
+#[test]
+fn the_end_of_long_work_is_told_to_who_is_elsewhere() {
+    use std::time::{Duration, Instant};
+    let d = synthetic_roll("scan-told", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    // A scan that began `ago` seconds before, ended by `m`.
+    let end = |h: &mut Harness<'_, App>, ago: u64, m: Msg| {
+        h.state_mut().scan.pretend_busy(true);
+        h.state_mut().away.scanning = Some(Instant::now() - Duration::from_secs(ago));
+        h.state().work.tx.send(m).unwrap();
+        h.run_steps(1);
+        h.state_mut().scan.pretend_busy(false);
+        h.run_steps(1);
+        std::mem::take(&mut h.state_mut().away.told)
+    };
+    let gone = || Msg::ScanDone(Err("the scanner is gone".into()));
+    h.input_mut().focused = false;
+    h.run_steps(1);
+    assert!(end(&mut h, 60, gone()).is_empty(), "off by default");
+    h.state_mut().away.on = true;
+    assert!(end(&mut h, 5, gone()).is_empty(), "soon over");
+    assert!(end(&mut h, 60, Msg::ScanDone(Err(plenka_roll::progress::Cancelled.to_string()))).is_empty(), "stopped");
+    let told = end(&mut h, 60, gone());
+    assert!(told.len() == 1 && told[0].0 == "The scan stopped" && told[0].1.contains("the scanner is gone"), "{told:?}");
+    let told = end(&mut h, 60, Msg::ScanDone(Ok(())));
+    assert!(told.len() == 1 && told[0].0 == "The scan is finished" && told[0].1.contains("scanned"), "{told:?}");
+    h.input_mut().focused = true;
+    h.run_steps(1);
+    assert!(end(&mut h, 60, gone()).is_empty(), "seen on the screen");
+}
+
 /// The preview turned on the screen: the frames stay in the scanner's axes;
 /// dragged and moved by the arrows as they are seen; the turn is kept.
 #[test]

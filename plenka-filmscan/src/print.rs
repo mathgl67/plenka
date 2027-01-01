@@ -23,7 +23,7 @@
 //!   then the grade the shadows.
 //!
 //! The figures are those of a paper in general ([`D_MAX`]), without the point
-//! curve nor what local tone does to the range.
+//! curve, the highlights and shadows, nor what local tone does to the range.
 
 use crate::negative::{Analysis, Tone};
 use crate::tone::{before_local, slope, CONTRAST};
