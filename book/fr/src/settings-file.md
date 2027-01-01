@@ -44,7 +44,7 @@ Une vue peut régler son rendu :
 
 | | Clés |
 |---|---|
-| Ton | `exposure`, `contrast`, `black-point`, `white-point`, `shoulder`, `curve`, `local`, `highlights`, `shadows`, `clarity`, `vignette`, `vignette-size` |
+| Ton | `exposure`, `contrast`, `black-point`, `white-point`, `shoulder`, `curve`, `local`, `highlights`, `shadows`, `clarity`, `vignette`, `vignette-size`, `toning` |
 | Couleur | `balance`, `balance-shadows`, `balance-highlights`, `saturation`, `vibrance`, `preserve-hue`, `slide-color` |
 | Géométrie | `crop`, `picture`, `ratio`, `angle`, `perspective`, `stretch`, `deskew`, `rotate`, `mirror` |
 | Netteté et grain | `grain`, `color-noise`, `deblur`, les options `sharpen` |

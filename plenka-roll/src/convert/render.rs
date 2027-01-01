@@ -315,6 +315,7 @@ pub fn render_cached(frame: Loaded, (cache, source): (&mut StageCache, u64), how
     if display {
         check(r)?;
         steps.sharpen(&mut planes, Rect { x: 0, y: 0, width: w, height: h })?;
+        steps.toned(&mut planes);
     }
     check(r)?;
     // The contact sheet shows the frame as on the film: before rotation.
@@ -459,7 +460,7 @@ impl<'a> Steps<'a> {
             // In the frame loaded: its source, and its size.
             crop: _, picture: _, ratio: _, angle: _, perspective: _, stretch: _, deskew: _, frame_size: _, reject: _, ice_width: _, ice_threshold: _, retouch: _,
             // After the last step kept.
-            sharpen: _, sharpen_radius: _, sharpen_threshold: _, mirror: _, rotate: _,
+            sharpen: _, sharpen_radius: _, sharpen_threshold: _, toning: _, mirror: _, rotate: _,
             // Of the files, not of the picture.
             output_depth: _, compression: _, format: _, resize: _, extra: _, border: _, border_on: _, name: _, export: _, signature: _, signature_on: _, jpeg_quality: _,
             contact: _, contact_sheet: _, roll: _, settings: _, contact_row: _, contact_turn: _, contact_orientation: _, dust_warn: _, dust_warn_specks: _,
@@ -553,6 +554,14 @@ impl<'a> Steps<'a> {
         unless_stopped(self.with_strength(a.sharpen, |z| z.sharpen, at, |s| {
             plenka_filmscan::sharpen::unsharp_until(planes, at.width, at.height, self.dpi as f64, s, a.sharpen_radius, a.sharpen_threshold, stop_of(self.r))
         }))
+    }
+
+    /// A black and white positive toned, last: R, G, B then.
+    fn toned(&self, planes: &mut Vec<Vec<f32>>) {
+        let t = &self.a.toning;
+        if let ([gray], false) = (&planes[..], t.is_none()) {
+            *planes = perf::timed("toning", gray.len(), || t.apply(gray, self.space));
+        }
     }
 
     /// Whether an output or the screen takes the encoded positive.
@@ -844,6 +853,7 @@ pub fn render_parts(frame: Loaded, (cache, source): (&mut StageCache, u64), how:
                 steps.soften(&mut piece, around, &profile)?;
             }
             steps.sharpen(&mut piece, around)?;
+            steps.toned(&mut piece);
             let inner = Rect { x: src.x - x0, y: src.y - y0, width: src.width, height: src.height };
             Ok(piece.iter().map(|q| rotate_plane(inner.width, inner.height, mirror_plane(inner.width, crop_plane(q, around.width, inner), a.mirror), rotation).2).collect())
         })

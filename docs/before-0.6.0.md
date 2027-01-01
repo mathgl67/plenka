@@ -43,3 +43,9 @@ With the D750, then the X-T3 (its aperture ring on A).
       rouleau) or Escape goes back to the roll. It suits over a whole roll's work.
 - [ ] A number typed in the settings, with a comma; the wheel over the panel scrolls it.
 - [ ] **Import pictures…** with JPEGs or TIFFs from a lab.
+- [ ] **Highlights** and **Shadows** (Hautes lumières, Ombres; group Tone) on a sky too light
+      and on a dark foreground: no halo along the edges.
+- [ ] **Notify when a scan or an export ends** (Prévenir à la fin…; the gear's menu), then a
+      long scan with another window in front: one notification. From the Flatpak too.
+- [ ] **Toning** (Virage) on a black and white roll: selenium, sepia and gold as you expect
+      them on paper; the exported JPEG looks as the frame view does.

@@ -849,3 +849,37 @@ fn the_sliders_stay_where_they_are() {
         }
     }
 }
+
+/// A black and white roll toned: its previews take the color, the tints
+/// moved by hand make it one's own, none leaves no setting.
+#[test]
+fn a_black_and_white_roll_is_toned() {
+    let d = bw_roll("toned", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    wait(&mut h, "the previews", |a| !a.busy());
+    // How far its most colored pixel is from gray.
+    let chroma = |h: &Harness<'_, App>| h.state().frames[0].image.as_ref().unwrap().pixels().iter().map(|p| p.r() as i32 - p.b() as i32).max().unwrap();
+    let written = |h: &Harness<'_, App>| h.state().settings.roll.get("toning").map(|v| v.as_str().unwrap().to_string());
+    assert_eq!(chroma(&h), 0);
+    h.state_mut().set(None, "toning", Some(toml::Value::String("sepia".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    wait(&mut h, "the toned previews", |a| !a.busy());
+    assert!(chroma(&h) > 20, "{}", chroma(&h));
+    h.get(By::new().role(Role::Slider).label("Strength in the shadows")).set_value_accesskit(40.0);
+    h.run_steps(2);
+    assert_eq!(written(&h).as_deref(), Some("55:40,75:45"));
+    settle(&mut h);
+    let pick = |h: &mut Harness<'_, App>, item: &str| {
+        h.get(By::new().role(Role::ComboBox).label("Toning")).click();
+        h.run_steps(2);
+        h.get_by_label(item).click();
+        h.run_steps(2);
+    };
+    pick(&mut h, "gold");
+    assert_eq!(written(&h).as_deref(), Some("gold"));
+    pick(&mut h, "none");
+    assert_eq!(written(&h), None);
+    settle(&mut h);
+}

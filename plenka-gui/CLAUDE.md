@@ -227,6 +227,7 @@ repository's `CLAUDE.md`.
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
   densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
   alike (`shifted`), also by Ctrl+wheel and the keys (`step_setting`).
+  Toning (`Kind::Toning`, `toning_widget`): the toners, then the two tints.
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list

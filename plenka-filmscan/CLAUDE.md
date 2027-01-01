@@ -162,6 +162,9 @@ repository's `CLAUDE.md`.
   `color::into_gamut` (when saturation or vibrance act) and the shoulder
   (`negative::shoulder_rgb` with `--preserve-hue`: the middle channel put
   back between the others).
+- **`toning`:** `--toning`: a gray positive made R, G, B by a table, each level's gray given
+  a color in Oklab at its luminance (`Toning::of`: the shadows' tint to the highlights', none
+  at black and white); the render's last step, after the sharpening, on one channel only.
 - **`zone`:** masks (`--zone`, repeated; `Zone::parse`/`text`, checked and
   bounded: `MAX_ZONES`, `MAX_POINTS`): a `Shape` (gradient, circle, brush),
   strokes that add or erase (weight by the distance to the path, `invert`

@@ -63,6 +63,8 @@
 - **Highlights** and **Shadows** (`--highlights`, `--shadows`): the light areas alone darker
   or lighter, or the dark ones; a pale sky gets its clouds back. Off by default. The balances
   that had these names, in Color, are now **Shadow balance** and **Highlight balance**.
+- **Toning** of black and white (`--toning`): selenium, sepia, gold, or your own tints for the
+  shadows and the highlights. Off by default.
 - **Notify when a scan or an export ends** (in the preferences, off by default): a
   notification of the desktop, when another window is in front. Linux and macOS.
 - In **Print**, Up makes the picture lighter and Down darker, as everywhere else.

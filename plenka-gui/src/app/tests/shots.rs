@@ -98,6 +98,16 @@ fn pictures_of_prints() {
     h.state_mut().select(last);
     h.state_mut().open_view();
     settle(&mut h);
+    // Toned, its two tints in the panel.
+    h.state_mut().set(None, "toning", Some(toml::Value::String("sepia".into())));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    h.get_by_label("Toning").scroll_to_me();
+    settle(&mut h);
+    shoot(&mut h, &out, "toning");
+    h.state_mut().set(None, "toning", None);
+    h.state_mut().changed(None);
+    settle(&mut h);
     let strip = |h: &mut Harness<'_, App>, vary, one, name: &str| {
         h.state_mut().view.print.one_place = one;
         h.state_mut().show_strip(Some(vary));

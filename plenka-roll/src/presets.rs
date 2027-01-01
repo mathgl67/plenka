@@ -34,6 +34,7 @@ pub const KEYS: &[&str] = &[
     "vignette-size",
     "shoulder",
     "preserve-hue",
+    "toning",
     "balance",
     "balance-shadows",
     "balance-highlights",

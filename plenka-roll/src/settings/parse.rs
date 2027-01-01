@@ -252,6 +252,11 @@ pub fn parse_curve(s: &str) -> std::result::Result<plenka_filmscan::curve::Curve
     plenka_filmscan::curve::Curve::parse(s)
 }
 
+/// `--toning`: a toner, or the tints of the shadows and the highlights.
+pub fn parse_toning(s: &str) -> std::result::Result<plenka_filmscan::toning::Toning, String> {
+    plenka_filmscan::toning::Toning::parse(s)
+}
+
 /// `--zone`: a mask.
 pub fn parse_zone(s: &str) -> std::result::Result<plenka_filmscan::zone::Zone, String> {
     plenka_filmscan::zone::Zone::parse(s)

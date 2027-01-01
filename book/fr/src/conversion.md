@@ -48,7 +48,8 @@ part, où deux vues d'une même scène peuvent sortir avec deux ciels.
 6. **Épaule.** Les hautes lumières vont doucement vers le blanc au lieu
    d'être écrêtées, comme sur le papier photo.
 7. **Courbe**, puis espace couleur du fichier.
-8. **Grain** et **netteté** en dernier.
+8. **Grain** et **netteté** ; puis le [virage](black-and-white.md#le-virage) d'un positif noir
+   et blanc.
 
 Chacune a son réglage, avec sa valeur par défaut, dans [plenka
 convert](converting.md#options). Les valeurs par défaut visent un positif

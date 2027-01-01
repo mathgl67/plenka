@@ -46,7 +46,8 @@ own, where two frames of one scene may come out with two skies.
 6. **Shoulder.** The highlights roll off towards white instead of clipping,
    as on photographic paper.
 7. **Curve**, then the color space of the file.
-8. **Grain** and **sharpening** last.
+8. **Grain** and **sharpening**; then the [toning](black-and-white.md#toning) of a black and
+   white positive.
 
 Each of these has its setting, with its default, in [plenka
 convert](converting.md#options). The defaults are meant to give a correct
