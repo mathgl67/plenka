@@ -675,3 +675,48 @@ fn the_brush_sized_by_the_wheel() {
     assert!(own(&h, 2)[0].text().contains(",0.3,1:"), "{}", own(&h, 2)[0].text());
     settle(&mut h);
 }
+
+/// From the panel: a mask let go and taken again by its name, its colors and its edge, deleted by
+/// its cross; the brush's size. The keys say what they do, and that there is nothing to copy.
+#[test]
+fn a_mask_s_row_and_its_settings() {
+    let (_d, mut h) = masking("mask-row");
+    let toast = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    assert_eq!(toast(&h), "no mask to copy");
+    for (on, said) in [(true, "the chosen mask always in red"), (false, "the chosen mask in red until it changes something")] {
+        h.key_press(egui::Key::O);
+        h.run_steps(2);
+        assert_eq!((h.state().view.zones.tint, toast(&h).as_str()), (on, said));
+    }
+    h.state_mut().set(Some(2), "zone", Some(toml::Value::Array(vec!["circle:1.5,1,0.5,0.4;balance=0.1,0,0".into()])));
+    h.state_mut().changed(Some(1));
+    settle(&mut h);
+    let name = By::new().role(Role::Button).label("Circle 1 ");
+    h.get(name.clone()).click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.zones.chosen, Some(0));
+    for (label, v) in [("Blue", 0.4), ("Feather", 0.25)] {
+        let slider = || By::new().role(Role::Slider).label(label);
+        h.get(slider()).scroll_to_me();
+        h.run_steps(20);
+        h.get(slider()).set_value_accesskit(v);
+        h.run_steps(3);
+    }
+    let z = own(&h, 2)[0].clone();
+    assert_eq!(z.balance, [0.1, 0.0, 0.4]);
+    assert!(matches!(z.shape, Shape::Circle { feather, .. } if (feather - 0.25).abs() < 1e-6), "{z:?}");
+    h.get(name).click();
+    h.run_steps(2);
+    assert_eq!(h.state().view.zones.chosen, None);
+    h.get_by_label("Delete Circle 1").click();
+    h.run_steps(2);
+    assert!(own(&h, 2).is_empty() && h.state().delete.is_empty());
+    h.get_by_label("Brush").click();
+    h.run_steps(3);
+    h.get(By::new().role(Role::Slider).label("Brush mm")).set_value_accesskit(2.0);
+    h.run_steps(3);
+    assert_eq!(h.state().view.zones.brush.size.map(|v| (v * 10.0).round()), Some(20.0));
+    settle(&mut h);
+}

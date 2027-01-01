@@ -1591,3 +1591,103 @@ fn recipes_not_saved_are_told_outside_their_window() {
     assert!(h.state().reciping.window.error.is_none());
     assert!(std::fs::read_to_string(&path).unwrap().contains("proof"));
 }
+
+/// The positives' name: what is typed is the roll's once it reads, a field of the menu added
+/// after a dash, emptied it is the usual one.
+#[test]
+fn the_files_name_typed() {
+    let d = synthetic_roll("name-typed", 1);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    go(&mut h, Step::Export);
+    h.run_steps(3);
+    let set = |h: &Harness<'_, App>| h.state().settings.roll.get("name").and_then(|v| v.as_str()).map(String::from);
+    let name = || By::new().role(Role::TextInput).label("Name");
+    let typed = |h: &mut Harness<'_, App>, text: &str| {
+        h.get(name()).focus();
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.key_press(egui::Key::Backspace);
+        h.run_steps(2);
+        h.get(name()).type_text(text);
+        h.run_steps(2);
+    };
+    typed(&mut h, "{frame}-{nothing}");
+    assert_eq!(set(&h), None, "no such field");
+    typed(&mut h, "{frame}");
+    assert_eq!(set(&h).as_deref(), Some("{frame}"));
+    h.get_by_label("Insert a field").click();
+    h.run_steps(3);
+    h.get_by_label_contains("{film}").click();
+    h.run_steps(3);
+    assert_eq!(set(&h).as_deref(), Some("{frame}-{film}"));
+    typed(&mut h, "");
+    assert_eq!(set(&h), None);
+}
+
+/// The contact sheet's own choices: how many frames a strip has, the language of its labels,
+/// which is kept with the roll's information.
+#[test]
+fn the_contact_sheet_s_strips_and_language() {
+    let d = synthetic_roll("contact-rows", 2);
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1400.0, 1500.0));
+    settle(&mut h);
+    h.state_mut().set(None, "contact-sheet", Some(true.into()));
+    h.state_mut().resolve();
+    go(&mut h, Step::Export);
+    h.run_steps(3);
+    h.get(By::new().role(Role::SpinButton).label("Frames per strip")).set_value_accesskit(5.0);
+    h.run_steps(3);
+    assert_eq!(h.state().settings.roll.get("contact-row").and_then(|v| v.as_integer()), Some(5));
+    h.get(By::new().role(Role::ComboBox).label("Labels")).click();
+    h.run_steps(3);
+    h.get_by_label("Français").click();
+    h.run_steps(3);
+    assert!(h.state().info.file.says_lang() && h.state().info.file.lang() == plenka_roll::roll::Lang::Fr);
+}
+
+/// "exported", said in the bar from the other steps, leads to what was written.
+#[test]
+fn exported_leads_to_the_files() {
+    let d = synthetic_roll("exported-link", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    export_roll(&mut h);
+    wait(&mut h, "the export", |a| !a.exporting());
+    h.run_steps(2);
+    h.get_by_label("exported").click();
+    h.run_steps(3);
+    assert_eq!(h.state().step(), Step::Export);
+    h.get_by_label_contains("1 file written in ");
+}
+
+/// The long edge and the quality of a recipe, by its fields; the export stopped from the
+/// Performance window.
+#[test]
+fn a_recipe_s_numbers_then_stopped() {
+    let d = synthetic_roll("recipe-numbers", 2);
+    let conf = plenka_roll::testutil::tmp_dir("gui-recipe-numbers");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().reciping.window.path = Some(conf.join("recipes.toml"));
+    settle(&mut h);
+    let mut recipes = h.state().library.recipes.clone();
+    let at = recipes.list.iter().position(|r| r.name == "jpeg").unwrap();
+    recipes.list[at].size = Some(1000);
+    h.state_mut().recipes_changed(recipes);
+    (h.state_mut().reciping.window.open, h.state_mut().reciping.window.shown) = (true, at);
+    h.run_steps(4);
+    h.get(By::new().role(Role::SpinButton).label("Reduce to")).set_value_accesskit(640.0);
+    h.run_steps(3);
+    h.get(By::new().role(Role::Slider).label("Quality")).set_value_accesskit(72.0);
+    h.run_steps(3);
+    let r = &h.state().library.recipes.list[at];
+    assert_eq!((r.size, r.quality), (Some(640), 72));
+    h.state_mut().reciping.window.open = false;
+    h.run_steps(2);
+    export_roll(&mut h);
+    h.state_mut().stop_kind("export");
+    let e = h.state().export.as_ref().expect("an export");
+    assert!(e.cancel.load(Ordering::Relaxed));
+    wait(&mut h, "the export's end", |a| a.export.as_ref().is_none_or(|e| e.done.is_some()));
+    settle(&mut h);
+}

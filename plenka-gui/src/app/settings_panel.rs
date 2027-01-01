@@ -1801,4 +1801,30 @@ mod tests {
         // Set in the crop tool, not here.
         assert!(REMEASURE.iter().filter(|k| !["picture", "perspective", "stretch"].contains(k)).all(|k| CONTROLS.iter().any(|c| c.key == *k)));
     }
+
+    /// What a control shows is what the file says of its own setting, and the
+    /// default is within its range.
+    #[test]
+    fn every_control_shows_its_own_setting() {
+        use plenka_roll::settings_file::{Layer, SettingsFile};
+        let roll = |text: &str| SettingsFile::parse(text, "t").unwrap().resolve(&Layer::default(), "t").unwrap_or_else(|e| panic!("{text}: {e:#}")).roll;
+        let default = roll("");
+        for c in CONTROLS {
+            match &c.kind {
+                Kind::Number(range, _, get) => {
+                    assert!(range.contains(&get(&default)), "{}: {} by default", c.key, get(&default));
+                    let v = range.start() + 0.7 * (range.end() - range.start());
+                    let shown = get(&roll(&format!("{} = {v}", c.key)));
+                    assert!((shown - v).abs() < 1e-3, "{}: {shown}, not {v}", c.key);
+                }
+                Kind::Switch(get) => assert!(!get(&default) && get(&roll(&format!("{} = true", c.key))), "{}", c.key),
+                Kind::Rgb(_, get) => assert_eq!(get(&roll(&format!("{} = \"0.1,0,-0.1\"", c.key))), Some([0.1, 0.0, -0.1]), "{}", c.key),
+                Kind::Point(_, get) => {
+                    assert_eq!(get(&default), None, "{}: measured", c.key);
+                    assert_eq!(get(&roll(&format!("{} = \"0.3,0.35,0.4\"", c.key))), Some(vec![0.3, 0.35, 0.4]), "{}", c.key);
+                }
+                Kind::Choice(..) | Kind::Text(..) | Kind::Curve | Kind::Toning => {}
+            }
+        }
+    }
 }

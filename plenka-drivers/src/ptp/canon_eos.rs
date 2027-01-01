@@ -891,6 +891,82 @@ mod tests {
     }
 
     #[test]
+    fn events_refused_or_late() {
+        // Busy for good: it opens, and nothing is known of it.
+        let mut c = CanonEos::open(EosCamera::with(|c| c.refuse = Some((GET_EVENTS, 0, BUSY)))).unwrap();
+        assert!(!c.can_shoot() && !c.abilities().live_view);
+        assert!(c.raw_only().is_ok() && c.ptp.bus.written.is_empty());
+        assert!(matches!(c.to_memory(), Err(Error::Refused { code: 0x200A, .. })));
+        // Refused once open.
+        c.ptp.bus.refuse = Some((GET_EVENTS, 0, 0xA005));
+        assert!(matches!(c.arrived(), Err(Error::Refused { what: "asking what is new", code: 0xA005 })));
+    }
+
+    #[test]
+    fn modes_in_words() {
+        let mut c = CanonEos::open(EosCamera::default()).unwrap();
+        let mut of = |property, v: u32, name: &str| {
+            c.now.insert(property, v.to_le_bytes().to_vec());
+            c.settings().unwrap().into_iter().find(|s| s.name == name).unwrap().value
+        };
+        assert_eq!([0, 1, 2, 3, 4, 9].map(|v| of(OWN_MODE, v, "mode")), ["P", "Tv", "Av", "M", "B", "0x0009"]);
+        assert_eq!([0, 1, 2, 3, 7].map(|v| of(FOCUS_MODE, v, "focus")), ["One-Shot", "AI Servo", "AI Focus", "manual", "0x0007"]);
+        assert_eq!(of(DESTINATION, COMPUTER, "pictures go to"), "the computer");
+    }
+
+    /// A name that could lead elsewhere, or none: one of ours, by the kind of its file.
+    #[test]
+    fn a_picture_without_a_good_name_has_one() {
+        let mut c = CanonEos::open(EosCamera::default()).unwrap();
+        let mut named = |number: u32, format: u32, name: &[u8]| {
+            let body = [&[number, format, 0, 1000, 0].map(u32::to_le_bytes).concat()[..], name, &[0]].concat();
+            c.event(TAKE[0], &body).unwrap();
+            c.held[&number].name.clone()
+        };
+        assert_eq!(named(1, 0xB108, b"IMG_0001.CR3"), "IMG_0001.CR3");
+        for (i, (format, name)) in [(0x3801, "JPG"), (0xB101, "CR2"), (0xB103, "CR2"), (0xB108, "CR3"), (0xB10B, "HIF"), (0x3000, "bin")].into_iter().enumerate() {
+            assert_eq!(named(10 + i as u32, format, b"no name"), format!("capture.{name}"));
+        }
+        assert_eq!(c.arrived().unwrap().len(), 7);
+        // A size that is not believed is not asked for.
+        c.held.get_mut(&1).unwrap().size = u32::MAX;
+        assert!(c.fetch(1).err().unwrap().to_string().contains("a picture of 4294967295 bytes"));
+    }
+
+    #[test]
+    fn what_it_has_not_is_not_asked() {
+        let mut c = CanonEos::open(EosCamera::default()).unwrap();
+        // Raw files alone already; then a camera without any.
+        let raw = c.files[3].clone();
+        c.now.insert(QUALITY, raw);
+        c.raw_only().unwrap();
+        let jpeg = c.files[1].clone();
+        c.now.insert(QUALITY, jpeg.clone());
+        c.files = vec![jpeg];
+        c.raw_only().unwrap();
+        assert!(c.ptp.bus.written.is_empty());
+        c.info.operations.retain(|&o| o != AUTOFOCUS);
+        assert!(matches!(c.autofocus(), Err(Error::Refused { code: 0xA002, .. })));
+        // A list in a form not known is passed over.
+        let before = c.can_be.clone();
+        c.event(CAN_BE, &[property(Dial::Iso).into(), 1, 9].map(u32::to_le_bytes).concat()).unwrap();
+        assert_eq!(c.can_be, before);
+        c.live_view(true).unwrap();
+        c.ptp.bus.refuse = Some((GET_LIVE_VIEW, 0x0020_0000, 0xA005));
+        assert!(matches!(c.seen(), Err(Error::Refused { code: 0xA005, .. })));
+    }
+
+    /// Of a recording: the numbers of a picture, not its name; nothing of a kind not known.
+    #[test]
+    fn a_long_name_is_left_out() {
+        let of = |kind: u32, body: &[u8]| [&(body.len() as u32 + 8).to_le_bytes()[..], &kind.to_le_bytes(), body].concat();
+        let all = [of(TAKE_LONG_NAME, &[&[9; 16][..], b"Camille.CR3"].concat()), of(0xC1FF, b"Camille")].concat();
+        let kept = without_names(&all);
+        assert_eq!(kept.len(), all.len());
+        assert!(kept[8..24] == [9; 16] && !kept.windows(3).any(|w| w == b"Cam"));
+    }
+
+    #[test]
     fn damaged_answers_are_errors() {
         for cut in (0..3000).step_by(7) {
             let _ = CanonEos::open(EosCamera::with(|c| c.wire.cut = Some(cut))).and_then(|mut c| {

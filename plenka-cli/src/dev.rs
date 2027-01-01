@@ -371,6 +371,22 @@ mod tests {
         assert!(s.into_inner().finished());
     }
 
+    /// Nothing asked to be set: the place alone is read. One that takes it says so.
+    #[test]
+    fn focus_read_alone_and_taken() {
+        use plenka_drivers::esci::{ACK, ESC, FS};
+        let q = |at: u8| vec![Write(vec![ESC, b'q']), Read(vec![0x02, 0, 2, 0, 0, at])];
+        let run = |script, value| {
+            let (mut s, mut out) = (Esci::new(MockTransport::new(script)), Vec::new());
+            let r = focus_on(&mut s, value, false, Duration::ZERO, &mut out);
+            (r, String::from_utf8(out).unwrap())
+        };
+        assert_eq!(run(q(0x40), None).1, "ESC q before: 0x40\n");
+        let taken = [q(0x40), vec![Write(vec![ESC, b'p']), Read(vec![ACK]), Write(vec![0x59]), Read(vec![ACK])], q(0x59), q(0x59), q(0x59), vec![Write(vec![FS, b'F']), Read(vec![0; 16])]].concat();
+        assert!(run(taken, Some("59")).1.contains("ESC p 0x59 -> ACK\nESC q after (0): 0x59"));
+        assert!(run(q(0x40), Some("far")).0.is_err());
+    }
+
     #[test]
     fn a_tool_only_for_the_scanners_of_its_commands() {
         let model = |set: CommandSet| plenka_drivers::MODELS.iter().find(|m| m.command_set == set);
@@ -409,5 +425,11 @@ mod tests {
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with("reply  'INFO'  payload 16 bytes\n== header\n"), "{out}");
         assert!(out.contains("tokens:\n") && out.contains("hex:\n  000000  23 50 52 44"), "{out}");
+        // A payload that makes no sense is dumped all the same.
+        let script = vec![Write(vec![0x1C, b'X']), Read(vec![6]), Write(b"STATx0000000".to_vec()), Read(header(b"STAT", 8)), Read(b"#PRDhZZZ".to_vec()), Write(b"FIN x0000000".to_vec()), Read(header(b"FIN ", 0))];
+        let mut out = Vec::new();
+        raw_on(&mut Esci2::new(MockTransport::new(script)), parse_fcc("STAT").unwrap(), true, &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("(cannot tokenize: ") && out.contains("000000  23 50 52 44 68 5a 5a 5a"), "{out}");
     }
 }

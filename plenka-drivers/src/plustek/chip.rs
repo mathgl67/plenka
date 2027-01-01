@@ -300,3 +300,91 @@ impl<B: Bus> Chip<B> {
         moved
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// A chip that answers the same whatever is asked, each look at its clock a tenth of a
+    /// second later.
+    pub struct Same {
+        pub says: Vec<u8>,
+        pub sent: Vec<(u16, Vec<u8>)>,
+        pub clock: std::cell::Cell<Duration>,
+    }
+
+    impl Bus for Same {
+        fn control_out(&mut self, value: u16, _: u16, data: &[u8]) -> Result<()> {
+            self.sent.push((value, data.to_vec()));
+            Ok(())
+        }
+        fn control_in(&mut self, _: u16, _: u16, _: usize) -> Result<Vec<u8>> {
+            Ok(self.says.clone())
+        }
+        fn bulk_out(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+            into.resize(into.len() + len, 0);
+            Ok(())
+        }
+        fn interrupt(&mut self, _: Duration) -> Result<Option<u8>> {
+            Ok(None)
+        }
+        fn sleep(&mut self, time: Duration) {
+            self.clock.set(self.clock.get() + time);
+        }
+        fn now(&self) -> Duration {
+            self.clock.set(self.clock.get() + Duration::from_millis(100));
+            self.clock.get()
+        }
+    }
+
+    pub fn same(says: &[u8]) -> Chip<Same> {
+        let mut c = Chip::new(Same { says: says.to_vec(), sent: Vec::new(), clock: Default::default() });
+        c.at = "test";
+        c
+    }
+
+    pub fn said<T>(r: Result<T>) -> String {
+        r.err().expect("refused").to_string()
+    }
+
+    /// The flash memory and the reset are behind requests like these.
+    #[test]
+    fn what_is_never_sent() {
+        for (value, data) in [(0x8B, &[0u8, 0][..]), (SET_REGISTERS, &[0x01]), (BULK_SETUP, &[0; 7])] {
+            let mut c = same(&[0, 0x55]);
+            assert!(said(c.out(value, 0, data, Start::Scan)).contains("not sent: unknown request"));
+            assert!(c.bus.sent.is_empty());
+        }
+        assert!(said(guard(SET_REGISTERS, &[0x0F, 1], Start::Scan)).contains("start the motor"));
+        assert!(said(guard(SET_REGISTERS, &[0x01, 1], Start::Motor)).contains("start a scan"));
+    }
+
+    #[test]
+    fn answers_not_known_are_told() {
+        assert!(said(same(&[7]).read(0x101)).contains("test: register 101 answered [07]"));
+        assert!(said(same(&[7, 0x55]).expect(0x40, &[1, 2])).contains("register 040 reads 07, not [01, 02]"));
+        assert!(said(same(&[]).gpio()).contains("no answer"));
+        assert!(said(same(&[3]).buffer_state()).contains("buffer state [03]"));
+        // It never ends, or ends otherwise.
+        for end in [0x0C, 3] {
+            assert!(said(same(&[end]).transfer_done()).contains(&format!("the transfer ended with [{end:02x}]")));
+            assert!(said(same(&[end]).upload(0, &[0; 1024], 1024, true)).contains("the transfer ended"));
+        }
+    }
+
+    /// What is wrong in a move stops it at once: the motor's power off, its counter ended.
+    #[test]
+    fn a_move_seen_wrong_is_stopped() {
+        let mut c = same(&[MOTOR | 0x10, 0x55]);
+        assert!(said(c.run_motor(Duration::from_secs(9), |_, _| Some("it slips".into()))).contains("it slips"));
+        let sent: Vec<&[u8]> = c.bus.sent.iter().map(|s| &s.1[..]).collect();
+        assert_eq!(sent, [&[0x0F, 1][..], &[0x02, MOTOR], &[0x3D, 0, 0x3E, 0, 0x3F, 1]]);
+        // So is one that a sequence leaves running.
+        let mut c = same(&[MOTOR | 0x10, 0x55]);
+        assert!(c.sequence(|c| c.expect(0x40, &[0])).is_err());
+        assert_eq!(c.bus.sent.last().unwrap().1, [0x3D, 0, 0x3E, 0, 0x3F, 1]);
+    }
+}

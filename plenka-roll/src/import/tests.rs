@@ -968,6 +968,56 @@ fn a_raw_kept_goes_with_its_scan() {
     assert_eq!(made.len(), 1 + scans, "{made:?}");
 }
 
+/// A scan that cannot be written leaves nothing of it: not its settings, which would be the next
+/// one's, nor its raw file.
+#[test]
+fn a_scan_not_written_is_undone() {
+    let d = tmp_dir("import-undone");
+    let into = d.join("roll");
+    a_raw(&d.join("1.NEF"), 0.4, (1, 2));
+    import(&raw_args(&d.join("1.NEF"), &into, FilmArg::Color), &Stderr).unwrap();
+    assert!(!into.join(FILE_NAME).exists());
+    a_raw(&d.join("2.NEF"), 0.3, (1, 2));
+    // Kept whole, where the roll is cut: settings of its own.
+    let a = ImportArgs { keep_raw: true, no_crop: true, ..raw_args(&d.join("2.NEF"), &into, FilmArg::Color) };
+    let mut roll = Roll::open(&into, &a).unwrap();
+    let found = Source::open(&d.join("2.NEF")).and_then(|s| s.asked(&into, &a)).unwrap();
+    // Free when it is looked for, then taken by a folder that a rename cannot replace.
+    let at = into.join("02.tiff");
+    let looked = std::cell::Cell::new(false);
+    let scan_of = |_| {
+        if looked.replace(true) {
+            std::fs::create_dir_all(at.join("x")).unwrap();
+        }
+        at.clone()
+    };
+    assert!(roll.add(&found, &a, false, &scan_of).is_err());
+    // Written before it, then taken back.
+    assert!(SettingsFile::load(&into.join(FILE_NAME)).unwrap().frames.is_empty());
+    assert!(!raw_path(&at).exists());
+}
+
+/// What the camera lost is told of the picture, and of one that does not say its exposure.
+#[test]
+fn what_a_picture_lost_is_told() {
+    let d = tmp_dir("import-lost");
+    let (from, into) = (d.join("card"), d.join("roll"));
+    std::fs::create_dir(&from).unwrap();
+    // Film that saturates, under bare light; then one right, whose exposure is not said.
+    let shot = |name: &str, base: f32, time| {
+        let v = sensor(400, 200, |x, y| if y < 40 { [0.7, 1.2, 1.1] } else if x < 200 { [base * 0.5, base, base * 0.9] } else { [0.05, 0.1, 0.09] });
+        std::fs::write(from.join(name), dng_of(400, 200, &v, time, |_| ())).unwrap();
+    };
+    shot("1.NEF", 1.05, Some((1, 4)));
+    shot("2.NEF", 0.8, None);
+    let told = Lines::default();
+    let done = import(&raw_args(&from, &into, FilmArg::Color), &told).unwrap();
+    let text = told.text();
+    assert_eq!(done.saturated, [1], "{text}");
+    assert!(text.contains("1.NEF: 40") && text.contains("film that saturates the camera"), "{text}");
+    assert!(text.contains("2.NEF: it does not say how it was exposed"), "{text}");
+}
+
 /// The film a raw file seems to be: one hue, black and white; an orange base, a color negative.
 #[test]
 fn a_raw_is_seen_as_its_film() {
@@ -1123,4 +1173,42 @@ fn the_resolution_is_measured_on_the_pictures_edges() {
     std::fs::write(from.join("9.NEF"), dng(w, h, &sensor(w, h, |_, _| [0.3; 3]), |_| ())).unwrap();
     import(&a, &Stderr).unwrap();
     assert_eq!(dpi(4), dpi(1));
+}
+
+/// A camera without filters, or a raw file whose colors are made already: read as they are;
+/// any other number of values a pixel is refused.
+#[test]
+fn raws_without_a_mosaic() {
+    let (w, h) = (90u32, 66u32);
+    let of = |photometric: u32, a_pixel: u32, v: &[u16]| {
+        let mut d = dng(w, h, v, |t| {
+            t.retain(|t| !matches!(t.0, 258 | 262 | 277 | 279 | 33421 | 33422 | 50714));
+            // Their bits and their blacks over the thumbnail, which nothing reads.
+            let bits = if a_pixel == 1 { (258, 3, 1, 16) } else { (258, 3, a_pixel, 8) };
+            let blacks = if a_pixel == 3 { (50714, 3, 3, 16) } else { (50714, 3, a_pixel, 600 | 600 << 16) };
+            t.extend([bits, blacks, (262, 3, 1, photometric), (277, 3, 1, a_pixel), (279, 4, 1, w * h * 2 * a_pixel)]);
+        });
+        d[8..16].copy_from_slice(&[16, 0, 16, 0, 16, 0, 16, 0]);
+        d[16..22].copy_from_slice(&[600u16; 3].map(u16::to_le_bytes).concat());
+        d
+    };
+    let value = |light: f32| (600.0 + 14920.0 * light).round() as u16;
+    let words = |d: &[u8]| d.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect::<Vec<_>>();
+    let gain = Some(raw::Negative { gain: 0.5, gray: true });
+    for photometric in [1, 34892] {
+        let d = of(photometric, 1, &vec![value(0.4); (w * h) as usize]);
+        let head = Head::of(&d).unwrap();
+        let made = raw::decode(&d, &head, None).unwrap().image;
+        assert_eq!((made.width, made.height, made.color), (w, h, ColorFormat::Gray16));
+        assert!(words(&made.data).iter().all(|v| (v - 0.4).abs() < 1e-3));
+        assert!(words(&raw::decode(&d, &head, gain).unwrap().image.data).iter().all(|v| (v - 0.2).abs() < 1e-3));
+    }
+    let light = [0.2, 0.4, 0.3];
+    let d = of(34892, 3, &light.map(value).repeat((w * h) as usize));
+    let made = raw::decode(&d, &Head::of(&d).unwrap(), None).unwrap().image;
+    assert_eq!(made.color, ColorFormat::Rgb48);
+    assert!(words(&made.data).as_chunks::<3>().0.iter().all(|p| p.iter().zip(light).all(|(a, b)| (a - b).abs() < 1e-3)));
+    let d = of(34892, 2, &vec![value(0.4); (2 * w * h) as usize]);
+    let e = Head::of(&d).and_then(|head| raw::decode(&d, &head, None)).err().expect("refused").to_string();
+    assert!(e.contains("a raw file of 2 values a pixel"), "{e}");
 }

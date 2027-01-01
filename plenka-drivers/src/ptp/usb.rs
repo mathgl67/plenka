@@ -5,6 +5,7 @@
 //! on two bulk endpoints.
 
 use super::{Error, Result};
+use crate::transport::pipe;
 use nusb::transfer::{Buffer, Bulk, In, Out, TransferError};
 use nusb::{Endpoint, MaybeFuture};
 use std::time::Duration;
@@ -77,10 +78,7 @@ impl UsbBus {
         let device = info.open().wait()?;
         crate::transport::configure(&device).map_err(|e| Error::Protocol(e.to_string()))?;
         let config = device.active_configuration().map_err(|e| Error::Protocol(format!("no active configuration: {e}")))?;
-        let found = config.interface_alt_settings().filter(|a| is_ptp(a.class(), a.subclass(), a.protocol())).find_map(|a| {
-            let bulk = |way| a.endpoints().find(|e| e.transfer_type() == nusb::descriptors::TransferType::Bulk && e.direction() == way).map(|e| e.address());
-            Some((a.interface_number(), bulk(nusb::transfer::Direction::In)?, bulk(nusb::transfer::Direction::Out)?))
-        });
+        let found = pipe::both_ways(&pipe::alternates(&config), |(class, subclass, protocol)| is_ptp(class, subclass, protocol));
         let (number, from, to) = found.ok_or_else(|| Error::Protocol("no PTP interface: is the camera's USB setting on MTP/PTP?".into()))?;
         let interface = device.claim_interface(number).wait().map_err(|e| if e.kind() == nusb::ErrorKind::Busy { Error::InUse } else { e.into() })?;
         Ok(UsbBus { bulk_in: interface.endpoint(from)?, bulk_out: interface.endpoint(to)?, _interface: interface })
@@ -132,5 +130,22 @@ impl Bus for UsbBus {
 
     fn packet(&self) -> usize {
         self.bulk_in.max_packet_size().max(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_camera_late_is_not_one_unplugged() {
+        assert!(matches!(told(TransferError::Cancelled), Error::Timeout));
+        assert!(matches!(told(TransferError::Disconnected), Error::Transfer(TransferError::Disconnected)));
+    }
+
+    #[test]
+    fn a_still_image_interface_is_a_camera_s() {
+        assert!(is_ptp(6, 1, 1));
+        assert!(![(8, 6, 80), (6, 1, 2), (0xFF, 1, 1)].into_iter().any(|(c, s, p)| is_ptp(c, s, p)));
     }
 }

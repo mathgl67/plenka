@@ -75,7 +75,7 @@ impl ScanScreen {
     }
 
     /// The pictures of the folder watched, imported into the roll open.
-    fn import_args(&self) -> Option<ImportArgs> {
+    pub(crate) fn import_args(&self) -> Option<ImportArgs> {
         Some(ImportArgs {
             inputs: if self.camera.driven { Vec::new() } else { vec![self.camera.folder.clone()?] },
             output: self.folder.clone()?,

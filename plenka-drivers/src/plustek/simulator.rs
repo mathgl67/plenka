@@ -714,6 +714,49 @@ mod tests {
         }
     }
 
+    /// A state nothing is known of, or a motor left running: the person is told what to do, and
+    /// the motor is not started.
+    #[test]
+    fn a_state_not_known_moves_nothing() {
+        for model in [OpticFilm::Of135, OpticFilm::Of135i] {
+            let wrong = |change: fn(&mut World)| {
+                let (mut s, w) = open(model, Place::Out);
+                assert!(s.prepare(&mut person(&w, true).1).unwrap());
+                let moves = w.borrow().moves;
+                change(&mut w.borrow_mut());
+                let (e, f) = (s.prepare(&mut |_| panic!("asked")).unwrap_err().to_string(), s.eject().unwrap_err().to_string());
+                assert_eq!(w.borrow().moves, moves, "{model:?}");
+                (e, f)
+            };
+            let (e, f) = wrong(|w| w.regs[0x32] = 0);
+            assert!([&e, &f].iter().all(|e| e.contains("does not know (gpio ") && e.contains("switch it off, take the holder out")), "{model:?}: {e}, {f}");
+            let (e, f) = wrong(|w| w.busy = f64::INFINITY);
+            assert!(e.contains("its motor does not stop") && f.contains("its motor runs"), "{model:?}: {e}, {f}");
+        }
+    }
+
+    /// The person gives up, or does not push the holder far enough.
+    #[test]
+    fn a_holder_that_does_not_come() {
+        let (mut s, _) = open(OpticFilm::Of135i, Place::Slot);
+        assert!(!s.prepare(&mut |_| false).unwrap(), "asked to take it out");
+        assert!(!s.prepare(&mut |ask| ask.is_some()).unwrap(), "while it is waited for");
+        for model in [OpticFilm::Of135, OpticFilm::Of135i] {
+            let (mut s, w) = open(model, Place::Out);
+            assert!(s.prepare(&mut person(&w, true).1).unwrap() && s.eject().unwrap());
+            assert!(!s.prepare(&mut |ask| ask.is_some()).unwrap(), "{model:?}");
+            // Its byte comes, but it is not at the sensor.
+            let e = s.prepare(&mut |ask| {
+                if ask.is_none() {
+                    w.borrow_mut().push(true);
+                    w.borrow_mut().place = Place::Out;
+                }
+                true
+            }).unwrap_err().to_string();
+            assert!(e.contains("not pushed in far enough"), "{model:?}: {e}");
+        }
+    }
+
     #[test]
     fn what_cannot_be_scanned_is_refused() {
         use OpticFilm::*;
@@ -734,6 +777,10 @@ mod tests {
         }
         assert!(Of135i.check(&request(7200, good.area), false).is_ok());
         assert!(refused(Of135i, &request(7200, None), true).contains("3600 dpi at most with infrared"));
+        let (mut s, w) = open(Of8200i, Place::Slot);
+        let e = s.scan_image(&request(1000, None), &mut |_, _| panic!("begun")).unwrap_err().to_string();
+        assert!(e.contains("scan at 1200 dpi and reduce") && w.borrow().moves == 0, "{e}");
+        assert!(Scanner::check(&s, &good, false).is_err() && Scanner::check(&s, &request(1200, None), true).is_ok());
         // Resolutions that divide a pass'.
         assert_eq!([100, 250, 300, 800, 1000, 2400].map(|r| Of135.native(r, false).unwrap()), [100, 300, 300, 900, 1200, 3600]);
         assert_eq!([100, 1800, 2400, 4800].map(|r| Of135i.native(r, false).unwrap()), [100, 1800, 3600, 7200]);

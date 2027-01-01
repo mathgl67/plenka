@@ -1843,4 +1843,110 @@ mod tests {
         assert_eq!(row(two(), Some("04b8:0151@2")), (true, false));
         assert_eq!(row(two()[..1].to_vec(), Some("04b8:0151@2")), (true, true));
     }
+
+    /// The frames to look at, and why they cannot be scanned now.
+    #[test]
+    fn what_holds_the_frames_back() {
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.set_folder(Some(Path::new("roll")));
+        let image = egui::ColorImage::new([10, 10], vec![egui::Color32::GRAY; 100]);
+        let areas = vec![(1.0, 1.0, 24.0, 36.0), (1.0, 40.0, 24.0, 36.0)];
+        let preview = HolderPreview { image, dpi: 1.0, areas, black: None, fits: vec![Fit::Found, Fit::Split], pictures: None, scanner: None, device: "04b8:0151@1".into(), path: PathBuf::new() };
+        s.receive(Msg::HolderPreview(Ok(Box::new(preview))), &ctx).ok().unwrap();
+        assert_eq!(s.doubts(), [(1, DOUBTS[2])]);
+        assert!(s.ready());
+        s.held = true;
+        assert_eq!((s.ready(), s.not_ready()), (false, Some("The roll's scans are being protected or repaired")));
+    }
+
+    /// The pictures of a camera's folder, as each comes: those that do not join the roll say why.
+    #[test]
+    fn the_pictures_of_a_camera_s_folder() {
+        use plenka_roll::import::Imported;
+        let ctx = egui::Context::default();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.set_folder(Some(Path::new("roll")));
+        (s.camera.folder, s.film) = (Some("card".into()), Film::Bw);
+        let args = s.import_args().unwrap();
+        assert!(args.film == FilmArg::Bw);
+        s.job = Some(Job::Watch { args: Box::new(args), taken: 0, now: None });
+        assert_eq!(s.badge().as_deref(), Some("…"));
+        let mut came = |result: Result<Imported, String>| {
+            let took = s.receive(Msg::Watched { path: "card/DSC_1.NEF".into(), result: result.map(Box::new) }, &ctx).ok().unwrap();
+            (took, s.status.clone(), s.badge())
+        };
+        let none = Imported::default;
+        let (took, status, _) = came(Err("damaged raw file".into()));
+        assert!(took.is_none() && matches!(status, Some(Err(e)) if e.starts_with("DSC_1.NEF: ")));
+        let (took, status, _) = came(Ok(Imported { failed: vec![("card/DSC_1.NEF".into(), "the file changed meanwhile".into())], ..none() }));
+        assert!(took.is_none() && matches!(status, Some(Err(e)) if e.contains("the file changed meanwhile")));
+        let (took, status, badge) = came(Ok(Imported { known: vec!["card/DSC_1.NEF".into()], ..none() }));
+        assert_eq!((took.is_none(), status, badge.as_deref()), (true, Some(Ok("DSC_1.NEF: in the roll already".into())), Some("…")));
+        let (took, status, badge) = came(Ok(Imported { scans: vec![(3, "roll/03.tiff".into())], saturated: vec![3], ..none() }));
+        let (took, warning) = (took.unwrap(), "Frame 3: the film saturates the camera, expose less".to_string());
+        assert!(took.first && took.path == Path::new("roll/03.tiff") && took.warning.as_ref() == Some(&warning));
+        assert_eq!((status, badge.as_deref()), (Some(Err(warning)), Some("1")));
+        let (took, status, _) = came(Ok(Imported { scans: vec![(4, "roll/04.tiff".into())], ..none() }));
+        assert!(!took.unwrap().first && status.is_none());
+        // Once it is over, one that still comes is for nobody.
+        s.receive(Msg::WatchDone(Ok(())), &ctx).ok().unwrap();
+        assert!(!s.busy() && s.badge().is_none());
+        assert!(s.receive(Msg::Watched { path: "card/DSC_2.NEF".into(), result: Err("x".into()) }, &ctx).ok().unwrap().is_none());
+    }
+
+    /// The holder given back from its button, what the scanner asks and its lamp told beside it.
+    #[test]
+    fn the_holder_ejected_by_its_button() {
+        use egui_kittest::kittest::Queryable;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s = ScanScreen::new(work::usb_scanner());
+        s.pretend_busy(true);
+        (s.warming, s.asked) = (true, Some(plenka_roll::plustek::ASKS[0]));
+        assert_eq!(s.badge().as_deref(), Some("!"));
+        // One that is not there: nothing is opened.
+        s.connected = Some(vec![Connected { id: "0000:0000@9".into(), name: "none".into(), can: Can { ejects: true, ..Can::ALL } }]);
+        let mut h = egui_kittest::Harness::new_ui_state(move |ui, s: &mut ScanScreen| s.progress(ui, &tx, &ui.ctx().clone()), s);
+        h.run_steps(2);
+        h.get_by_label(plenka_roll::plustek::ASKS[0]);
+        assert!(h.query_by_label("Eject the holder").is_none(), "not during a scan");
+        h.get_by_label("Stop scan").click();
+        h.run_steps(2);
+        assert!(h.state().cancel.load(Ordering::Relaxed));
+        h.state_mut().pretend_busy(false);
+        h.state_mut().asked = None;
+        h.run_steps(2);
+        h.get_by_label("Eject the holder").click();
+        h.run_steps(2);
+        assert!(matches!(h.state().job, Some(Job::Eject)) && h.state().badge().as_deref() == Some("…"));
+        assert!(h.query_by_label("Stop scan").is_none(), "it is not stopped half way");
+        let ctx = h.ctx.clone();
+        while h.state().busy() {
+            let m = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("an answer");
+            h.state_mut().receive(m, &ctx).ok();
+        }
+        assert!(matches!(h.state().status, Some(Err(_))), "{:?}", h.state().status);
+    }
+
+    /// Any resolution typed, the infrared pass left out.
+    #[test]
+    fn a_resolution_of_one_s_own() {
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::{By, Queryable};
+        let mut s = ScanScreen::new(work::usb_scanner());
+        (s.film, s.ice, s.resolution) = (Film::Color, true, 2400);
+        let mut h = egui_kittest::Harness::new_ui_state(|ui, s: &mut ScanScreen| s.quality_grid(ui), s);
+        h.run_steps(2);
+        h.get(By::new().role(Role::ComboBox).label("Resolution")).click();
+        h.run_steps(3);
+        h.get_by_label("Custom…").click();
+        h.run_steps(3);
+        assert_eq!((h.state().resolution, h.state().custom_resolution), (2400, true));
+        h.get(By::new().role(Role::SpinButton).label("Resolution")).set_value_accesskit(2750.0);
+        h.run_steps(3);
+        assert_eq!(h.state().resolution, 2750);
+        h.get(By::new().role(Role::CheckBox).label("Infrared cleaning").include_labels()).click();
+        h.run_steps(3);
+        assert!(!h.state().ice);
+    }
 }

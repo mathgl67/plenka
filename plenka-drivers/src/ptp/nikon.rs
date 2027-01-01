@@ -495,4 +495,31 @@ mod tests {
         assert_eq!(View::parse(vec![0; 384]).unwrap(), None);
         assert!(View::parse(vec![0, 0, 0xFF, 0xD8, 0xFF]).is_err(), "no header");
     }
+
+    #[test]
+    fn modes_in_words() {
+        let of = |v: u16| {
+            let mut c = Nikon::open(Camera::with(|c| drop(c.settings.insert(0x500A, v.to_le_bytes().to_vec())))).unwrap();
+            c.settings().unwrap().into_iter().find(|s| s.name == "focus").unwrap().value
+        };
+        assert_eq!([1, 0x8010, 0x8011, 0x8012, 0x8013].map(of), ["manual", "AF-S", "AF-C", "AF-A", "0x8013"]);
+        let mut c = Nikon::open(Camera::with(|c| c.media = 2)).unwrap();
+        assert_eq!(c.settings().unwrap().pop().unwrap().value, "2");
+    }
+
+    #[test]
+    fn a_setting_that_does_not_take_is_told() {
+        let mut c = Nikon::open(Camera::with(|c| c.deaf = vec![property(Dial::Iso).into()])).unwrap();
+        let e = c.set(Dial::Iso, 200).unwrap_err().to_string();
+        assert!(e.contains("on 100 still"), "{e}");
+    }
+
+    /// Too busy to say what is new: nothing yet, and it is asked again.
+    #[test]
+    fn a_busy_camera_has_no_news() {
+        let mut c = Nikon::open(Camera::with(|c| c.occupied = vec![(GET_EVENTS, 0, 1)])).unwrap();
+        c.shoot().unwrap();
+        assert!(c.arrived().unwrap().is_empty());
+        assert_eq!(c.arrived().unwrap().len(), 2);
+    }
 }

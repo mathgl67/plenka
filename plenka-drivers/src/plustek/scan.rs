@@ -425,3 +425,40 @@ impl<B: Bus> Chip<B> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::chip::tests::{said, same};
+    use super::*;
+
+    /// A chip that stays as it is: each wait ends, and says for what.
+    #[test]
+    fn every_wait_has_an_end() {
+        let m = Shape::new(Kind::Of135, 3600, false);
+        // Nothing comes: the buffer stays empty; then something, always too little.
+        assert!(said(same(&[EMPTY, 0x55]).wait_data(1)).contains("no image data comes"));
+        assert!(said(same(&[0, 0x55]).wait_data(1)).contains("no image data comes"));
+        // Its scan never ends.
+        assert!(said(same(&[3, 0x55]).settle(&m)).contains("the scan does not stop"));
+        assert!(said(same(&[3, 0x55]).come_back(Duration::ZERO, &[IDLE])).contains("the holder's way back: the holder is not back"));
+    }
+
+    #[test]
+    fn lines_are_not_read_with_the_motor_on() {
+        let m = Shape::new(Kind::Of135, 3600, false);
+        let mut c = same(&[0, 0x55]);
+        c.reg02 = Some(0x10);
+        assert!(said(c.still(&m, 0x03, 3, 6, Duration::ZERO)).contains("the motor's power is not off"));
+        assert!(c.bus.sent.is_empty(), "no scan started");
+    }
+
+    /// Black read the same whatever the offsets: the calibration ends there.
+    #[test]
+    fn black_that_does_not_move_ends_the_calibration() {
+        let m = Shape::new(Kind::Of135i, 3600, false);
+        let mut c = same(&[(IDLE | LAMP) & !EMPTY, 0x55]);
+        (c.reg02, c.ignored, c.judged) = (Some(0), EMPTY, false);
+        let e = said(c.zero(&m, [0; 3], Duration::ZERO));
+        assert!(e.contains("black does not follow the offsets: [[0, 0, 0], [0, 0, 0]]"), "{e}");
+    }
+}

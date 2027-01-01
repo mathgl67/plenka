@@ -51,8 +51,9 @@ fn a_lab_s_pictures_become_a_roll() {
     assert!(h.query_by_label("3 left out").is_some());
     // 300 dpi is a print's: the format is asked for.
     assert_eq!(h.get_all_by_label_contains("choose the film's format").count(), 2);
-    h.state_mut().importing.as_mut().unwrap().choose("135", "");
+    h.get(By::new().role(Role::ComboBox).label("Film format")).click();
     h.run_steps(3);
+    click(&mut h, "135");
     assert_eq!(h.get_all_by_label("540 x 360 px, 381 dpi, sRGB").count(), 2);
     assert!(h.query_by_label("1 left out").is_some());
     assert!(h.get_by_label("Import 2 pictures").accesskit_node().is_disabled(), "no name yet");
@@ -589,4 +590,50 @@ fn a_camera_not_there_is_told() {
     wait(&mut h, "the end", |a| !a.scan.watching());
     assert!(!h.state().scan.driving());
     assert!(matches!(&h.state().scan.status, Some(Err(e)) if e.contains("no camera in the tests")));
+}
+
+/// A camera's picture for a roll left meanwhile: its settings go in that roll's file, the one open
+/// is not touched; a file that does not read is told, and left as it is.
+#[test]
+fn a_picture_for_the_roll_left() {
+    let d = plenka_roll::testutil::tmp_dir("gui-left");
+    let (left, open) = (d.join("left"), crate::testroll::synthetic_roll("gui-left-open", 1));
+    std::fs::create_dir(&left).unwrap();
+    write(&left.join("01.tiff"), 1, false);
+    let mut h = harness(open.clone(), false);
+    settle(&mut h);
+    // What was asked while that roll was open.
+    let scan = &mut h.state_mut().scan;
+    scan.set_folder(Some(&left));
+    (scan.camera.folder, scan.film, scan.frame_size) = (Some(d.to_path_buf()), crate::scan::Film::Slide, "135".into());
+    let a = scan.import_args().unwrap();
+    scan.set_folder(Some(&open));
+    let taken = || Scanned { path: left.join("01.tiff"), first: true, dir: left.clone(), black: None, frame_size: None, slide: false, batch: None, imported: Some(Box::new(a.clone())), warning: None };
+    let (ctx, before) = (h.ctx.clone(), h.state().settings.to_toml());
+    h.state_mut().scanned(&ctx, taken());
+    let file = left.join(FILE_NAME);
+    assert_eq!(SettingsFile::load(&file).unwrap().roll.get("film").and_then(|v| v.as_str()), Some("slide"));
+    assert!(h.state().settings.to_toml() == before && h.state().frames.len() == 1 && h.state().errors.is_empty());
+    std::fs::write(&file, "film = = 3").unwrap();
+    h.state_mut().scanned(&ctx, taken());
+    assert!(h.state().errors.iter().any(|e| e.contains(FILE_NAME)), "{:?}", h.state().errors);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "film = = 3");
+}
+
+/// Positives and negatives do not share a roll: the watching is refused before it begins.
+#[test]
+fn another_kind_of_film_is_not_watched() {
+    let d = crate::testroll::synthetic_roll("gui-kinds", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let ctx = h.ctx.clone();
+    h.state_mut().scan.film = crate::scan::Film::Slide;
+    h.state_mut().start_watch(&ctx);
+    assert!(matches!(&h.state().scan.status, Some(Err(e)) if e.contains("one of negatives")));
+    h.state_mut().set(None, "film", Some(toml::Value::String("slide".into())));
+    h.state_mut().resolve();
+    h.state_mut().scan.film = crate::scan::Film::Color;
+    h.state_mut().start_watch(&ctx);
+    assert!(matches!(&h.state().scan.status, Some(Err(e)) if e.contains("one of positives")));
+    assert!(!h.state().scan.watching());
 }

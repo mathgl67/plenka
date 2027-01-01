@@ -746,4 +746,23 @@ mod tests {
         let p = rotate(&p, w, h, 1.0);
         assert_eq!(skew_of(&p, w, h), Skew::default());
     }
+
+    #[test]
+    fn a_line_needs_points_apart() {
+        assert_eq!(fit(&[(1.0, 2.0)], 0.1), None);
+        assert_eq!(fit(&[(1.0, 2.0), (1.0, 3.0)], 0.1), None, "one above the other");
+        let (a, b, share) = fit(&[(0.0, 1.0), (1.0, 1.5), (2.0, 2.0), (3.0, 2.5), (4.0, 9.0)], 0.1).unwrap();
+        assert!((a - 1.0).abs() < 1e-9 && (b - 0.5).abs() < 1e-9 && share == 0.8, "{a} {b} {share}");
+    }
+
+    /// The two sides of an axis at odds say nothing: a slide cut askew, not a scan that leans.
+    #[test]
+    fn sides_at_odds_straighten_nothing() {
+        let (p, w, h) = frame(0.8);
+        let (q, ..) = frame(-0.8);
+        // The top of one, the bottom of the other.
+        let both = [&p[..w * h / 2], &q[w * h / 2..]].concat();
+        assert_eq!(skew_of(&both, w, h).horizontal, 0.0);
+        assert!(skew_of(&p, w, h).horizontal > 0.7);
+    }
 }

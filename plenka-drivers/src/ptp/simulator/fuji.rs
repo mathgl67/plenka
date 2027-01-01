@@ -24,6 +24,10 @@ pub struct FujiCamera {
     pub blurred: bool,
     /// The apertures of its lens, as it tells them.
     pub lens: Option<String>,
+    /// So many times more it says it is focusing.
+    pub focusing: u32,
+    /// Its lens does not tell its travel.
+    pub lost: bool,
     /// Half pressed.
     half: bool,
     /// The kind of its store: 3 its memory, 4 a card.
@@ -34,6 +38,10 @@ pub struct FujiCamera {
     /// Turns the lens' place into the JPEG of its live view; else that place, after a JPEG's
     /// first bytes.
     pub view: Option<fn(i16) -> Vec<u8>>,
+    /// An operation refused, with which code, so many times.
+    pub refuse: Option<(u16, u16, u32)>,
+    /// Settings it says it writes, and does not.
+    pub deaf: Vec<u32>,
     pub wire: Wire,
     /// The live view's picture waiting to be deleted.
     waiting: Option<Vec<u8>>,
@@ -69,11 +77,15 @@ impl Default for FujiCamera {
             busy: 0,
             blurred: false,
             lens: None,
+            focusing: 0,
+            lost: false,
             half: false,
             store: 3,
             file: vec![0x5A; RAF],
             pictures: BTreeMap::new(),
             view: None,
+            refuse: None,
+            deaf: Vec::new(),
             wire: Wire::default(),
             waiting: None,
             started: 0,
@@ -108,6 +120,11 @@ impl FujiCamera {
         self.see();
         let object = if first == LIVE { self.waiting.clone() } else { self.pictures.get(&first).cloned() };
         let reply = match code {
+            _ if self.refuse.is_some_and(|(c, _, times)| c == code && times > 0) => {
+                let (_, reply, times) = self.refuse.as_mut().unwrap();
+                *times -= 1;
+                *reply
+            }
             0x1001 => {
                 let mut d = vec![100, 0, 6, 0, 0, 0, 100, 0];
                 d.extend(text("fujifilm.co.jp: 1.0; "));
@@ -195,7 +212,7 @@ impl FujiCamera {
                     0x500F => (5, vec![-1, -2, -3, 160, 200, 1600]),
                     0xD018 | 0xD359 => (4, vec![1, 2, 3]),
                     // Told in manual focus only.
-                    0xD171 if self.settings[&0x500A] != [1, 0] => (3, vec![0; 6]),
+                    0xD171 if self.lost || self.settings[&0x500A] != [1, 0] => (3, vec![0; 6]),
                     0xD171 => (3, vec![-13, 1364, 140, 225, 5, 0]),
                     _ => panic!("description of {first:#x}"),
                 };
@@ -203,6 +220,11 @@ impl FujiCamera {
                 d.extend((all.len() as u16).to_le_bytes());
                 all.iter().for_each(|v| d.extend(&v.to_le_bytes()[..now.len()]));
                 data = Some(d);
+                OK
+            }
+            0x1015 if first == 0xD209 && self.focusing > 0 => {
+                self.focusing -= 1;
+                data = Some(vec![1, 0]);
                 OK
             }
             0x1015 => {
@@ -242,7 +264,9 @@ impl FujiCamera {
             0x500D if self.settings[&0x500E] != [1, 0] => return 0xA005,
             _ => {}
         }
-        self.settings.insert(property, value.to_vec());
+        if !self.deaf.contains(&property) {
+            self.settings.insert(property, value.to_vec());
+        }
         self.written.push(property);
         OK
     }

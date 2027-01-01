@@ -690,4 +690,30 @@ mod tests {
         let clear = vec![0.8f32; w * h];
         assert_eq!(picture_bounds(&[&clear], w, h, 300.0, &[0.0], Film::Negative), Rect { x: 0, y: 0, width: w, height: h });
     }
+
+    /// What is found may not be of the roll's size: which side is believed.
+    #[test]
+    fn a_picture_of_another_size_than_the_roll_s() {
+        let b = |left, right, at_edge: [bool; 2]| Borders { width: 200, height: 150, dpi: 300.0, sides: [left, right, None, None], at_edge: [at_edge[0], at_edge[1], false, false], holder: [None; 4], film: Film::Negative };
+        let size = (Some(180.0 * 25.4 / 300.0), None);
+        let sides = |b: Borders| (b.place(size).x, 200 - b.place(size).x - b.place(size).width);
+        // Too large, a side on the picture's own edge: the other follows it.
+        assert_eq!(sides(b(Some(2), Some(6), [true, false])), (2, 18));
+        assert_eq!(sides(b(Some(6), Some(2), [false, true])), (18, 2));
+        // No side better than the other: what is too much is shared.
+        assert_eq!(sides(b(Some(2), Some(6), [false, false])), (8, 12));
+        // One side alone.
+        assert_eq!(sides(b(Some(5), None, [false, false])), (5, 15));
+        assert_eq!(sides(b(None, Some(5), [false, false])), (15, 5));
+        // The holder over all of it, or hardly a scan: kept whole.
+        let covered = Borders { holder: [Some(100), Some(100), None, None], ..b(Some(5), None, [false, false]) };
+        assert_eq!(covered.place(size), Rect { x: 0, y: 0, width: 200, height: 150 });
+        assert_eq!(borders(&[&[0.5; 100]], 10, 10, 300.0, &[0.0], Film::Negative).sides, [None; 4]);
+    }
+
+    #[test]
+    fn a_picture_turned_out_of_the_scan_has_no_scale() {
+        assert_eq!(turned_fit_scale([80.0, 80.0, 100.0, 100.0], [0.0, 0.0, 50.0, 50.0], (50.0, 50.0), 10.0), 0.0);
+        assert_eq!(turned_fit_scale([20.0, 20.0, 30.0, 30.0], [0.0, 0.0, 50.0, 50.0], (25.0, 25.0), 10.0), 1.0);
+    }
 }

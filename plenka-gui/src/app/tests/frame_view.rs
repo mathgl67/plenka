@@ -694,3 +694,83 @@ fn a_frame_large_has_the_sheet_s_actions() {
         settle(&mut h);
     }
 }
+
+/// The split between before and after is dragged, the image staying where it is.
+#[test]
+fn the_split_is_dragged() {
+    let d = synthetic_roll("split", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    h.get_by_label("Before/after").click();
+    h.run_steps(2);
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.3)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    let r = h.state().view.on_screen_at.expect("drawn");
+    assert_eq!(h.state().view.split, 0.5);
+    drag(&mut h, r.center(), egui::pos2(r.left() + r.width() * 0.25, r.center().y));
+    assert!((h.state().view.split - 0.25).abs() < 0.02 && !h.state().view.splitting, "{}", h.state().view.split);
+    assert_eq!(h.state().view.on_screen_at, Some(r));
+}
+
+/// A frame that cannot be rendered: told by its number, and not asked for again and again.
+#[test]
+fn a_render_that_fails_is_told() {
+    let d = synthetic_roll("detail-failed", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(1);
+    h.state_mut().view.open = true;
+    settle(&mut h);
+    let (generation, edge) = h.state().view.detail.as_ref().map(|d| (d.generation, d.edge)).unwrap();
+    h.state().work.tx.send(Msg::Detail { index: 1, generation, edge, whole: false, result: Err("the scan is gone".into()) }).unwrap();
+    h.run_steps(3);
+    assert_eq!(h.state().errors, ["frame 2: the scan is gone"]);
+    assert_eq!(h.state().view.failed, Some((1, generation, edge, false)));
+    assert!(h.state().view.asked.is_none());
+}
+
+/// The render of the frame stopped from the Performance window: not asked again by itself, the
+/// preview stays.
+#[test]
+fn the_render_of_a_frame_stopped() {
+    let d = synthetic_roll("view-stopped", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    assert!(stepped_until(&mut h, |h| h.state().view.asked.is_some()), "a render asked");
+    assert!(h.state().stoppable("view"));
+    h.state_mut().stop_kind("view");
+    assert!(h.state().view.asked.is_none() && h.state().view.failed.is_some());
+    h.run_steps(10);
+    assert!(h.state().view.asked.is_none() && h.state().frames[0].texture.is_some());
+    // A change asks for another.
+    h.state_mut().set(None, "contrast", Some(toml::Value::Float(0.2)));
+    h.state_mut().changed(None);
+    settle(&mut h);
+    assert!(h.state().view.detail.is_some());
+}
+
+/// The background of the pictures, by its squares.
+#[test]
+fn the_background_is_chosen() {
+    let d = synthetic_roll("backdrop", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    go(&mut h, Step::Frame);
+    settle(&mut h);
+    h.get_by_label("Show").click();
+    h.run_steps(3);
+    for name in ["Background: black", "Background: white", "Background: middle gray"] {
+        let square = || By::new().role(Role::RadioButton).label(name);
+        h.get(square()).click();
+        h.run_steps(2);
+        assert_eq!(h.get(square()).accesskit_node().toggled(), Some(egui::accesskit::Toggled::True), "{name}");
+    }
+    settle(&mut h);
+}

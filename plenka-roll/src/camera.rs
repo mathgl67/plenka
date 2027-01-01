@@ -34,7 +34,7 @@ use view::Print;
 const NOT_DRIVEN: &str = "this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)";
 
 /// The longest a picture takes to come once the shutter is released.
-const COMES: Duration = Duration::from_secs(15);
+const COMES: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 15 });
 
 /// What is asked of the camera while it is driven.
 #[derive(Debug, Clone, PartialEq)]

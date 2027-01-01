@@ -464,7 +464,7 @@ fn the_history_menu() {
 
 #[test]
 fn versions_named_and_dated() {
-    for (label, shown) in [("opened", "opened"), ("mine", "mine"), ("before deleting frame 3", "before deleting frame 3"), ("before deleting frames 3 to 5", "before deleting frames 3 to 5")] {
+    for (label, shown) in [("opened", "opened"), ("mine", "mine"), ("export", "export"), ("before renumbering", "before renumbering"), ("before restore", "before restore"), ("before deleting frame 3", "before deleting frame 3"), ("before deleting frames 3 to 5", "before deleting frames 3 to 5")] {
         assert_eq!(history::automatic(label), shown);
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
@@ -700,6 +700,11 @@ fn the_graphics_card_says_what_it_runs() {
     assert_eq!(gpu_state_text(&State::On("Card".into(), vec!["guided", "deblur"])), "In use: Card (grain, deblur)");
     assert_eq!(gpu_state_text(&State::On("Card".into(), Vec::new())), "Card: not faster than the processor here, which works");
     assert_eq!(gpu_state_text(&State::Off), "The processor works");
+    assert_eq!(gpu_state_text(&State::On("Card".into(), vec!["blur"])), "In use: Card (sharpening)");
+    for (state, why) in [(State::NotBuilt, "Built without"), (State::OffByEnvironment, "Turned off by PLENKA_GPU"), (State::NoneFound, "No usable graphics card")] {
+        let text = gpu_state_text(&state);
+        assert!(text.starts_with(why) && text.ends_with(": the processor works"), "{text}");
+    }
 }
 
 /// Errors and dusty frames are told by the frame's number, not its place.
@@ -820,4 +825,87 @@ fn undo_says_what_it_does() {
     assert_eq!(said(&mut h, "Undo"), "undone: exposure, frame 2 (the scans deleted stay in the trash)");
     assert_eq!(h.state().frames.len(), 2);
     settle(&mut h);
+}
+
+/// The user's own files at the start: one not there is no failure, one that does not read is left
+/// as it is, never written over, and told.
+#[test]
+fn the_user_s_files_at_the_start() {
+    use plenka_roll::recipes::Recipes;
+    let d = plenka_roll::testutil::tmp_dir("gui-user-files");
+    let path = d.join("recipes.toml");
+    let read = |p: anyhow::Result<PathBuf>| super::super::read_from::<Recipes>(p, "the recipes plenka comes with are used");
+    assert_eq!(read(Ok(path.clone())), (Recipes::default(), Some(path.clone()), None));
+    let mut mine = Recipes::default();
+    mine.list.truncate(1);
+    mine.default = vec![mine.list[0].name.clone()];
+    mine.save(&path, None).unwrap();
+    assert_eq!(read(Ok(path.clone())), (mine, Some(path.clone()), None));
+    std::fs::write(&path, "recipe = 3 =").unwrap();
+    let (got, place, told) = read(Ok(path.clone()));
+    assert_eq!((got, place), (Recipes::default(), None), "nowhere to save");
+    let told = told.unwrap();
+    assert!(told.contains("recipes.toml") && told.ends_with("; the recipes plenka comes with are used, and the file is left as it is"), "{told}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "recipe = 3 =");
+    assert!(read(Err(anyhow::anyhow!("no home"))).2.unwrap().starts_with("no home; "));
+}
+
+/// The guide opens in the browser, at the page of what is on the screen.
+#[test]
+fn the_guide_opens_at_its_page() {
+    let d = synthetic_roll("guide", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let opened = |h: &mut Harness<'_, App>, label: &str| {
+        // A window's is after the panel's.
+        h.get_all_by_label(label).last().unwrap().click();
+        for _ in 0..3 {
+            h.step();
+            let url = h.output().platform_output.commands.iter().find_map(|c| match c {
+                egui::OutputCommand::OpenUrl(u) => Some(u.url.clone()),
+                _ => None,
+            });
+            if let Some(url) = url {
+                h.run_steps(2);
+                return url;
+            }
+        }
+        panic!("{label}: nothing opened");
+    };
+    // The active setting's.
+    h.state_mut().panel.active = "contrast";
+    h.run_steps(2);
+    let setting = opened(&mut h, "In the guide");
+    h.get_by_label("?").click();
+    h.run_steps(3);
+    let first = opened(&mut h, "User guide");
+    let ctx = h.ctx.clone();
+    h.state_mut().ask_import(&ctx, Vec::new());
+    h.run_steps(3);
+    // No folder is chosen: nothing is added.
+    for add in ["Add pictures…", "Add a folder…"] {
+        h.get_by_label(add).click();
+        h.run_steps(3);
+        assert_eq!(h.state().importing.as_ref().unwrap().len(), 0);
+    }
+    let import = opened(&mut h, "In the guide");
+    assert!(import.contains("importing"), "{import}");
+    assert!(first.contains("introduction") && first.starts_with("https://"), "{first}");
+    assert!(setting != first && setting.starts_with("https://"), "{setting}");
+}
+
+/// What a file held over the window would do is told before it is dropped.
+#[test]
+fn a_file_held_over_the_window() {
+    let d = synthetic_roll("held-over", 1);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let shapes = |h: &Harness<'_, App>| h.output().shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().starts_with("Drop a roll's folder"))).count();
+    assert_eq!(shapes(&h), 0);
+    h.input_mut().hovered_files.push(Default::default());
+    h.step();
+    assert_eq!(shapes(&h), 1);
+    h.input_mut().hovered_files.clear();
+    h.run_steps(2);
+    assert_eq!((shapes(&h), h.state().dir.as_deref()), (0, Some(d.as_ref())));
 }

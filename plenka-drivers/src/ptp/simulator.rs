@@ -117,11 +117,15 @@ pub struct Camera {
     pub changed: bool,
     /// Settings it does not let write.
     pub kept: Vec<u32>,
+    /// Settings it says it writes, and does not.
+    pub deaf: Vec<u32>,
     /// An operation refused, with which code.
     pub refuse: Option<(u16, u16)>,
     /// Operations it is too busy for: which, how many more times it does them, then how many
     /// times it does not.
     pub occupied: Vec<(u16, u32, u32)>,
+    /// Its live view ends by itself after so many pictures, once.
+    pub views: Option<u32>,
     pub wire: Wire,
     pictures: BTreeMap<u32, (String, Vec<u8>)>,
     events: Vec<(u16, u32)>,
@@ -278,7 +282,12 @@ impl Camera {
                 OK
             }
             0x9203 | 0x9204 if !self.live => 0xA00B,
+            0x9203 if self.views == Some(0) => {
+                (self.views, self.live) = (None, false);
+                0xA00B
+            }
             0x9203 => {
+                self.views = self.views.map(|n| n - 1);
                 let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
                 let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
                 let jpeg = match self.seen_from {
@@ -351,7 +360,7 @@ impl Bus for Camera {
                     }
                     _ => true,
                 };
-                if allowed && property != 0xD10B {
+                if allowed && property != 0xD10B && !self.deaf.contains(&property) {
                     self.settings.insert(property, value);
                 }
                 self.wire.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);

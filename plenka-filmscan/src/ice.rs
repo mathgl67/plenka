@@ -859,4 +859,35 @@ mod tests {
         let (w, h) = (64, 64);
         assert!(defect_mask_until(&vec![0.8; w * h], &vec![0.4; w * h], w, h, 2400.0, &IceParams::default(), Stop::by(&halt)).is_err());
     }
+
+    #[test]
+    fn nothing_to_measure_marks_nothing() {
+        let p = IceParams::default();
+        // Opaque everywhere: the holder alone, no film.
+        let (w, h) = (80, 60);
+        let rep = defect_mask(&vec![0.01; w * h], &vec![0.5; w * h], w, h, 2400.0, &p);
+        assert!(rep.pixels == 0 && rep.mask == vec![0; w * h]);
+        // Too small for the crosstalk: as it is.
+        assert_eq!(compensate(&[0.8; 100], &[0.5; 100]), (vec![0.8; 100], 1.0));
+        assert!(defect_mask(&[], &[], 0, 0, 2400.0, &p).mask.is_empty());
+    }
+
+    /// No clean pixel to take from: what is there stays, and is a number.
+    #[test]
+    fn a_frame_all_dust_or_all_clean() {
+        let (w, h) = (20, 10);
+        let film = grain(w * h, 5, 0.2);
+        let mut clean = film.clone();
+        fill_with_grain(&mut clean, w, h, &vec![0; w * h]);
+        assert!(clean == film);
+        for all in [255u8, encode(0.8)] {
+            let mut p = film.clone();
+            repair(&mut [&mut p], w, h, &vec![all; w * h]);
+            assert!(p.iter().all(|v| v.is_finite()), "{all}");
+        }
+        assert!(donors(&vec![255; w * h], w, h).1.iter().all(|&d| d == usize::MAX));
+        assert_eq!(relative_grain(&film, |_| true, w, h, usize::MAX), 0.0);
+        // Too few clean ones around it to say what its grain is.
+        assert_eq!(relative_grain(&film, |j| j == 0, w, h, 0), 0.0);
+    }
 }

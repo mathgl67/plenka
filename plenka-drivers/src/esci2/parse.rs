@@ -674,4 +674,19 @@ mod tests {
             let _ = parse(&mut Tokenizer::new(reply), rules);
         }
     }
+
+    #[test]
+    fn every_value_in_words() {
+        const KEY: Fcc = Fcc::new(b"#KEY");
+        const SUB: Fcc = Fcc::new(b"#SUB");
+        let d = p(b"#KEYd001d002d010d020#SUBd100d600", &[(KEY, Rule::Rect), (SUB, Rule::Range)]);
+        assert_eq!((d[&KEY].to_string().as_str(), d[&SUB].to_string().as_str()), ("(1, 2) 10 x 20", "100..=600"));
+        // Cut short, a value is left out.
+        assert!(p(b"#KEYd001d002", &[(KEY, Rule::Rect)]).is_empty() && p(b"#SUBd100", &[(SUB, Rule::Range)]).is_empty());
+        let map = Value::Map([(KEY, Value::Num(1)), (SUB, Value::Bool(true))].into());
+        assert_eq!(map.to_string(), "{'#KEY': 1, '#SUB': true}");
+        assert_eq!(Value::List(vec![Value::Code(KEY), Value::Str("a".into()), Value::Data(b"\x01b".to_vec())]).to_string(), r#"['#KEY', "a", h"\x01b"]"#);
+        assert_eq!((Value::Size { width: 3, height: 4 }.to_string(), Value::Nums(vec![1, 2]).to_string()), ("3 x 4".into(), "[1, 2]".into()));
+        assert_eq!((map.as_num(), map.as_str(), map.as_code(), Value::Num(1).as_map()), (None, None, None, None));
+    }
 }

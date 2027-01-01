@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use nusb::transfer::{Buffer, Bulk, In, Out, TransferError};
+use nusb::transfer::{Bulk, In, Out};
 use nusb::{Endpoint, MaybeFuture};
 
 use crate::{Error, Result};
@@ -15,6 +15,7 @@ pub mod log;
 /// The scripted transport of the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
+pub(crate) mod pipe;
 
 /// A bidirectional byte pipe. ESC/I-2 sends messages as separate writes and
 /// reads exact lengths.
@@ -71,29 +72,8 @@ impl UsbTransport {
             .active_configuration()
             .map_err(|e| Error::Protocol(format!("no active configuration: {e}")))?;
 
-        let mut found = None;
-        for alt in config.interface_alt_settings() {
-            if alt.class() != 0xFF || alt.protocol() != 0xFF {
-                continue;
-            }
-            let mut ep_in = None;
-            let mut ep_out = None;
-            for ep in alt.endpoints() {
-                if ep.transfer_type() != nusb::descriptors::TransferType::Bulk {
-                    continue;
-                }
-                match ep.direction() {
-                    nusb::transfer::Direction::In => ep_in = ep_in.or(Some(ep.address())),
-                    nusb::transfer::Direction::Out => ep_out = ep_out.or(Some(ep.address())),
-                }
-            }
-            if let (Some(i), Some(o)) = (ep_in, ep_out) {
-                found = Some((alt.interface_number(), i, o));
-                break;
-            }
-        }
-        let (number, addr_in, addr_out) =
-            found.ok_or_else(|| Error::Protocol("no vendor interface with bulk endpoints".into()))?;
+        let (number, addr_in, addr_out) = pipe::both_ways(&pipe::alternates(&config), |(class, _, protocol)| (class, protocol) == (0xFF, 0xFF))
+            .ok_or_else(|| Error::Protocol("no vendor interface with bulk endpoints".into()))?;
 
         let interface = device.detach_and_claim_interface(number).wait()?;
         let ep_in = interface.endpoint::<Bulk, In>(addr_in)?;
@@ -119,14 +99,7 @@ impl UsbTransport {
     /// Read and discard whatever the device sends until it stays quiet for
     /// `quiet` (or 512 MiB went by). Returns the number of bytes dropped.
     pub fn drain(&mut self, quiet: Duration) -> Result<usize> {
-        let mut total = 0;
-        loop {
-            let got = self.read_some(quiet)?;
-            if got.is_empty() || total > 512 << 20 {
-                return Ok(total);
-            }
-            total += got.len();
-        }
+        pipe::drain(|| self.read_some(quiet))
     }
 
     /// USB port reset. The device re-enumerates: open it again afterwards.
@@ -141,13 +114,7 @@ impl UsbTransport {
         if !self.pending.is_empty() {
             return Ok(self.pending.drain(..).collect());
         }
-        let mps = self.ep_in.max_packet_size().max(1);
-        let c = self.ep_in.transfer_blocking(Buffer::new(mps), timeout);
-        match c.status {
-            Ok(()) => Ok(c.buffer[..c.actual_len].to_vec()),
-            Err(TransferError::Cancelled) => Ok(Vec::new()),
-            Err(e) => Err(e.into()),
-        }
+        pipe::read_packet(&mut self.ep_in, timeout)
     }
 }
 
@@ -207,50 +174,14 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
 }
 
-fn check(status: std::result::Result<(), TransferError>) -> Result<()> {
-    status.map_err(Error::from)
-}
-
 impl Transport for UsbTransport {
     fn write(&mut self, data: &[u8]) -> Result<()> {
-        let mut buf = Buffer::new(data.len());
-        buf.extend_from_slice(data);
-        let c = self.ep_out.transfer_blocking(buf, self.timeout);
-        if c.status == Err(TransferError::Stall) {
-            let _ = self.ep_out.clear_halt().wait();
-        }
-        check(c.status)?;
-        if c.actual_len != data.len() {
-            return Err(Error::Protocol(format!("short write: {} of {} bytes", c.actual_len, data.len())));
-        }
-        Ok(())
+        let sent = pipe::write(&mut self.ep_out, data, self.timeout);
+        pipe::unstalled(&mut self.ep_out, sent)
     }
 
     fn read_exact(&mut self, len: usize) -> Result<Vec<u8>> {
-        // IN transfers must be a multiple of the packet size. Ask for the
-        // missing bytes rounded up, and keep any surplus for the next read.
-        let mps = self.ep_in.max_packet_size().max(1);
-        // A zero-length packet can end a transfer, but a device that keeps
-        // sending nothing would make this loop spin.
-        let mut empty = 0;
-        while self.pending.len() < len {
-            let want = (len - self.pending.len()).next_multiple_of(mps);
-            let c = self.ep_in.transfer_blocking(Buffer::new(want), self.timeout);
-            if c.status == Err(TransferError::Stall) {
-                let _ = self.ep_in.clear_halt().wait();
-            }
-            check(c.status)?;
-            if c.actual_len == 0 {
-                empty += 1;
-                if empty > 8 {
-                    return Err(Error::Protocol(format!("device sends empty packets ({} of {len} bytes read)", self.pending.len())));
-                }
-                continue;
-            }
-            empty = 0;
-            self.pending.extend(&c.buffer[..c.actual_len]);
-        }
-        Ok(self.pending.drain(..len).collect())
+        pipe::read_exact(&mut self.ep_in, &mut self.pending, len, self.timeout)
     }
 }
 
