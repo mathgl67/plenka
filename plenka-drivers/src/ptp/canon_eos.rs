@@ -73,9 +73,6 @@ const SOON: Duration = Duration::from_secs(5);
 /// The longest a picture takes to be there, beyond its exposure.
 const COMES: Duration = Duration::from_secs(15);
 
-/// The width its pictures are taken to have: it does not tell it, and only the share shown matters.
-const WIDE: u32 = 6000;
-
 /// Those that no longer answer once their session is closed: it is left open, and taken up.
 const LEFT_OPEN: [&str; 8] = ["Canon EOS 5D Mark IV", "Canon EOS 80D", "Canon EOS 5DS", "Canon EOS 5DS R", "Canon EOS R", "Canon EOS 2000D", "Canon EOS 1500D", "Canon EOS RP"];
 
@@ -245,12 +242,25 @@ impl<B: Bus> CanonEos<B> {
     }
 
     /// Write a setting as its bytes are.
-    fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+    fn send(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
         let data = [&(to.len() as u32 + 8).to_le_bytes()[..], &u32::from(property).to_le_bytes(), to].concat();
         self.ptp.patiently(what, WRITE, &[], Some(&data), SOON)?;
         // Its events say if it is otherwise.
         self.now.insert(property, to.to_vec());
+        Ok(())
+    }
+
+    fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        self.send(what, property, to)?;
         self.news()
+    }
+
+    /// [`CanonEos::change`]; refused, the session goes on: its settings tell how it is.
+    fn try_change(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
+        match self.change(what, property, to) {
+            Err(Error::Refused { .. }) => Ok(()),
+            other => other,
+        }
     }
 
     /// Write a setting, and keep what it was to put it back at the end.
@@ -259,12 +269,10 @@ impl<B: Bus> CanonEos<B> {
         if was == to {
             return Ok(());
         }
-        let written = self.write(what, property, to);
-        // One that failed on the way may be made all the same.
-        if !matches!(written, Err(Error::Refused { .. })) {
-            self.before.keep(property, was);
-        }
-        written
+        let sent = self.send(what, property, to);
+        self.before.keep_unless_refused(property, was, &sent);
+        sent?;
+        self.news()
     }
 
     /// The choices of `dial`, and the codes it writes for them.
@@ -509,20 +517,14 @@ impl<B: Bus> Tethered for CanonEos<B> {
         const WHAT: &str = "giving its settings to the computer";
         // Refused where the dial alone decides: `settings` tells the mode it is on.
         if self.number(OWN_MODE).is_some_and(|m| m != MANUAL_MODE) {
-            match self.change(WHAT, OWN_MODE, &MANUAL_MODE.to_le_bytes()) {
-                Ok(()) | Err(Error::Refused { .. }) => {}
-                Err(e) => return Err(e),
-            }
+            self.try_change(WHAT, OWN_MODE, &MANUAL_MODE.to_le_bytes())?;
         }
         // An automatic ISO would undo the exposure.
         let (iso, all) = self.values(Dial::Iso);
         if iso.now == 0
             && let Some(&(v, _)) = all.iter().min_by_key(|a| a.0.abs_diff(ISO_100))
         {
-            match self.change(WHAT, property(Dial::Iso), &v.to_le_bytes()) {
-                Ok(()) | Err(Error::Refused { .. }) => {}
-                Err(e) => return Err(e),
-            }
+            self.try_change(WHAT, property(Dial::Iso), &v.to_le_bytes())?;
         }
         Ok(())
     }
@@ -610,13 +612,11 @@ impl<B: Bus> Tethered for CanonEos<B> {
             (code, _) => return Err(Error::Refused { what: WHAT, code }),
         };
         let Some(jpeg) = picture(&data) else { return Ok(None) };
-        let (w, h) = jpeg_size(jpeg).unwrap_or((3, 2));
-        let whole = (WIDE, (u64::from(WIDE) * u64::from(h) / u64::from(w)) as u32);
-        Ok(Some(View { jpeg: jpeg.to_vec(), whole, shown: (whole.0 / self.zoom, whole.1 / self.zoom), center: (whole.0 / 2, whole.1 / 2) }))
+        Ok(Some(View::of_middle(jpeg.to_vec(), self.zoom * 10)))
     }
 
     fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
-        let zoom = wide.map_or(1, |w| [5, 10].into_iter().min_by_key(|z| (WIDE / z).abs_diff(w)).unwrap());
+        let zoom = wide.map_or(1, |w| [5, 10].into_iter().min_by_key(|z| (View::WIDE / z).abs_diff(w)).unwrap());
         if zoom != self.zoom {
             self.ptp.patiently("magnifying the live view", ZOOM, &[zoom], None, SOON)?;
             self.zoom = zoom;
@@ -765,6 +765,15 @@ mod tests {
         let before = EosCamera::default().settings;
         c.close().unwrap();
         assert_eq!(c.ptp.bus.settings, before, "all put back");
+    }
+
+    #[test]
+    fn a_change_without_an_answer_is_put_back() {
+        let mut c = CanonEos::open(EosCamera::with(|c| c.silent = true)).unwrap();
+        assert!(matches!(c.to_memory(), Err(Error::Timeout)));
+        assert_ne!(c.ptp.bus.settings, EosCamera::default().settings, "made all the same");
+        c.close().unwrap();
+        assert_eq!(c.ptp.bus.settings, EosCamera::default().settings);
     }
 
     #[test]

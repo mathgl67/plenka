@@ -57,9 +57,6 @@ const COMES: Duration = Duration::from_secs(15);
 /// Some release nothing before this time after the connection.
 const WAKES: Duration = Duration::from_secs(3);
 
-/// The width its pictures are taken to have: it does not tell it, and only the share shown matters.
-const WIDE: u32 = 6000;
-
 const BULB: u32 = 0xFFFF_0000;
 
 /// The steps of a setting it gives the limits of only.
@@ -93,6 +90,11 @@ fn known(dial: Dial, v: u64) -> Option<u32> {
         // Beyond: automatic, and several pictures made one.
         Dial::Iso => (1..0xFF_FFFF).contains(&v).then_some(v),
     }
+}
+
+/// Whether two values of `dial` are one: whole seconds are told otherwise than they are written.
+fn same(dial: Dial, a: u64, b: u64) -> bool {
+    a == b || known(dial, a).is_some_and(|k| known(dial, b) == Some(k))
 }
 
 /// A setting as the camera describes it. Numbers only: of a text, nothing is kept.
@@ -233,6 +235,8 @@ pub struct Sony<B: Bus> {
     writes: bool,
     /// The settings changed and what they were, put back at the end.
     before: Before,
+    /// The same, of an old one's dials moved by steps.
+    moved: Vec<(Dial, u64)>,
     live: bool,
     /// The magnifier's tenths; 0: none.
     zoom: u32,
@@ -259,7 +263,7 @@ impl<B: Bus> Sony<B> {
     pub(super) fn start(mut ptp: Ptp<B>, info: DeviceInfo) -> Result<Sony<B>> {
         const WHAT: &str = "being driven from here";
         ptp.start()?;
-        let mut c = Sony { ptp, info, now: BTreeMap::new(), writes: false, before: Before::default(), live: false, zoom: 0, held: BTreeMap::new(), taken: 0, since: Instant::now(), open: true };
+        let mut c = Sony { ptp, info, now: BTreeMap::new(), writes: false, before: Before::default(), moved: Vec::new(), live: false, zoom: 0, held: BTreeMap::new(), taken: 0, since: Instant::now(), open: true };
         for phase in [1, 2] {
             c.ptp.patiently(WHAT, CONNECT, &[phase, 0, 0], None, SOON)?;
         }
@@ -322,15 +326,6 @@ impl<B: Bus> Sony<B> {
         }
     }
 
-    /// Write `to` and wait for the camera to say so.
-    fn write(&mut self, what: &'static str, property: u16, to: &[u8]) -> Result<()> {
-        self.ptp.patiently(what, WRITE, &[property.into()], Some(to), SOON)?;
-        let v = to.iter().rev().fold(0, |v, &b| v << 8 | u64::from(b));
-        // Whole seconds are told otherwise than they are written.
-        let same = move |c: &Self| c.number(property) == Some(v) || (property == self::property(Dial::Shutter) && known(Dial::Shutter, v).is_some_and(|k| c.number(property).and_then(|n| known(Dial::Shutter, n)) == Some(k)));
-        if self.until(SOON, same)? { Ok(()) } else { Err(Error::Refused { what, code: 0xA005 }) }
-    }
-
     /// The settings obey the computer from now on, if it knows who has them.
     fn priority(&mut self) -> Result<()> {
         match self.number(PRIORITY) {
@@ -350,12 +345,12 @@ impl<B: Bus> Sony<B> {
             self.priority()?;
         }
         let bytes = |v: u64| v.to_le_bytes()[..wide].to_vec();
-        let written = self.write(what, property, &bytes(to));
-        // One that failed on the way may be made all the same.
-        if written.is_ok() || self.number(property) != Some(was) {
-            self.before.keep(property, bytes(was));
-        }
-        written
+        let sent = self.ptp.patiently(what, WRITE, &[property.into()], Some(&bytes(to)), SOON);
+        self.before.keep_unless_refused(property, bytes(was), &sent);
+        sent?;
+        // It says so once it is made.
+        let made = |c: &Self| c.number(property).is_some_and(|now| now == to || property == self::property(Dial::Shutter) && same(Dial::Shutter, now, to));
+        if self.until(SOON, made)? { Ok(()) } else { Err(Error::Refused { what, code: 0xA005 }) }
     }
 
     /// Refused, the session goes on: its settings tell how it is.
@@ -366,27 +361,28 @@ impl<B: Bus> Sony<B> {
         }
     }
 
-    /// Of an old one: `dial` moved by steps through its `all` until it is on `to`.
-    fn step_to(&mut self, dial: Dial, all: &[(u64, u32)], to: u32) -> Result<()> {
+    /// Of an old one: `dial` moved by steps through its values until it is on `to`.
+    fn step_to(&mut self, dial: Dial, to: u64) -> Result<()> {
         let refused = Err(Error::Refused { what: dial.what(), code: 0xA005 });
-        let place = |c: &Self| c.number(property(dial)).and_then(|v| known(dial, v)).and_then(|k| all.iter().position(|a| a.1 == k));
-        let Some(goal) = all.iter().position(|a| a.1 == to) else { return refused };
+        let all = self.listed(dial);
+        let place = |v: u64| all.iter().position(|&a| same(dial, a, v));
+        let Some(goal) = place(to) else { return refused };
+        let now = |c: &Self| c.number(property(dial));
         let mut one_by_one = false;
         for _ in 0..100 {
-            let at = place(self);
-            // On an automatic value, the first of the list is before all the others.
-            let by = goal as i64 - at.map_or(-1, |at| at as i64);
+            // A value not in its list is before all the others.
+            let by = goal as i64 - now(self).and_then(place).map_or(-1, |at| at as i64);
             if by == 0 {
                 return Ok(());
             }
             let by = if one_by_one { by.signum() } else { by.clamp(-100, 100) };
             self.ptp.patiently(dial.what(), CONTROL, &[property(dial).into()], Some(&[by as i8 as u8]), SOON)?;
-            let was = self.number(property(dial));
-            if !self.until(SOON, |c| c.number(property(dial)) != was)? {
+            let was = now(self);
+            if !self.until(SOON, |c| now(c) != was)? {
                 return refused;
             }
             // Its list may have values it jumps over.
-            let passed = place(self).is_some_and(|now| (goal as i64 - now as i64).signum() == -by.signum());
+            let passed = now(self).and_then(place).is_some_and(|at| (goal as i64 - at as i64).signum() == -by.signum());
             if passed && one_by_one {
                 return refused;
             }
@@ -400,11 +396,10 @@ impl<B: Bus> Sony<B> {
         self.try_change("focusing by hand", FOCUS_MODE, 1)
     }
 
-    /// The choices of `dial`, and what it writes for them.
-    fn values(&self, dial: Dial) -> (Choices, Vec<(u64, u32)>) {
-        let Some(d) = self.now.get(&property(dial)) else { return Default::default() };
-        let mut all: Vec<(u64, u32)> = Vec::new();
-        let told: Vec<u64> = match (d.limits, dial) {
+    /// The values `dial` can have, as it writes them.
+    fn listed(&self, dial: Dial) -> Vec<u64> {
+        let Some(d) = self.now.get(&property(dial)) else { return Vec::new() };
+        match (d.limits, dial) {
             _ if !d.all.is_empty() => d.all.clone(),
             (Some((least, most)), Dial::Aperture) => APERTURES.into_iter().map(u64::from).filter(|v| (least..=most).contains(v)).collect(),
             (Some((least, most)), Dial::Shutter) => {
@@ -416,8 +411,14 @@ impl<B: Bus> Sony<B> {
                 TIMES.into_iter().filter(|&(n, d)| (from * 0.99..=to * 1.01).contains(&(f64::from(n) / f64::from(d)))).map(|t| written(t).into()).collect()
             }
             _ => Vec::new(),
-        };
-        for v in told {
+        }
+    }
+
+    /// The choices of `dial`, and what it writes for them.
+    fn values(&self, dial: Dial) -> (Choices, Vec<(u64, u32)>) {
+        let Some(d) = self.now.get(&property(dial)) else { return Default::default() };
+        let mut all: Vec<(u64, u32)> = Vec::new();
+        for v in self.listed(dial) {
             if let Some(k) = known(dial, v).filter(|k| all.iter().all(|a| a.1 != *k)) {
                 all.push((v, k));
             }
@@ -425,8 +426,8 @@ impl<B: Bus> Sony<B> {
         // Without contacts, a lens has no aperture to tell.
         let now = known(dial, d.now);
         // An old one says it of some settings only.
-        let free = now.is_some_and(|_| !all.is_empty()) || dial == Dial::Iso;
-        let free = free && !all.is_empty() && if self.writes { d.way == 1 && d.enabled == 1 } else { d.way & 0x80 != 0 || d.enabled == 1 };
+        let writable = if self.writes { d.way == 1 && d.enabled == 1 } else { d.way & 0x80 != 0 || d.enabled == 1 };
+        let free = writable && !all.is_empty() && (now.is_some() || dial == Dial::Iso);
         (Choices { now: now.unwrap_or(if dial == Dial::Shutter { BULB } else { 0 }), free, all: all.iter().map(|a| a.1).collect() }, all)
     }
 
@@ -464,6 +465,10 @@ impl<B: Bus> Sony<B> {
     fn put_back(&mut self) -> Result<()> {
         let mut refused = Ok(());
         go_on(&mut refused, self.live_view(false))?;
+        // First, while its mode lets them move.
+        for (dial, was) in std::mem::take(&mut self.moved).into_iter().rev() {
+            go_on(&mut refused, self.step_to(dial, was))?;
+        }
         for (property, was) in self.before.take() {
             let written = self.ptp.patiently("putting its settings back", WRITE, &[property.into()], Some(&was), SOON).map(drop);
             go_on(&mut refused, written)?;
@@ -599,8 +604,10 @@ impl<B: Bus> Tethered for Sony<B> {
             return self.change(dial.what(), property(dial), v);
         }
         self.priority()?;
-        // Not put back at the end: `write` is not known to work on these for an old one.
-        self.step_to(dial, &all, to)
+        if let Some(was) = self.number(property(dial)).filter(|_| self.moved.iter().all(|m| m.0 != dial)) {
+            self.moved.push((dial, was));
+        }
+        self.step_to(dial, v)
     }
 
     fn live_view(&mut self, on: bool) -> Result<()> {
@@ -642,17 +649,14 @@ impl<B: Bus> Tethered for Sony<B> {
         }
         let Some(at) = picture_at(&data) else { return Ok(None) };
         let jpeg = data.split_off(at);
-        let (w, h) = jpeg_size(&jpeg).unwrap_or((3, 2));
-        let whole = (WIDE, (u64::from(WIDE) * u64::from(h) / u64::from(w)) as u32);
-        let part = |of: u32| of * 10 / self.zoom.max(10);
-        Ok(Some(View { jpeg, whole, shown: (part(whole.0), part(whole.1)), center: (whole.0 / 2, whole.1 / 2) }))
+        Ok(Some(View::of_middle(jpeg, self.zoom)))
     }
 
     fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
         const WHAT: &str = "magnifying the live view";
         let (zoom, v) = match wide {
             None => (0, 0),
-            Some(w) => self.zooms().into_iter().min_by_key(|z| (WIDE * 10 / z.0).abs_diff(w)).ok_or(Error::Refused { what: WHAT, code: 0x2005 })?,
+            Some(w) => self.zooms().into_iter().min_by_key(|z| (View::WIDE * 10 / z.0).abs_diff(w)).ok_or(Error::Refused { what: WHAT, code: 0x2005 })?,
         };
         if zoom != self.zoom {
             self.ptp.patiently(WHAT, WRITE, &[MAGNIFIER.into()], Some(&v.to_le_bytes()), SOON)?;
@@ -726,10 +730,12 @@ impl<B: Bus> Sony<B> {
             if !self.ready() {
                 break;
             }
-            let info = ObjectInfo::parse(&self.ptp.patiently("describing the picture", GET_OBJECT_INFO, &[PICTURE], None, SOON)?)?;
+            let mut info = ObjectInfo::parse(&self.ptp.patiently("describing the picture", GET_OBJECT_INFO, &[PICTURE], None, SOON)?)?;
             let data = self.ptp.patiently("sending the picture", GET_OBJECT, &[PICTURE], None, SOON)?;
+            // Gone from the camera: kept whatever it announced, all that it sent having come.
+            info.size = data.len() as u32;
             let number = self.held.last_key_value().map_or(0, |l| *l.0).max(self.taken) + 1;
-            self.held.insert(number, Picture::whole(info, data)?);
+            self.held.insert(number, Picture { info, data });
             self.news()?;
         }
         Ok(())
@@ -814,6 +820,25 @@ mod tests {
     }
 
     #[test]
+    fn a_change_without_an_answer_is_put_back() {
+        let mut c = Sony::open(SonyCamera::with(|c| c.silent = Some(0xD222))).unwrap();
+        assert!(matches!(c.to_memory(), Err(Error::Timeout)));
+        assert_eq!(c.ptp.bus.settings[&0xD222], 1, "made all the same");
+        c.close().unwrap();
+        assert_eq!(c.ptp.bus.settings, SonyCamera::default().settings);
+    }
+
+    /// Reading has freed it in the camera: whatever size it told, it is not thrown away.
+    #[test]
+    fn a_picture_of_another_size_than_told_is_kept() {
+        let mut c = Sony::open(SonyCamera::with(|c| c.told = 7)).unwrap();
+        c.shoot().unwrap();
+        let all = c.arrived().unwrap();
+        let p = c.fetch(all[0]).unwrap();
+        assert_eq!((p.data.len(), p.info.size as usize), (ARW, ARW));
+    }
+
+    #[test]
     fn a_mode_refused_is_told() {
         let mut c = Sony::open(SonyCamera::with(|c| c.dial_decides = true)).unwrap();
         c.take_control().unwrap();
@@ -836,6 +861,8 @@ mod tests {
         assert_eq!(c.arrived().unwrap().len(), 1);
         // A value of its list that it does not have: told, not searched without end.
         assert!(matches!(c.set(Dial::Iso, 125), Err(Error::Refused { code: 0xA005, .. })));
+        c.close().unwrap();
+        assert_eq!(c.ptp.bus.settings, SonyCamera::default().settings, "its automatic ISO too");
     }
 
     #[test]

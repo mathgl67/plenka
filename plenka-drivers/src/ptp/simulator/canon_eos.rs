@@ -38,6 +38,8 @@ pub struct EosCamera {
     pub pressed: u32,
     /// An operation refused with this first parameter, and with which code.
     pub refuse: Option<(u16, u32, u16)>,
+    /// Its next setting is written without an answer.
+    pub silent: bool,
     pub kept_on: u32,
     /// What it gives for each picture.
     pub file: Vec<u8>,
@@ -86,6 +88,7 @@ impl Default for EosCamera {
             view: None,
             pressed: 0,
             refuse: None,
+            silent: false,
             kept_on: 0,
             file: vec![0x3C; CR3],
             pictures: BTreeMap::new(),
@@ -317,7 +320,9 @@ impl Bus for EosCamera {
             Some(Asked::Operation(code, id, p)) => self.answer(code, id, &p),
             Some(Asked::Write(id, _, data)) => {
                 let reply = self.write(&data);
-                self.wire.put(RESPONSE, reply, id, &[]);
+                if !std::mem::take(&mut self.silent) {
+                    self.wire.put(RESPONSE, reply, id, &[]);
+                }
             }
         }
         Ok(())

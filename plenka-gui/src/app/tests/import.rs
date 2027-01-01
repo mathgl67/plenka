@@ -497,10 +497,10 @@ fn a_camera_offers_what_it_has() {
     let mut told = |can| {
         h.state_mut().scan.camera_told(Told::State(State { model: "X".into(), can, ..State::default() }));
         h.step();
-        ["Check the parallelism", "1:1", "As a positive", "Test without changing anything"].map(|l| h.query_by_label(l).is_some())
+        ["Check the parallelism", "1:1", "As a positive", "Test without changing anything", "Focus: By the lens' ring"].map(|l| h.query_by_label(l).is_some())
     };
-    assert_eq!(told(Abilities { live_view: true, ..Abilities::default() }), [false, false, true, true]);
-    assert_eq!(told(Abilities::default()), [false, false, false, true]);
+    assert_eq!(told(Abilities { live_view: true, ..Abilities::default() }), [false, false, true, true, true]);
+    assert_eq!(told(Abilities::default()), [false, false, false, true, false]);
     h.get_by_label_contains("This camera shows no live view here");
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());

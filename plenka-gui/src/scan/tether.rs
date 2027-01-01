@@ -275,12 +275,13 @@ impl ScanScreen {
             crate::app::notice::warning(ui, tr!("Its automatic ISO is on: turn it off on the camera, or each frame is exposed differently"));
         }
         let (told, mark) = focused(t);
-        // Without live view nothing is known of it here.
+        // Without live view nothing is known of it here: the exposure is the only part.
+        let first = usize::from(state.can.live_view);
         if state.can.live_view && part(ui, 1, tr!("Focus"), told, mark, &mut t.open[0]) {
             focus(ui, t);
         }
         let (told, mark) = exposed(t, &state);
-        if part(ui, 2, tr!("Exposure"), &told, mark, &mut t.open[1]) {
+        if part(ui, first + 1, tr!("Exposure"), &told, mark, &mut t.open[1]) {
             if let Some(what) = exposure(ui, t, &state) {
                 self.release(what);
             }
@@ -458,6 +459,7 @@ fn part(ui: &mut egui::Ui, n: usize, title: &str, told: &str, mark: Mark, open: 
 /// Whether the film is sharp, in short.
 fn focused(t: &Tether) -> (&'static str, Mark) {
     match t.focus {
+        _ if t.can().focus.is_none() => (tr!("By the lens' ring"), Mark::ToDo),
         Focus::Sharp(..) | Focus::Changed if matches!(t.compared, Some(Compared::Sides(s)) if leans(s)) => (tr!("Film not parallel"), Mark::Wrong),
         Focus::Searching => (tr!("focusing"), Mark::ToDo),
         Focus::Sharp(..) => (tr!("Sharp"), Mark::Right),
@@ -473,7 +475,7 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
             ui.spinner();
             ui.label(if t.comparing { tr!("comparing the sides: do not touch the stand") } else { tr!("focusing: do not touch the stand") });
         })),
-        Focus::Nothing => drop(crate::app::notice::warning(ui, tr!("Nothing to focus on in the middle: put a detail of the film there"))),
+        Focus::Nothing => drop(crate::app::notice::warning(ui, tr!("Nothing to focus on in the middle: put a detail of the film there, or bring the focus near it by hand"))),
         Focus::Lost => drop(crate::app::notice::warning(ui, tr!("Not sharp: the search failed, try again"))),
         Focus::Changed => drop(ui.label(egui::RichText::new(tr!("As after another frame is put in place. If the stand moved, focus again")).weak())),
         Focus::Unknown | Focus::Sharp(..) => {}

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS and Sony's
-//! Alpha, whose
-//! own operations and settings release the shutter and give the pictures from the camera's
-//! memory, so that no card is needed and the one there is never written nor erased.
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS
+//! and Sony's Alpha, whose own operations and settings release the shutter and give the
+//! pictures from the camera's memory, so that no card is needed and the one there is never written nor erased.
 //!
 //! Written from the standard and from what a D750 and an X-T3 answer; the numbers of Nikon's
-//! operations are facts libgphoto2 (LGPL-2.1) records too.
+//! operations are facts libgphoto2 (LGPL-2.1) records too, and all that is known here of
+//! Canon's and Sony's comes from it.
 
 use std::time::Duration;
 
@@ -29,7 +29,7 @@ pub use nikon::Nikon;
 pub use record::{Log, Recorder};
 pub use sony::Sony;
 pub use usb::{Bus, UsbBus};
-use data::{jpeg_size, Reader};
+use data::Reader;
 
 /// The makers' USB vendor IDs.
 pub const NIKON_VID: u16 = 0x04b0;
@@ -212,7 +212,7 @@ pub trait Tethered {
     fn fetch(&mut self, number: u32) -> Result<Picture>;
 
     /// The picture `number` is safe on the computer, written and read again: its place may be
-    /// freed. A Nikon has done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
+    /// freed. A Nikon and a Sony have done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
     /// here, in its own memory, is then deleted. Whether its place is free.
     fn saved(&mut self, number: u32) -> Result<bool>;
 
@@ -220,18 +220,35 @@ pub trait Tethered {
     fn close(&mut self) -> Result<()>;
 }
 
+/// Who made a camera: the same numbers are other operations for another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Maker {
+    Nikon,
+    Fujifilm,
+    Canon,
+    Sony,
+    Other,
+}
+
+impl Maker {
+    fn of(info: &DeviceInfo) -> Maker {
+        let name = info.maker.to_uppercase();
+        let known = [("NIKON", Maker::Nikon), ("FUJI", Maker::Fujifilm), ("CANON", Maker::Canon), ("SONY", Maker::Sony)];
+        known.into_iter().find(|(begins, _)| name.starts_with(begins)).map_or(Maker::Other, |k| k.1)
+    }
+}
+
 /// Open a session with the camera on `bus`; no setting is changed.
 pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
     let (ptp, info) = present(bus)?;
-    let maker = info.maker.to_uppercase();
     let name = || format!("{} {}", info.maker, info.model).trim().to_string();
-    Ok(match () {
-        () if maker.starts_with("FUJI") => Box::new(Fuji::start(ptp, info)?),
-        () if maker.starts_with("CANON") && CanonEos::<B>::is(&info) => Box::new(CanonEos::start(ptp, info)?),
-        () if maker.starts_with("NIKON") => Box::new(Nikon::start(ptp, info)?),
-        () if maker.starts_with("SONY") && Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
-        () if maker.starts_with("SONY") => return Err(Error::NotRemote(name())),
-        () => return Err(Error::NoDriver(name())),
+    Ok(match Maker::of(&info) {
+        Maker::Fujifilm => Box::new(Fuji::start(ptp, info)?),
+        Maker::Canon if CanonEos::<B>::is(&info) => Box::new(CanonEos::start(ptp, info)?),
+        Maker::Nikon => Box::new(Nikon::start(ptp, info)?),
+        Maker::Sony if Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
+        Maker::Sony => return Err(Error::NotRemote(name())),
+        Maker::Canon | Maker::Other => return Err(Error::NoDriver(name())),
     })
 }
 
@@ -310,6 +327,13 @@ impl Before {
     fn keep(&mut self, property: u16, was: Vec<u8>) {
         if !self.0.iter().any(|(p, _)| *p == property) {
             self.0.push((property, was));
+        }
+    }
+
+    /// The same, `sent` being how its change went: without an answer, it may be made all the same.
+    fn keep_unless_refused<T>(&mut self, property: u16, was: Vec<u8>, sent: &Result<T>) {
+        if !matches!(sent, Err(Error::Refused { .. })) {
+            self.keep(property, was);
         }
     }
 

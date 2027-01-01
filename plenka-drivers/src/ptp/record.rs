@@ -37,17 +37,9 @@ pub struct Recorder<B: Bus> {
     began: Instant,
     /// The operation under way: its code, its transaction, its first parameter.
     asked: (u16, u32, u32),
+    /// The camera's, once told.
     maker: Maker,
     coming: Option<Coming>,
-}
-
-/// The camera's, once told: the same numbers are other operations for another.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Maker {
-    Nikon,
-    Canon,
-    Sony,
-    Other,
 }
 
 /// A container not whole yet.
@@ -73,7 +65,6 @@ impl<B: Bus> Recorder<B> {
     }
 
     fn data(&self, way: char, id: u32, len: usize, head: &[u8]) {
-        // Of another transaction, it is not known what it holds.
         // The settings all at once, the owner's texts among them.
         let masked = match (self.maker, self.asked.0) {
             (Maker::Canon, canon_eos::GET_EVENTS) => Some(canon_eos::without_names(head)),
@@ -81,6 +72,7 @@ impl<B: Bus> Recorder<B> {
             _ => None,
         };
         let head = masked.as_deref().unwrap_or(head);
+        // Of another transaction, it is not known what it holds.
         let shown = if id == self.asked.1 { shown(self.asked.0, self.asked.2, self.maker, head).min(head.len()) } else { 0 };
         let hex: String = head[..shown].iter().map(|b| format!("{b:02x}")).collect();
         self.line(format!("{way} data {len} {hex}").trim_end());
@@ -125,8 +117,7 @@ impl<B: Bus> Recorder<B> {
         }
         c.head.truncate(c.len);
         if self.asked.0 == GET_DEVICE_INFO && let Ok(i) = DeviceInfo::parse(&c.head) {
-            let maker = i.maker.to_uppercase();
-            self.maker = if maker.starts_with("NIKON") { Maker::Nikon } else if maker.starts_with("CANON") { Maker::Canon } else if maker.starts_with("SONY") { Maker::Sony } else { Maker::Other };
+            self.maker = Maker::of(&i);
         }
         self.data('<', c.id, c.len, &c.head);
     }

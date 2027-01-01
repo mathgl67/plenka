@@ -25,6 +25,10 @@ pub struct SonyCamera {
     pub dial_decides: bool,
     /// Its focus is its lens', and fails.
     pub blurred: bool,
+    /// A setting whose first change is made without an answer.
+    pub silent: Option<u32>,
+    /// What it tells its pictures to be short of.
+    pub told: u32,
     pub session: bool,
     pub settings: BTreeMap<u32, u64>,
     /// The settings written, in order.
@@ -55,6 +59,8 @@ impl Default for SonyCamera {
             bare: false,
             dial_decides: false,
             blurred: false,
+            silent: None,
+            told: 0,
             session: false,
             settings: settings.into(),
             written: Vec::new(),
@@ -230,7 +236,7 @@ impl SonyCamera {
                     self.pictures.pop_front();
                     bytes
                 } else {
-                    [[&[0; 8][..], &(bytes.len() as u32).to_le_bytes(), &[0; 40]].concat(), text(&name), text("20270101T120000"), text(""), text("")].concat()
+                    [[&[0; 8][..], &(bytes.len() as u32 - self.told).to_le_bytes(), &[0; 40]].concat(), text(&name), text("20270101T120000"), text(""), text("")].concat()
                 });
                 OK
             }
@@ -320,7 +326,11 @@ impl Bus for SonyCamera {
             Some(Asked::Operation(code, id, p)) => self.answer(code, id, &p),
             Some(Asked::Write(id, property, value)) => {
                 let reply = if self.wire.writing == 0x9207 { self.control(property, &value) } else { self.write(property, &value) };
-                self.wire.put(RESPONSE, reply, id, &[]);
+                if self.silent == Some(property) {
+                    self.silent = None;
+                } else {
+                    self.wire.put(RESPONSE, reply, id, &[]);
+                }
             }
         }
         Ok(())

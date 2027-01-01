@@ -212,6 +212,17 @@ pub struct View {
 }
 
 impl View {
+    /// Of a camera that tells neither the size of its pictures, taken to be this wide, nor what it
+    /// shows of them: their middle, magnified by so many tenths. Only the share matters.
+    pub(super) const WIDE: u32 = 6000;
+
+    pub(super) fn of_middle(jpeg: Vec<u8>, tenths: u32) -> View {
+        let (w, h) = jpeg_size(&jpeg).unwrap_or((3, 2));
+        let whole = (View::WIDE, (u64::from(View::WIDE) * u64::from(h) / u64::from(w)) as u32);
+        let part = |of: u32| (u64::from(of) * 10 / u64::from(tenths.max(10))) as u32;
+        View { jpeg, whole, shown: (part(whole.0), part(whole.1)), center: (whole.0 / 2, whole.1 / 2) }
+    }
+
     /// Nikon's header, whose size depends on the model, then the JPEG. Its numbers are the
     /// other way round from all the rest of PTP. None: a header alone, as while the shutter
     /// is open.
