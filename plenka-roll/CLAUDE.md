@@ -32,6 +32,8 @@ a library (the GUI is to use it too).
   held by `preview`, `scan_batch`, `scan`, `scan_ice` (nothing in the tests).
   **`sandbox.rs`:** `flatpak_id`, whether plenka runs in a Flatpak: `awake.rs` then asks
   the desktop's portal (`held_to_be_seen`, ignored: KDE lists it after 5 s).
+  **`notify.rs`:** a notification of the desktop, by D-Bus or the portal (`shown_to_be_seen`,
+  ignored), `osascript` on macOS, none on Windows.
   **`room.rs`:** the disk's room (`fs4`) checked before a scan starts.
 - **`v600.rs`:** the V600 as a `Scanner` for any resolution up to 6400
   dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's

@@ -64,7 +64,7 @@ For the roll open, the one the scans go to:
 | | |
 |---|---|
 | **?** | keyboard and mouse help (also <kbd>F1</kbd>), this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
-| the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, statistics |
+| the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, notifications, statistics |
 
 ### Stop the work
 
@@ -129,6 +129,14 @@ shown changes: the keys and values written in `plenka.toml` and
 Texts and buttons at 90, 100, 110, 125 or 150%, on top of the system's own
 scale; also <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd> and
 <kbd>Ctrl</kbd>+<kbd>0</kbd> (100%). The smallest window grows with it.
+
+### Notifications
+
+Off at first. **Notify when a scan or an export ends** shows a notification of the
+desktop for work of more than 20 seconds (a preview too) that ends, well or not,
+while another window is in front; not for what you stopped yourself. On macOS it
+comes under the name of Script Editor; on Windows there is none, the window's button in the
+taskbar is lit.
 
 ### Graphics card, statistics
 

@@ -71,6 +71,8 @@ repository's `CLAUDE.md`.
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
+  `away.rs` (`tell_away`: a scan, a preview or an export over, the window behind:
+  `plenka_roll::notify`, if the gear's menu asks for it),
   `quit.rs` (the window closed during a scan or an export: asked, the work
   stopped, then closed; `Leaving`: another roll opened or the window closed with
   changes that cannot be saved, asked),

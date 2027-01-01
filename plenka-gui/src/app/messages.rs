@@ -4,6 +4,7 @@
 //! The work off the interface thread, seen from the window: measuring
 //! and rendering started, their messages received.
 
+use super::away::Over;
 use super::{App, Frame, Screen};
 use crate::i18n::tr;
 use crate::scan::Scanned;
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Instant;
 use super::views::{DetailView, FrameView, Uploading, UPLOAD_PER_FRAME};
 
 /// The measuring and rendering under way, and their results.
@@ -296,10 +298,19 @@ impl App {
 
     pub(super) fn receive(&mut self, ctx: &egui::Context) {
         let mut scanned = Vec::new();
-        let mut failed = None;
+        let (mut failed, mut over) = (None, Vec::new());
+        self.away.scanning = self.scan.busy().then(|| self.away.scanning.unwrap_or_else(Instant::now));
         let long = self.exporting() || self.scan.busy() || self.protection.busy() || self.import_busy();
         while let Ok(m) = self.work.rx.try_recv() {
             let fails = matches!(&m, Msg::ScanDone(Err(e)) | Msg::HolderPreview(Err(e)) | Msg::Ejected(Err(e)) if *e != plenka_roll::progress::Cancelled.to_string());
+            // Not what the user stopped.
+            let stopped = |e: &String| *e == plenka_roll::progress::Cancelled.to_string();
+            over.extend(match &m {
+                Msg::ScanDone(r) if !r.as_ref().is_err_and(stopped) => Some(Over::Scan),
+                Msg::HolderPreview(r) if !r.as_ref().is_err_and(|e| stopped(e)) => Some(Over::Preview),
+                Msg::ExportDone(r) if !r.as_ref().is_err_and(stopped) => Some(Over::Export),
+                _ => None,
+            });
             let m = match self.scan.receive(m, ctx) {
                 Ok(done) => {
                     scanned.extend(done);
@@ -375,6 +386,9 @@ impl App {
         }
         if new {
             self.look_at_protection();
+        }
+        if !ctx.input(|i| i.focused) {
+            over.into_iter().for_each(|o| self.tell_away(o));
         }
         // An export or a scan over while the user is elsewhere: the system
         // marks the window.

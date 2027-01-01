@@ -197,6 +197,10 @@ repository's `CLAUDE.md`.
   (through `Stabiliser`, built from `grain_profile`, the grain measured in
   16 levels: one edge threshold for every level) and on the color
   differences (guided by luminance); before the sharpening, not on DNG.
+  Tried against it on 2027-01-01, in numpy, and left out: a 16 x 16 block
+  transform (the grain's spectrum read on the quiet blocks, as Digital GEM
+  does). At its best strength, grain laid over a known picture: +0.1 to 0.4 dB
+  on HP5 and Ultramax, +0.4 to 1.3 dB on Portra 400; no clear gain to the eye.
 - **`overlay`:** a mark (mask, or picture with its colors) laid over an
   encoded positive: `Place` (anchor, margins, angle, opacity, shadow, tile),
   `Stamp::draw` into the planes (export) and `Stamp::layer` for the screen,
