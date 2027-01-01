@@ -132,7 +132,7 @@ photograph: see
 
 Turn the camera on and plug its USB cable in. Choose the film and its
 **format**, then **Connect the camera**. No memory card is needed: the pictures go through the
-camera's memory, and a card in it is neither written nor erased.
+camera's memory, and a card in it is neither written nor erased. An Olympus is the exception, see below.
 
 A **Fujifilm** needs two more things: in its menu, the connection mode **USB tether shooting
 auto**, and its automatic power off disabled. It keeps in its own memory each picture sent:
@@ -143,6 +143,13 @@ A **Sony** has to be on **PC Remote** in its menu (USB connection). plenka drive
 and a **Canon**, the **EOS** but for the EOS M: neither has been tried yet, see the end of this part.
 On Canon's oldest (40D, 450D, 1000D), put the lens' switch on MF. On the other Canons, leave it
 on AF, or plenka cannot move the focus: it does not focus at the release.
+
+An **Olympus** or **OM System** (the OM-D E-M1 and E-M5 Mark II, the OM-1) **needs a memory card**:
+its pictures, those that test the exposure too, go there and stay there, plenka only copies them. When the cable is plugged in, choose on its
+screen the connection that lets the computer control it. Of the **Panasonic**, plenka drives the
+**GH5** (with its firmware 2.3 or later) and the **G9**; set their files to **RAW** and their focus to
+**MF** in the camera. Set the mode dial of both makes to **M**: plenka cannot change it. Neither
+has been tried yet.
 
 plenka puts the camera on **M** and turns its automatic ISO off for the session, and says so; if
 it cannot, it warns you. On a Fujifilm, put the lens' aperture ring on **A**, so that plenka
@@ -155,7 +162,7 @@ their title opens them again.
    the picture, and leaves it there: **Sharp** is then said, about 20 seconds later. Do not
    touch the stand meanwhile. The first time, a Nikon or a Canon starts by focusing itself.
    When nothing is sharp nearby, they focus again; with a Fujifilm, plenka goes through the lens'
-   whole travel, some 10 seconds more; with a Sony, bring the focus near by hand.
+   whole travel, some 10 seconds more; with a Sony, an Olympus or a Panasonic, bring the focus near by hand.
    **By hand** has arrows that move the lens, nearer or further, and the **sharpness** bar,
    highest where it is sharpest; a click on it begins again.
 
@@ -197,8 +204,8 @@ manager; eject it there.
 > [!NOTE]
 > Tried on a Nikon D750 and a Fujifilm X-T3 only, on Linux, and not with a film yet. Other
 > Fujifilm cameras with tether shooting (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2, X-Pro3, GFX)
-> are driven by the same commands, but have not been tried. **Canon EOS** and **Sony Alpha** are
-> experimental: no one has tried them with plenka. With any of them, or another make, see [Test your camera](new-camera.md).
+> are driven by the same commands, but have not been tried. **Canon EOS**, **Sony Alpha**, **Olympus**
+> and **Panasonic** are experimental: no one has tried them with plenka. With any of them, or another make, see [Test your camera](new-camera.md).
 
 ### By its folder: any camera
 

@@ -110,8 +110,12 @@ repository's `CLAUDE.md`.
   `sony.rs`: `Sony`: all its settings at once (`news`); before its version 300 they move by steps
   (`step_to`). A picture is read only once `IN_MEMORY` says it is there, else the camera crashes, and
   reading frees it there: `held` keeps it until `saved`.
+  `olympus.rs`: `Olympus`, whose pictures go to its card: read there, never erased; `CONTROL` gives it
+  back its buttons at the end, whatever happened. `panasonic.rs`: `Panasonic`: its settings by groups of 32 bits numbers
+  (`each`, `listed`), its pictures to its memory. Both tell their pictures by events (`Bus::event`, the
+  interrupt endpoint, read only if the driver asks; `Ptp::pictures` leaves the folders out).
   `record.rs`: `Recorder`, a `Bus` that writes down what goes through another (`--record`): what may name the owner or the
   camera, and an operation not known there, by its length only. A new driver adds its operations to `shown`, never a list that holds texts (`without_names` leaves them out of Canon's and Sony's).
-  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, `canon_eos.rs`, `sony.rs`, on the same `Wire`; `Undriven`, an RX100;
+  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, `canon_eos.rs`, `sony.rs`, `olympus.rs`, `panasonic.rs`, on the same `Wire`; `Undriven`, an RX100;
   `Replay`, which answers from a recording: an owner's becomes a test. `plenka-roll`'s `camera.rs` writes the pictures to a
   folder (`plenka dev camera`).

@@ -50,7 +50,7 @@ Il se compose de deux programmes qui partagent tout :
   jusqu'à 3200 dpi.
 - **Importe** des images déjà scannées, par un labo ou un autre logiciel, et du film
   [photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique) ;
-  certains sont pilotés en USB (Nikon, Fujifilm ; Canon et Sony restent à essayer).
+  certains sont pilotés en USB (Nikon, Fujifilm ; Canon, Sony, Olympus et Panasonic restent à essayer).
 - **Trouve les vues** sur un aperçu à 100 dpi du porte-film et numérise
   chacune ; les vues qui se touchent sont séparées, les vues vides gardées
   pour que la numérotation suive le film.

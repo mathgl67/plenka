@@ -6,8 +6,8 @@ les autres : votre appareil, branché dix minutes, dit si plenka peut le piloter
 ce qui manque. Vous ne photographiez rien de personnel, et aucun film n'est nécessaire.
 
 Toutes les marques sont les bienvenues. Nikon et Fujifilm ont déjà un pilote ; les
-Canon EOS et les Sony Alpha aussi, mais **personne ne les a encore essayés** : c'est pour eux que votre aide
-compte le plus. Olympus (OM System) et Panasonic viennent ensuite.
+Canon EOS, les Sony Alpha, les Olympus OM-D (OM System) et les Panasonic GH5 et G9 aussi, mais **personne
+ne les a encore essayés** : c'est pour eux que votre aide compte le plus.
 
 > [!NOTE]
 > Cette page se sert de la ligne de commande. Linux est le plus simple : sous Windows et
@@ -22,6 +22,8 @@ compte le plus. Olympus (OM System) et Panasonic viennent ensuite.
    - **Fujifilm** : **prise de vue connectée USB auto** ;
    - **Sony** : **PC Remote** (« PC à distance » ou « Commande PC » selon le modèle), ou **MTP**
      s'il n'a pas ce choix ;
+   - **Olympus**, **OM System** : sur l'écran de l'appareil, quand vous branchez le câble, la connexion
+     qui laisse l'ordinateur le commander ; mettez-y une carte mémoire ;
    - **une autre marque** : **PTP**, ou **MTP/PTP** ; jamais **Stockage de masse**, ni **Lecteur de carte**.
 3. Allumez l'appareil, branchez son câble, et quittez tout programme qui l'ouvre. Si le
    bureau le montre comme un disque, éjectez-le là.
@@ -35,7 +37,8 @@ plenka dev camera --record camera-1.txt
 ```
 
 **Vous devez voir** son nom, puis une liste. Un appareil sans pilote finit par « plenka
-does not drive this camera by USB », ou un Sony qui n'est pas en PC Remote par « it takes no order from
+does not drive this camera by USB » (un Olympus dans un autre mode USB aussi, ou un GH5 dont le firmware
+est antérieur au 2.3), ou un Sony qui n'est pas en PC Remote par « it takes no order from
 the computer » : c'est attendu, et le fichier est ce qu'il nous faut.
 Si aucun appareil n'est trouvé, essayez ses autres réglages USB.
 
@@ -53,7 +56,7 @@ plenka dev camera --shutter 1/60 --shoot 1 -o pictures --record camera-4.txt
 
 Elles changent la vitesse et regardent la visée directe, déplacent un peu l'objectif, puis
 prennent une image dans le dossier `pictures`. plenka remet les réglages à la fin, et n'efface
-jamais rien sur la carte. Vérifiez que l'image s'ouvre, et que les réglages de
+jamais rien sur la carte (les images d'un Olympus y restent). Vérifiez que l'image s'ouvre, et que les réglages de
 l'appareil sont ceux d'avant.
 
 Si une commande s'arrête sur une erreur, passez à la suivante : son fichier dit pourquoi.
