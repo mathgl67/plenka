@@ -88,10 +88,11 @@ it: put it at the slot, or push it in, as the message says. The scanner
 draws it in and keeps it. The whole holder is scanned in one pass, and the
 frames are cut from it: the first frame takes long, the next ones come at
 once. The pass is kept in memory, about 1.1 GB at 3600 dpi, more with
-infrared.
-At 7200 dpi the 135i takes about 9 minutes and 4.6 GB of memory: on Linux,
-plenka refuses if there is not enough. When you are done, **Eject the holder** on the Scan screen, or
-`plenka eject`, gives it back. On the 135, **Infrared cleaning** is grayed.
+infrared. At 7200 dpi the 135i takes about 9 minutes and 4.6 GB of memory:
+on Linux, plenka refuses if there is not enough. When you are done, **Eject
+the holder** on the Scan screen, or `plenka eject`, gives it back.
+
+**Infrared cleaning** is grayed on the 135, and at 7200 dpi on the others.
 
 **OpticFilm 8200i and 8300i.** Push the holder by hand to the frame you want, then
 preview and scan that frame; move the holder and preview again for the

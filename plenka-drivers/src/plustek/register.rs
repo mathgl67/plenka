@@ -296,7 +296,7 @@ mod tests {
     fn specks(x: f64, y: f64) -> f64 {
         let (i, j) = ((x / 61.0).floor(), (y / 53.0).floor());
         let (cx, cy) = (61.0 * i + 30.0 + 20.0 * grain(i, j), 53.0 * j + 26.0 + 17.0 * grain(j, i + 7.0));
-        if (x - cx).powi(2) + (y - cy).powi(2) < 7.0 { 0.45 } else { 1.0 }
+        if (x - cx).powi(2) + (y - cy).powi(2) < 12.0 { 0.45 } else { 1.0 }
     }
 
     /// The rim of the window, as dark in both.
@@ -322,6 +322,9 @@ mod tests {
         let before = ir.data.clone();
         assert_eq!(by_the_dust(&mut ir, &color), (0, 0));
         assert_eq!(ir.data, before);
+        // Nothing at all in the color.
+        let empty = plane(w, h, 3600, false, |_, _| 0.5);
+        assert_eq!(by_the_dust(&mut ir, &empty), (0, 0));
         // Images of two sizes, or too coarse.
         let small = plane(40, 40, 600, true, |_, _| 1.0);
         assert_eq!(by_the_dust(&mut ir, &small), (0, 0));

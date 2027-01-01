@@ -89,11 +89,12 @@ besoin : présentez-le à la fente, ou poussez-le, comme le dit le message.
 Le scanner l'entraîne et le garde. Tout le porte-film est numérisé en une
 passe, et les vues y sont découpées : la première est longue, les suivantes
 viennent aussitôt. La passe est gardée en mémoire, environ 1,1 Go à
-3600 dpi, plus avec l'infrarouge.
-À 7200 dpi, le 135i met environ 9 minutes et prend 4,6 Go de mémoire :
-sous Linux, plenka refuse si la place manque. À la fin, **Éjecter le porte-film** dans
-l'écran de numérisation, ou `plenka eject`, le rend. Sur le 135,
-**Nettoyage infrarouge** est grisé.
+3600 dpi, plus avec l'infrarouge. À 7200 dpi, le 135i met environ 9 minutes
+et prend 4,6 Go de mémoire : sous Linux, plenka refuse si la place manque. À
+la fin, **Éjecter le porte-film** dans l'écran de numérisation, ou `plenka
+eject`, le rend.
+
+**Nettoyage infrarouge** est grisé sur le 135, et à 7200 dpi sur les autres.
 
 **OpticFilm 8200i et 8300i.** Poussez le porte-film à la main jusqu'à la vue voulue,
 puis faites l'aperçu et numérisez cette vue ; déplacez le porte-film et

@@ -54,6 +54,8 @@ pub struct Can {
     /// Film laid on a glass, not only in a holder.
     pub glass: bool,
     pub infrared: bool,
+    /// The finest scan with infrared, where it is less than without.
+    pub infrared_to: u32,
     /// Each line read several times.
     pub samples: bool,
     /// The resolutions it scans at, finest last; empty: any.
@@ -66,7 +68,7 @@ pub struct Can {
 
 impl Can {
     /// What is offered before the scanner is known.
-    pub const ALL: Can = Can { glass: true, infrared: true, samples: true, resolutions: &[], pictures: false, ejects: false };
+    pub const ALL: Can = Can { glass: true, infrared: true, infrared_to: u32::MAX, samples: true, resolutions: &[], pictures: false, ejects: false };
 
     fn of(m: &plenka_drivers::Model) -> Can {
         let esci = m.command_set == CommandSet::Esci;
@@ -77,7 +79,8 @@ impl Can {
         };
         let canon = m.command_set == CommandSet::Canon;
         let ejects = canon || plustek::of(m).is_some_and(|f| f.draws());
-        Can { glass: esci, infrared: m.has_ice, samples: esci, resolutions, pictures: canon, ejects }
+        let infrared_to = plustek::of(m).map_or(u32::MAX, |f| f.finest_infrared());
+        Can { glass: esci, infrared: m.has_ice, infrared_to, samples: esci, resolutions, pictures: canon, ejects }
     }
 }
 
@@ -615,6 +618,19 @@ mod tests {
     fn only_a_scanner_that_draws_the_holder_in_gives_it_back() {
         let ejects: Vec<_> = plenka_drivers::MODELS.iter().filter(|m| Can::of(m).ejects).map(|m| m.name).collect();
         assert_eq!(ejects, ["Plustek OpticFilm 135", "Plustek OpticFilm 135i", "Canon CanoScan FS4000US"]);
+    }
+
+    /// What the interface offers is what the scanner takes.
+    #[test]
+    fn infrared_is_offered_up_to_the_finest_scan_that_has_it() {
+        for m in plenka_drivers::MODELS {
+            let (Some(of), can) = (plustek::of(m), Can::of(m)) else { continue };
+            assert_eq!(can.infrared, can.infrared_to > 0, "{}", m.name);
+            for &r in can.resolutions {
+                assert!(of.native(r, false).is_ok(), "{}: {r}", m.name);
+                assert_eq!(of.native(r, true).is_ok(), r <= can.infrared_to, "{}: {r}", m.name);
+            }
+        }
     }
 
     #[test]

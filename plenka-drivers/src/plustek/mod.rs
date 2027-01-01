@@ -109,6 +109,11 @@ impl OpticFilm {
         self.passes(false)
     }
 
+    /// The finest scan with infrared; 0 without its light.
+    pub fn finest_infrared(self) -> u32 {
+        self.passes(true).last().copied().unwrap_or(0)
+    }
+
     /// The passes made, with infrared or not, finest last.
     fn passes(self, ice: bool) -> &'static [u32] {
         match (self, ice) {
