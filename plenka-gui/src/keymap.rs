@@ -334,7 +334,7 @@ const SECTIONS: &[Section] = &[
         title: "Print",
         at: PRINT,
         rows: &[
-            named(PRINT, &[(Act::Darker, &[key(Key::ArrowUp)]), (Act::Lighter, &[key(Key::ArrowDown)])], "Up, Down", "a step more exposure, darker; a step less"),
+            named(PRINT, &[(Act::Lighter, &[key(Key::ArrowUp)]), (Act::Darker, &[key(Key::ArrowDown)])], "Up, Down", "a step less exposure, lighter; a step more, darker"),
             row(PRINT, &[(Act::Harder, &[key(Key::PageUp)]), (Act::Softer, &[key(Key::PageDown)])], "half a grade harder, softer (black and white)"),
         ],
     },

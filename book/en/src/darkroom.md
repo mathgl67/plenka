@@ -25,7 +25,7 @@ correction is written under the grade.
 
 | | |
 |---|---|
-| <kbd>Up</kbd>, <kbd>Down</kbd> | a step darker, a step lighter |
+| <kbd>Up</kbd>, <kbd>Down</kbd> | a step lighter, a step darker |
 | <kbd>Page Up</kbd>, <kbd>Page Down</kbd> | half a grade harder, softer |
 | **As the roll** | back to the roll's exposure and contrast: 0 stops |
 | <kbd>Escape</kbd> | the strip put away, then the tool |

@@ -7,8 +7,9 @@
 use super::*;
 use crate::app::by_hand::File;
 
-/// The curve's graph at most, points.
-const CURVE_MAX: f32 = 300.0;
+/// The curve's graph at least as high, points; else half of what the panel
+/// shows at once, so that it is seen whole.
+const CURVE_LOW: f32 = 150.0;
 
 /// Whether the curve's graph is shown (remembered).
 fn graph_open(ui: &egui::Ui) -> bool {
@@ -20,7 +21,11 @@ pub(super) fn graph_button(ui: &mut egui::Ui) {
     let open = graph_open(ui);
     let button = ui.add(egui::Button::selectable(open, tr!("Graph")).frame_when_inactive(true));
     if button.on_hover_text(tr!("Show or fold the curve's graph, to draw it")).clicked() {
-        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("curve-graph"), !open));
+        ui.data_mut(|d| {
+            d.insert_persisted(egui::Id::unique("curve-graph"), !open);
+            // Just unfolded: brought in sight.
+            d.insert_temp(egui::Id::unique("curve-reveal"), !open);
+        });
     }
 }
 
@@ -39,9 +44,13 @@ impl App {
                 None => Histogram::mean(&self.frames.iter().filter_map(|f| f.histogram.as_ref()).collect::<Vec<_>>()),
             }
             .map(|h| h.luma);
-            let side = (ui.available_width() - SCROLL_GAP).min(CURVE_MAX);
+            let width = ui.available_width() - SCROLL_GAP;
+            let size = egui::vec2(width, (ui.clip_rect().height() / 2.0).clamp(CURVE_LOW, width.max(CURVE_LOW)));
+            if ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("curve-reveal"))) == Some(true) {
+                ui.scroll_to_rect(egui::Rect::from_min_size(ui.cursor().min, size), None);
+            }
             let hint = CONTROLS.iter().find(|c| c.key == "curve").map_or("", |c| t(c.hint));
-            out = crate::app::curve::editor(ui, side, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
+            out = crate::app::curve::editor(ui, size, &curve, hist.as_deref(), &mut self.panel.curve_drag, label, hint).map(|new| (frame.is_some() || !new.is_identity()).then(|| toml::Value::String(new.text())));
         }
         if open || curve.name_of().is_none() {
             self.curve_keeping(ui, &curve);

@@ -36,7 +36,7 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::ArrowRight);
     h.run_steps(1);
     assert_eq!(h.state().selected, Some(1));
-    assert_eq!(h.state().panel.target, Target::Roll);
+    assert_eq!(h.state().panel.target, Target::Frame);
     // Up and Down change no setting: both frames are in one row, they stay.
     assert_eq!(h.state().columns, 2);
     h.key_press(egui::Key::ArrowUp);
@@ -44,7 +44,8 @@ fn keys_adjust_the_active_setting() {
     h.run_steps(2);
     assert_eq!(h.state().selected, Some(1));
     assert_eq!(roll(&h, "contrast"), Some(0.004));
-    // One frame large: its own settings; on the sheet, the roll's again.
+    // One frame large: its own settings; on the sheet, still, until none is
+    // selected.
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert!(h.state().view.open);
@@ -60,7 +61,11 @@ fn keys_adjust_the_active_setting() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(!h.state().view.open);
-    assert_eq!(h.state().panel.target, Target::Roll);
+    assert_eq!(h.state().panel.target, Target::Frame);
+    settle(&mut h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!((h.state().selected, h.state().panel.target), (None, Target::Roll));
     settle(&mut h);
 }
 
@@ -243,13 +248,15 @@ fn more_keys_of_the_roll_screen() {
         assert_eq!(h.state().panel.active, name);
     }
     press(&mut h, egui::Modifiers::NONE, egui::Key::Num2);
+    let n = h.state().frames[0].number;
+    let has = |h: &Harness<'_, App>| h.state().settings.frames.get(&n).is_some_and(|t| t.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::PageUp);
-    assert!(h.state().settings.roll.contains_key("contrast"));
+    assert!(has(&h));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
-    assert!(!h.state().settings.roll.contains_key("contrast"));
+    assert!(!has(&h));
     // Alt+Up moves it too; Up alone is the sheet's.
     press(&mut h, egui::Modifiers::ALT, egui::Key::ArrowUp);
-    assert!(h.state().settings.roll.contains_key("contrast"));
+    assert!(has(&h) && !h.state().settings.roll.contains_key("contrast"));
     press(&mut h, egui::Modifiers::NONE, egui::Key::Backspace);
     // H mirrors the frame, Ctrl+Shift+R gives it the roll's settings back.
     press(&mut h, egui::Modifiers::NONE, egui::Key::H);

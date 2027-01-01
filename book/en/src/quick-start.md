@@ -47,7 +47,7 @@ More strips than the holder takes? Load the next ones and go back to
 
 ## 5. Adjust
 
-What you change on the right applies to the **whole roll**. Start with
+With no frame selected, what you change on the right applies to the **whole roll**. Start with
 **Exposure** and **Contrast**. When one frame needs something else,
 double-click it: it opens large, and the settings are now its own.
 

@@ -97,7 +97,7 @@ précisément, choisissez une résolution plus fine dans **Aperçu à**.
 
 2400 dpi est la valeur par défaut, et une bonne valeur : le V850 distingue
 des détails d'environ 10 µm sur le film. Une résolution plus haute donne des
-fichiers plus gros, remplis surtout de grain. **Échantillons** (`--samples`)
+fichiers plus gros, remplis surtout de grain. **Passes** (`--samples`)
 réduit le bruit propre du scanner, qui ne se voit que dans les zones très
 denses.
 

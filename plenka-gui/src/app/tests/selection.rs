@@ -539,10 +539,19 @@ fn the_settings_go_to_the_frames_selected() {
     h.state_mut().panel.active = "contrast";
     h.get_by_label("r-01.tiff").click();
     h.run_steps(3);
-    assert_eq!(target(&h), Target::Roll);
+    // One frame selected: its own; none, the roll's.
+    assert_eq!(target(&h), Target::Frame);
+    h.get_by_label("Frame 1 alone");
+    let before = h.state().settings.roll.clone();
     press(&mut h, Modifiers::NONE, Key::PageUp);
-    assert!(said(&h).ends_with("(whole roll)") && h.state().settings.frames.is_empty(), "{}", said(&h));
+    assert!(said(&h).ends_with("(frame 1)") && h.state().settings.roll == before, "{}", said(&h));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!((target(&h), h.state().selected), (Target::Roll, None));
+    press(&mut h, Modifiers::NONE, Key::PageUp);
+    assert!(said(&h).ends_with("(whole roll)"), "{}", said(&h));
     let roll = h.state().settings.roll.clone();
+    h.get_by_label("r-01.tiff").click();
+    h.run_steps(3);
     // Three frames: theirs, the roll left alone.
     h.get_by_label("r-03.tiff").click_modifiers(Modifiers::SHIFT);
     h.run_steps(3);
@@ -556,14 +565,14 @@ fn the_settings_go_to_the_frames_selected() {
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!((target(&h), h.state().view.open, h.state().selection().len()), (Target::Frame, true, 4));
     press(&mut h, Modifiers::NONE, Key::Escape);
-    // One, then several again: theirs again.
+    // One, then several again.
     press(&mut h, Modifiers::NONE, Key::Escape);
-    assert_eq!((target(&h), h.state().selection().len()), (Target::Roll, 1));
+    assert_eq!((target(&h), h.state().selection().len()), (Target::Frame, 1));
     press(&mut h, Modifiers::COMMAND, Key::A);
     assert_eq!(target(&h), Target::Frame);
     press(&mut h, Modifiers::NONE, Key::Escape);
-    // The frame view: the frame's, with a tool and after it; the sheet, the
-    // roll's.
+    // The frame view: the frame's, with a tool and after it; on the sheet
+    // still, while it is selected.
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert_eq!(target(&h), Target::Frame);
     for masking in [true, false] {
@@ -571,7 +580,7 @@ fn the_settings_go_to_the_frames_selected() {
         assert_eq!((target(&h), h.state().masking()), (Target::Frame, masking));
     }
     press(&mut h, Modifiers::NONE, Key::Escape);
-    assert_eq!((target(&h), h.state().view.open), (Target::Roll, false));
+    assert_eq!((target(&h), h.state().view.open), (Target::Frame, false));
     // Several, then "Whole roll": none selected, the roll's.
     press(&mut h, Modifiers::COMMAND, Key::A);
     assert_eq!(target(&h), Target::Frame);

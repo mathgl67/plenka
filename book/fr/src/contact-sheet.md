@@ -12,7 +12,7 @@ ranger avec les négatifs.
    numéro, film, appareil, développement… C'est imprimé en haut de la
    planche, et la note d'une vue sous la vue.
 2. À l'étape **Exporter**, cochez **Planche contact (PDF)**. **Libellés**,
-   dessous, est la langue imprimée sur la planche, pas celle de l'interface.
+   dessous, est la langue imprimée sur la planche : d'abord celle de l'interface, puis celle que vous choisissez.
 3. Exportez. La planche est écrite à la racine du dossier du rouleau.
 
 ## En ligne de commande

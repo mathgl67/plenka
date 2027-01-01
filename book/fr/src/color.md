@@ -29,7 +29,7 @@ Cliquez sur la pipette près de **Balance** (ou <kbd>I</kbd> : sur un négatif, 
 troisième, après le noir et le blanc ; sur une diapositive, la seule), puis sur ce
 qui doit être gris dans l'image : une route, une pierre, un nuage, une charte
 grise. La balance qui le rend gris est réglée, sa luminosité gardée, pour tout le
-rouleau quand la pipette est prise sur la [planche](light-table.md), qui revient ensuite, ou pour la
+rouleau quand la pipette est prise sur la [planche](light-table.md) sans vue sélectionnée, ou pour la
 vue quand elle l'est dans les réglages de la vue. Ni les ombres les plus profondes ni une couleur vive ne
 conviennent : plenka le dit et ne change rien.
 

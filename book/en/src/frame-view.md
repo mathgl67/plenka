@@ -24,7 +24,7 @@ it, for a larger frame; <kbd>F7</kbd> hides the side panel too, and
 <kbd>F11</kbd> puts the window full screen.
 
 The settings are then **this frame's alone**, and the panel turns amber. To
-change what every frame shares, go back to the [sheet](settings-panel.md#the-rolls-settings-and-a-frames-own).
+change what every frame shares, go back to the sheet and [select none](settings-panel.md#the-rolls-settings-and-a-frames-own).
 
 ## The tools
 
@@ -58,6 +58,7 @@ negative, each goes back to the positive.
 | – **Dust** (<kbd>D</kbd>) | [what the infrared cleaning repairs](dust.md#see-what-is-repaired) |
 | – **Background** (<kbd>F9</kbd>) | [gray, black or white](#the-background) |
 | – **Compare from here** | [a new "before"](#compare) |
+| the icons (**Actions** in a small window) | turn, mirror, reset, reject or delete the frame, as on the [sheet](light-table.md#several-frames-at-once) |
 
 The [pipette](tone.md#black-and-white-points-the-pipette) also works here.
 

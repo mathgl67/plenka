@@ -648,3 +648,49 @@ fn another_step_puts_the_tool_down() {
     h.run_steps(2);
     assert_eq!((h.state().view.tool, h.state().task), (Tool::None, Task::Export));
 }
+
+/// A frame large is turned, rejected and deleted from the bar, as on the
+/// sheet: by icons, or a menu where there is no room; with a tool in hand it
+/// is only turned.
+#[test]
+fn a_frame_large_has_the_sheet_s_actions() {
+    for (width, menu) in [(1400.0, false), (960.0, true)] {
+        let d = synthetic_roll("view-actions", 2);
+        let mut h = harness_sized(d.clone(), false, egui::vec2(width, 700.0));
+        settle(&mut h);
+        h.state_mut().select(0);
+        go(&mut h, Step::Frame);
+        settle(&mut h);
+        let n = h.state().frames[0].number;
+        // In the menu, its key follows the name.
+        let named = |name: &'static str| By::new().role(Role::Button).predicate(move |n| n.label().is_some_and(|l| l.starts_with(name)));
+        let act = |h: &mut Harness<'_, App>, name: &'static str| {
+            if menu {
+                h.get_by_label("Actions").click();
+                h.run_steps(3);
+            }
+            h.get(named(name)).click();
+            h.run_steps(3);
+        };
+        act(&mut h, "Turn right");
+        assert!(h.state().settings.frames[&n].contains_key("rotate"));
+        act(&mut h, "Reject");
+        assert!(h.state().rejected(0) && h.state().view.open);
+        settle(&mut h);
+        act(&mut h, "No longer rejected");
+        assert!(!h.state().rejected(0));
+        settle(&mut h);
+        act(&mut h, "Delete…");
+        assert_eq!(h.state().delete, [0]);
+        h.state_mut().delete.clear();
+        go(&mut h, Step::Tool(Tool::Crop));
+        settle(&mut h);
+        if menu {
+            h.get_by_label("Actions").click();
+            h.run_steps(3);
+        }
+        assert!(h.get(named("Delete…")).accesskit_node().is_disabled());
+        assert!(!h.get(named("Turn right")).accesskit_node().is_disabled());
+        settle(&mut h);
+    }
+}

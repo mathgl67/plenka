@@ -88,7 +88,7 @@ Dans un outil :
 |---|---|
 | <kbd>O</kbd> | recadrage : le repère suivant (tiers, nombre d'or, spirale, diagonales, grille, aucun), <kbd>Maj</kbd>+<kbd>O</kbd> tourne la spirale ; masques : celui choisi en rouge ; retouche : les contours |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Maj</kbd>+molette | un pinceau ou un trait plus petit, plus grand |
-| <kbd>Haut</kbd>, <kbd>Bas</kbd> | tirage : un pas de pose en plus, plus sombre ; un pas en moins |
+| <kbd>Haut</kbd>, <kbd>Bas</kbd> | tirage : un pas de pose en moins, plus clair ; un pas en plus, plus sombre |
 | <kbd>Page préc.</kbd>, <kbd>Page suiv.</kbd> | tirage : un demi-grade plus dur, plus doux (noir et blanc) |
 | <kbd>X</kbd> | retouche : une autre source |
 | <kbd>P</kbd> | recadrage : [les lignes de la perspective](crop.md#redresser-un-bâtiment), tracées le long de ce qui devrait être vertical ou horizontal |

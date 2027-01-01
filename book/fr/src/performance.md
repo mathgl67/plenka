@@ -29,7 +29,7 @@ autre logiciel, prenez les mêmes réglages dans les deux :
 - Le **nettoyage infrarouge** numérise chaque vue une seconde fois : il
   faut environ deux fois plus de temps. Il est activé par défaut pour le
   film couleur.
-- Les **Échantillons** (`--samples N`) relisent chaque ligne N fois : N
+- Les **Passes** (`--samples N`) relisent chaque ligne N fois : N
   fois plus long.
 - Une **résolution** plus haute lit plus de lignes.
 

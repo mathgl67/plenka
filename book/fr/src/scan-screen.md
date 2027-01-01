@@ -44,7 +44,7 @@ la vue par laquelle ce lot commence.
 | **Format** | le format de vue du film (`135`, `half`, `645`, `6x7`, `4x5`…) ou `auto` : voir [format de vue](scan-rolls.md#vues-qui-se-touchent-vues-vides) |
 
 Seul ce que le scanner sait faire est proposé : sans vitre pour les films (V600,
-OpticFilm, FS4000US), **Film sur** n'est pas affiché, ni **Échantillons** plus bas,
+OpticFilm, FS4000US), **Film sur** n'est pas affiché, ni **Passes** plus bas,
 et **Résolution** donne celles du scanner (OpticFilm, FS4000US).
 
 ## 3. Aperçu
@@ -92,7 +92,7 @@ bord ?), aucune image vue là, ou séparée d'une suite plus longue.
 | | |
 |---|---|
 | **Résolution** | des vues ; 2400 dpi par défaut. Choisissez-la dans la liste, ou **Personnalisé…** pour en taper une autre |
-| **Échantillons** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
+| **Passes** | chaque ligne lue plusieurs fois et moyennée : moins de bruit dans les zones denses, autant de fois plus lent |
 | **Nettoyage infrarouge** | Digital ICE (film couleur et diapositives dans le porte-film ; désactivé pour les autres) |
 
 Dessous, ce qu'ils donnent : la taille des vues en pixels et sur le disque, et,

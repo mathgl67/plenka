@@ -1195,11 +1195,11 @@ impl App {
         }
     }
 
-    /// Whose the settings are: the step says it. The sheet has the roll's, or
-    /// those of several frames selected; a frame large, its own (but while the
-    /// pipette picks there for the roll).
+    /// Whose the settings are: the frames selected have theirs, at every step;
+    /// none selected, the roll's (and while the pipette picks for it on a frame
+    /// large).
     pub(super) fn follow_target(&mut self) {
-        let frames = self.selected.is_some() && (self.view.open || !self.also.is_empty()) && !self.picks_for_the_roll();
+        let frames = self.selected.is_some() && !self.picks_for_the_roll();
         self.panel.target = if frames { Target::Frame } else { Target::Roll };
     }
 

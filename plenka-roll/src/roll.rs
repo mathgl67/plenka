@@ -317,12 +317,16 @@ impl RollFile {
         }
     }
 
+    /// Whether the file says the language, rather than leave the default.
+    pub fn says_lang(&self) -> bool {
+        self.doc.contains_key("lang")
+    }
+
     pub fn set_lang(&mut self, lang: Lang) {
         match lang {
             Lang::Fr => self.put(None, "lang", toml_edit::Value::from("fr")),
-            Lang::En => {
-                self.doc.remove("lang");
-            }
+            // Written too: chosen, not left unsaid.
+            Lang::En => self.put(None, "lang", toml_edit::Value::from("en")),
         }
     }
 
@@ -534,7 +538,7 @@ location = "Col de l'Escrinet"
         assert_eq!(roll.resolved(12).iter().find(|(k, _)| *k == "aperture").map(|(_, v)| v.display()), Some("f/2.8".into()));
         f.set_lang(Lang::En);
         f.set(Some(12), "aperture", "");
-        assert!(!f.to_string().contains("frames") && !f.to_string().contains("lang"));
+        assert!(!f.to_string().contains("frames") && f.to_string().contains("lang = \"en\"") && f.says_lang());
         // A deleted frame's fields go, the others' and the comments stay.
         let mut h = RollFile::parse("# notes\nfilm = \"HP5\"\n\n[frames.2]\nnote = \"a\"\n\n[frames.4]\nnote = \"b\"\n", "r").unwrap();
         h.remove_frame(2);

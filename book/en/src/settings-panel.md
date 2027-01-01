@@ -5,13 +5,16 @@ large](frame-view.md): the histogram, then the settings, by group.
 
 ## The roll's settings and a frame's own
 
-Where you are says whose the settings are, and the panel writes it under its
+The selection says whose the settings are, and the panel writes it under its
 title:
 
-- on the **sheet**, **The whole roll**: what every frame does;
-- with [several frames selected](light-table.md#several-frames-at-once) there, those frames;
-- on a [frame large](frame-view.md), or with a tool, **Frame N alone**: what it
-  does differently.
+- no frame selected, **The whole roll**: what every frame does;
+- a frame selected on the sheet, or [large](frame-view.md), **Frame N alone**: what it
+  does differently;
+- [several frames selected](light-table.md#several-frames-at-once), those frames.
+
+To go back to the whole roll, on the [sheet](light-table.md): **Whole roll** at the top of
+the panel, <kbd>Escape</kbd>, or a click beside the frames.
 
 The panel is amber while they are not the whole roll's. A line under the
 histogram tells, for the roll, the picture's size and the frames with settings of

@@ -963,10 +963,10 @@ impl ScanScreen {
             if self.can().samples {
                 let combo_label = ui.label(tr!("Multisampling"));
                 egui::ComboBox::from_id_salt("samples")
-                    .selected_text(if self.samples == 1 { tr!("off").to_string() } else { format!("{}x", self.samples) })
+                    .selected_text(format!("{}x", self.samples))
                     .show_ui(ui, |ui| {
                         for n in 1..=4u32 {
-                            ui.selectable_value(&mut self.samples, n, if n == 1 { tr!("off").to_string() } else { format!("{n}x") });
+                            ui.selectable_value(&mut self.samples, n, format!("{n}x"));
                         }
                     })
                     .response
@@ -1091,11 +1091,9 @@ impl ScanScreen {
         let now = self.step();
         step_heading(ui, 1, tr!("Roll"), now);
         let Some(there) = self.there() else {
-            // The buttons are in the middle of the window; the next steps wait.
+            // The buttons are in the middle of the window; the next steps come
+            // with the roll.
             ui.label(egui::RichText::new(tr!("Its folder receives the scans.")).weak());
-            for (n, title) in [(2, tr!("Film")), (3, tr!("Preview")), (4, tr!("Frames")), (5, tr!("Scan"))] {
-                step_heading(ui, n, title, now);
-            }
             if let Some(Err(e)) = &self.status {
                 ui.add_space(crate::look::GAP);
                 crate::app::notice::error(ui, e.clone());

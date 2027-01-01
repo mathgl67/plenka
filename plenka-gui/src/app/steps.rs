@@ -174,11 +174,11 @@ impl App {
     /// Whether step `s` can be gone to: a frame to work on, a roll open.
     pub(super) fn can_go(&self, s: Step) -> bool {
         match s {
-            Step::Scan | Step::Sheet => true,
+            Step::Scan => true,
             Step::Frame => self.frame_to_open().is_some(),
             Step::Tool(Tool::Print) => self.frame_to_open().is_some() && !self.is_slide(),
             Step::Tool(_) => self.frame_to_open().is_some(),
-            Step::Information | Step::Export => self.dir.is_some(),
+            Step::Sheet | Step::Information | Step::Export => self.dir.is_some(),
         }
     }
 
@@ -322,7 +322,8 @@ impl App {
     /// Whether the side panel is about frames, not the roll: tinted, then.
     pub(super) fn about_frames(&self) -> bool {
         match self.task {
-            _ if self.selected.is_none() => false,
+            // What is scanned is no frame of the roll yet.
+            _ if self.selected.is_none() || self.screen == Screen::Scan => false,
             Task::Settings => self.panel.target == Target::Frame,
             Task::Information | Task::Export => true,
         }

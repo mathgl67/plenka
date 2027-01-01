@@ -62,8 +62,7 @@ fn moving_a_value_makes_it_the_frame_s() {
     h.run_steps(2);
     assert!(!h.state().settings.frames.contains_key(&2));
     // The roll's automatic exposure: moved, set by hand.
-    go(&mut h, Step::Sheet);
-    h.run_steps(2);
+    to_the_roll(&mut h);
     h.get(exposure()).set_value_accesskit(2.0);
     h.run_steps(2);
     assert_eq!(h.state().settings.roll.get("exposure").and_then(|v| v.as_float()), Some(2.0));
@@ -95,11 +94,12 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     // Picked for the roll: back to the sheet, the roll still edited.
     assert!(!h.state().view.open && h.state().view.picking().is_none());
     assert_eq!((h.state().step(), h.state().panel.target), (Step::Sheet, Target::Roll));
+    assert_eq!(h.state().selected, None);
     h.state_mut().select(0);
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert_eq!((h.state().view.open, h.state().panel.target), (true, Target::Frame));
-    go(&mut h, Step::Sheet);
+    to_the_roll(&mut h);
     settle(&mut h);
     // Picked on frame 2, for it: the densities where it was clicked, the
     // scene brighter (thinner) to the left.
@@ -119,7 +119,10 @@ fn points_by_hand_picked_and_a_curve_drawn() {
     // dragged up.
     h.get_by_label("Graph").click();
     h.run_steps(2);
+    h.run_steps(20);
     let r = h.get(By::new().label("Curve")).rect();
+    // Unfolded, it is seen whole, over the foot of the panel.
+    assert!(r.bottom() < h.get_by_label("In the guide").rect().top(), "{r:?}");
     drag(&mut h, r.center(), egui::pos2(r.center().x, r.top() + 0.25 * r.height()));
     let curve = plenka_filmscan::curve::Curve::parse(roll(&h, "curve").expect("drawn").as_str().unwrap()).unwrap();
     assert!(curve.points().len() == 3 && (curve.points()[1].0 - 0.5).abs() < 0.02 && (curve.points()[1].1 - 0.75).abs() < 0.02, "{curve:?}");
@@ -192,8 +195,7 @@ fn curve_presets_and_the_points_slider() {
     assert!(plenka_roll::curves::CurvePresets::load(&file).unwrap().list.is_empty());
     // The roll's white point by its slider: set by hand, the channels
     // moved alike.
-    go(&mut h, Step::Sheet);
-    h.run_steps(2);
+    to_the_roll(&mut h);
     let ends = h.state().work.analysis.as_ref().unwrap().analysis.ends.clone();
     h.get(By::new().role(Role::Slider).label("White point")).set_value_accesskit(2.0);
     h.run_steps(2);
@@ -367,7 +369,7 @@ fn every_kind_of_control_and_the_export_choices() {
     assert_eq!(h.state().resolved.as_ref().unwrap().roll.export, ["jpeg"]);
     h.get_by_label("Contact sheet (PDF)").click();
     h.run_steps(2);
-    h.get(By::new().role(Role::CheckBox).label("Per strip").include_labels()).click();
+    h.get(By::new().role(Role::CheckBox).label("Frames per strip").include_labels()).click();
     h.run_steps(2);
     pick(&mut h, "Strips", "upside down");
     let r = h.state().resolved.as_ref().unwrap().roll.clone();
@@ -404,8 +406,7 @@ fn every_kind_of_control_and_the_export_choices() {
     assert!(h.query_all_by_label("Sharpen µm").next().is_some());
 
     // A slide: its own controls.
-    go(&mut h, Step::Sheet);
-    h.run_steps(2);
+    to_the_roll(&mut h);
     pick(&mut h, "Film", "slide");
     assert_eq!(roll(&h, "film"), Some("\"slide\"".into()));
     assert!(h.query_by_label("Film base").is_none());
@@ -742,8 +743,8 @@ fn only_the_settings_changed() {
     h.get_by_label("reset Grain").click();
     h.run_steps(3);
     h.get_by_label_contains("Nothing of its own");
-    go(&mut h, Step::Sheet);
-    h.run_steps(3);
+    to_the_roll(&mut h);
+    h.run_steps(1);
     assert!(slider(&h, "White clip %").is_some() && slider(&h, "Contrast").is_none());
     // The keys move to one not shown.
     h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowRight);

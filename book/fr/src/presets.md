@@ -6,8 +6,8 @@ laisse les autres : un préréglage de contraste et un de grain vont ensemble.
 
 ## S'en servir
 
-1. Allez là où se règle ce à quoi il est destiné : la **planche** pour tout le
-   rouleau, ou pour les vues qui y sont sélectionnées ; **Vue** pour une seule.
+1. Allez là où se règle ce à quoi il est destiné : la **planche**, pour les
+   vues qui y sont sélectionnées, ou pour tout le rouleau sans sélection ; **Vue** pour une seule.
 2. **Préréglages**, puis son nom. Ce qu'il contient s'affiche sous le pointeur ;
    la première ligne du menu dit ce qu'il va changer.
 

@@ -49,7 +49,7 @@ déjà là.
 
 ## 5. Régler
 
-Ce que vous changez à droite s'applique au **rouleau entier**. Commencez
+Sans vue sélectionnée, ce que vous changez à droite s'applique au **rouleau entier**. Commencez
 par **Exposition** et **Contraste**. Quand une vue demande autre chose,
 double-cliquez dessus : elle s'ouvre en grand, et les réglages sont alors les
 siens.

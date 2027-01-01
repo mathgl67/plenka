@@ -63,7 +63,7 @@ rouleau, une petite part de ses pixels écrêtée (**Écrêtage noir %**,
    sans détail, un mur blanc). Les densités du film à cet endroit, sur 0,3 mm,
    deviennent le point. <kbd>Échap</kbd> repose la pipette sans rien changer.
 
-Prise sur la planche, qui revient ensuite, la pipette règle tout le rouleau ;
+Prise sur la planche sans vue sélectionnée, la pipette règle tout le rouleau, et la planche revient ensuite ;
 prise dans les réglages d'une vue, cette vue. Sur un film couleur, le point est
 aussi rendu neutre : un mur gris pris comme blanc sort sans dominante.
 

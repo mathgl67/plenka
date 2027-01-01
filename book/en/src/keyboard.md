@@ -87,7 +87,7 @@ In a tool:
 |---|---|
 | <kbd>O</kbd> | cropping: the next guide (thirds, golden ratio, spiral, diagonals, grid, none), <kbd>Shift</kbd>+<kbd>O</kbd> turns the spiral; masks: the chosen one in red; retouching: the outlines |
 | <kbd>[</kbd> <kbd>]</kbd>, <kbd>Shift</kbd>+wheel | a smaller, a larger brush or stroke |
-| <kbd>Up</kbd>, <kbd>Down</kbd> | print: a step more exposure, darker; a step less |
+| <kbd>Up</kbd>, <kbd>Down</kbd> | print: a step less exposure, lighter; a step more, darker |
 | <kbd>Page Up</kbd>, <kbd>Page Down</kbd> | print: half a grade harder, softer (black and white) |
 | <kbd>X</kbd> | retouching: another source |
 | <kbd>P</kbd> | cropping: [the perspective's lines](crop.md#straighten-a-building), drawn along what should be upright or level |
