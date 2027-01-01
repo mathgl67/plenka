@@ -41,9 +41,10 @@ The guide's page "Test your camera", its commands one after the other.
 - [ ] **Turn the preview** (R), then scan the frames: they are the ones outlined, numbered as
       usual.
 - [ ] **Even out** (Égaliser les vues) on a color roll: the default, 0.5, suits.
-- [ ] The USB reads and writes were moved to one place on 2027-01-01: `plenka info`, a preview
-      and a frame on the V850 with `PLENKA_TRACE=1`, then on the V600, the Canon or a Plustek at
-      hand.
+- [ ] The USB reads and writes were moved to one place on 2027-01-01. On the V850:
+      `PLENKA_TRACE=1 target/release/plenka info`, then, from `PLENKA_TRACE=1
+      target/release/plenka-gui`, a preview of the holder and one frame scanned. The same on the
+      V600, the Canon or a Plustek at hand.
 - [ ] Two scanners connected: the one chosen makes the preview and the frames.
 - [x] A scan from the Flatpak (told on 2026-12-31).
 - [ ] A Canon FS4000US: the preview of the **xpan** format has no black line across the
