@@ -174,6 +174,32 @@ fn described(r: &mut Reader) -> Result<(u16, Described)> {
     Ok((property, d))
 }
 
+/// Where the lengths are in the rest of a setting that is no number, `r`: each is told by how
+/// far it is from the end, and its bytes.
+fn lengths(r: &mut Reader, kind: u16, tell: &mut dyn FnMut(usize, usize)) -> Result<()> {
+    let of_value = if kind == 0xFFFF { 1 } else if kind & 0x4000 != 0 { 4 } else { 0 };
+    let values = |r: &mut Reader, n: u16, tell: &mut dyn FnMut(usize, usize)| {
+        (0..n).try_for_each(|_| {
+            tell(r.0.len(), of_value);
+            value(r, kind).map(drop)
+        })
+    };
+    values(r, 2, tell)?;
+    tell(r.0.len(), 1);
+    match r.u8()? {
+        1 => values(r, 3, tell),
+        2 => {
+            while !r.0.is_empty() {
+                tell(r.0.len(), 2);
+                let n = r.u16()?;
+                values(r, n, tell)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The answer that has all the settings, without the texts nor the lists of values that are
 /// not one number, zeros in their place. For a recording.
 pub(super) fn without_names(data: &[u8]) -> Vec<u8> {
@@ -191,28 +217,10 @@ pub(super) fn without_names(data: &[u8]) -> Vec<u8> {
             kept[from..to].copy_from_slice(&data[from..to]);
         } else {
             // Its lengths, without which the next one is not found.
-            let mut r = Reader(&data[from + 6..to]);
-            let mut lengths = |times: usize| {
-                for _ in 0..times {
-                    let at = to - r.0.len();
-                    let n = if kind == 0xFFFF { 1 } else { 4 };
-                    if value(&mut r, kind).is_err() {
-                        return;
-                    }
-                    if kind == 0xFFFF || kind & 0x4000 != 0 {
-                        kept[at..at + n].copy_from_slice(&data[at..at + n]);
-                    }
-                }
-            };
-            lengths(2);
-            let form = to - r.0.len();
-            if let Some(&f) = data[..to].get(form) {
-                kept[form] = f;
-                // A text with choices: they are not shown, nor is what follows.
-                if f != 0 {
-                    return kept;
-                }
-            }
+            let _ = lengths(&mut Reader(&data[from + 6..to]), kind, &mut |at, n| {
+                let at = to - at;
+                kept[at..at + n].copy_from_slice(&data[at..at + n]);
+            });
         }
         rest = &data[to..];
     }
@@ -839,6 +847,16 @@ mod tests {
     }
 
     #[test]
+    fn a_live_view_that_never_comes_leaves_the_rest() {
+        let mut c = Sony::open(SonyCamera::with(|c| c.asleep = u32::MAX)).unwrap();
+        assert!(matches!(c.live_view(true), Err(Error::Refused { code: 0xA102, .. })));
+        c.shoot().unwrap();
+        assert_eq!(c.arrived().unwrap().len(), 2);
+        c.close().unwrap();
+        assert_eq!(c.ptp.bus.settings, SonyCamera::default().settings);
+    }
+
+    #[test]
     fn a_mode_refused_is_told() {
         let mut c = Sony::open(SonyCamera::with(|c| c.dial_decides = true)).unwrap();
         c.take_control().unwrap();
@@ -926,5 +944,12 @@ mod tests {
             std::iter::from_fn(|| described(&mut r).ok()).collect::<Vec<_>>()
         };
         assert_eq!(read(&all), read(&kept));
+        // One with choices, twice as the newest have them, then a number.
+        let word = |t: &str| [&[t.len() as u8][..], &t.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()].concat();
+        let list = [&[2, 0][..], &word("Camille"), &word("Dominique")].concat();
+        let all = [&[0; 8][..], &[2, 0xD4, 0xFF, 0xFF, 1, 1], &word(""), &word("Camille"), &[2], &list, &list, &[4, 0xD4, 2, 0, 0, 1, 0, 9, 0]].concat();
+        let kept = without_names(&all);
+        assert!(!kept.contains(&b'C') && !kept.contains(&b'D'));
+        assert_eq!((read(&all), read(&kept).len()), (read(&kept), 2));
     }
 }

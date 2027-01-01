@@ -47,7 +47,7 @@ pub struct SonyCamera {
     pub wire: Wire,
     connected: Vec<u32>,
     /// The live views asked before the first comes.
-    asleep: u32,
+    pub asleep: u32,
     taken: u32,
 }
 

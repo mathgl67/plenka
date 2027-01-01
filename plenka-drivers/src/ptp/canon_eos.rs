@@ -768,6 +768,16 @@ mod tests {
     }
 
     #[test]
+    fn a_live_view_that_never_comes_leaves_the_rest() {
+        let mut c = CanonEos::open(EosCamera::with(|c| c.refuse = Some((GET_LIVE_VIEW, 0x0020_0000, NOT_READY)))).unwrap();
+        assert!(matches!(c.live_view(true), Err(Error::Refused { code: NOT_READY, .. })));
+        c.shoot().unwrap();
+        assert_eq!(c.arrived().unwrap().len(), 2);
+        c.close().unwrap();
+        assert_eq!(c.ptp.bus.settings, EosCamera::default().settings);
+    }
+
+    #[test]
     fn a_change_without_an_answer_is_put_back() {
         let mut c = CanonEos::open(EosCamera::with(|c| c.silent = true)).unwrap();
         assert!(matches!(c.to_memory(), Err(Error::Timeout)));
