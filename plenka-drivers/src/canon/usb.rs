@@ -4,9 +4,9 @@
 //! SCSI commands over USB, Canon's way: the operation code in a vendor
 //! control transfer, its parameters as the data, the image by the bulk pipe.
 
-use crate::transport::{hex, Trace};
+use crate::transport::{hex, pipe, Trace};
 use crate::{Error, Result};
-use nusb::transfer::{Buffer, Bulk, ControlIn, ControlOut, ControlType, In, Recipient};
+use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, In, Recipient};
 use nusb::{Endpoint, MaybeFuture};
 use std::time::Duration;
 
@@ -78,18 +78,7 @@ impl Wire for UsbWire {
     }
 
     fn read(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
-        let packet = self.image.max_packet_size().max(1);
-        let mut left = len;
-        while left > 0 {
-            let c = self.image.transfer_blocking(Buffer::new(left.next_multiple_of(packet)), IMAGE_TIMEOUT);
-            c.status.map_err(Error::from)?;
-            if c.actual_len == 0 || c.actual_len > left {
-                return Err(Error::Protocol(format!("{} bytes of image data where {left} of {len} were left", c.actual_len)));
-            }
-            into.extend_from_slice(&c.buffer[..c.actual_len]);
-            left -= c.actual_len;
-        }
-        Ok(())
+        pipe::read_image(&mut self.image, len, usize::MAX, IMAGE_TIMEOUT, into)
     }
 }
 
@@ -143,5 +132,56 @@ impl<W: Wire> Wire for Trace<W> {
 
     fn now(&self) -> Duration {
         self.0.now()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::log::ExchangeLog;
+
+    /// Unplugged: nothing goes through.
+    struct Gone(Duration);
+
+    impl Wire for Gone {
+        fn send(&mut self, _: u8, _: &[u8]) -> Result<()> {
+            Err(Error::Timeout)
+        }
+        fn ask(&mut self, _: u8, _: u8, _: usize) -> Result<Vec<u8>> {
+            Err(Error::Timeout)
+        }
+        fn read(&mut self, _: usize, _: &mut Vec<u8>) -> Result<()> {
+            Err(Error::Timeout)
+        }
+        fn sleep(&mut self, time: Duration) {
+            self.0 += time;
+        }
+        fn now(&self) -> Duration {
+            self.0
+        }
+    }
+
+    #[test]
+    fn errors_are_passed_on_and_logged() {
+        fn all(wire: &mut impl Wire) {
+            assert!(matches!(wire.send(0x1b, &[1]), Err(Error::Timeout)));
+            assert!(matches!(wire.ask(0x12, 1, 4), Err(Error::Timeout)));
+            assert!(matches!(wire.read(600, &mut Vec::new()), Err(Error::Timeout)));
+            wire.sleep(Duration::from_secs(2));
+            assert_eq!(wire.now(), Duration::from_secs(2));
+        }
+        let log = ExchangeLog::default();
+        all(&mut log.record("an FS4000US", Gone(Duration::ZERO)));
+        all(&mut Trace(Gone(Duration::ZERO)));
+        all(&mut (Box::new(Gone(Duration::ZERO)) as Box<dyn Wire>));
+        let text = log.text();
+        for part in ["> 1b 01", "> error: ", "< 12 01 error: ", "< error, 600 bytes asked: "] {
+            assert!(text.contains(part), "{part} in\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_command_of_a_byte_has_its_own_request() {
+        assert_eq!([0, 1, 2, 72].map(request), [4, 0x0c, 4, 4]);
     }
 }

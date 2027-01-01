@@ -4,9 +4,9 @@
 //! The transfers an OpticFilm takes: control transfers for its registers,
 //! bulk ones for tables and image, one interrupt byte for its buttons.
 
-use crate::transport::{hex, Trace};
+use crate::transport::{hex, pipe, Trace};
 use crate::{Error, Result};
-use nusb::transfer::{Buffer, Bulk, ControlIn, ControlOut, ControlType, In, Interrupt, Out, Recipient, TransferError};
+use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, In, Interrupt, Out, Recipient};
 use nusb::{Endpoint, MaybeFuture};
 use std::time::{Duration, Instant};
 
@@ -84,37 +84,15 @@ impl Bus for UsbBus {
     }
 
     fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
-        let c = self.bulk_out.transfer_blocking(data.to_vec().into(), BULK_TIMEOUT);
-        c.status.map_err(Error::from)?;
-        if c.actual_len != data.len() {
-            return Err(Error::Protocol(format!("short write: {} of {} bytes", c.actual_len, data.len())));
-        }
-        Ok(())
+        pipe::write(&mut self.bulk_out, data, BULK_TIMEOUT)
     }
 
     fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
-        let packet = self.bulk_in.max_packet_size().max(1);
-        let mut left = len;
-        while left > 0 {
-            let c = self.bulk_in.transfer_blocking(Buffer::new(left.min(CHUNK).next_multiple_of(packet)), BULK_TIMEOUT);
-            c.status.map_err(Error::from)?;
-            if c.actual_len == 0 || c.actual_len > left {
-                return Err(Error::Protocol(format!("{} bytes of image data where {left} of {len} were left", c.actual_len)));
-            }
-            into.extend_from_slice(&c.buffer[..c.actual_len]);
-            left -= c.actual_len;
-        }
-        Ok(())
+        pipe::read_image(&mut self.bulk_in, len, CHUNK, BULK_TIMEOUT, into)
     }
 
     fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
-        let packet = self.interrupt.max_packet_size().max(1);
-        let c = self.interrupt.transfer_blocking(Buffer::new(packet), timeout);
-        match c.status {
-            Ok(()) => Ok(c.buffer[..c.actual_len].first().copied()),
-            Err(TransferError::Cancelled) => Ok(None),
-            Err(e) => Err(e.into()),
-        }
+        Ok(pipe::read_packet(&mut self.interrupt, timeout)?.first().copied())
     }
 
     fn now(&self) -> Duration {
@@ -193,5 +171,107 @@ impl<B: Bus> Bus for Trace<B> {
 
     fn now(&self) -> Duration {
         self.0.now()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::log::ExchangeLog;
+    use nusb::transfer::TransferError;
+
+    /// A bus that keeps what it is told, and answers the same each time.
+    #[derive(Default)]
+    struct Told {
+        calls: Vec<String>,
+        slept: Duration,
+        unplugged: bool,
+    }
+
+    impl Told {
+        fn said<T>(&mut self, call: String, answer: T) -> Result<T> {
+            self.calls.push(call);
+            if self.unplugged { Err(Error::Transfer(TransferError::Disconnected)) } else { Ok(answer) }
+        }
+    }
+
+    impl Bus for Told {
+        fn control_out(&mut self, value: u16, index: u16, data: &[u8]) -> Result<()> {
+            self.said(format!("out {value:x} {index:x} {data:x?}"), ())
+        }
+        fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
+            self.said(format!("in {value:x} {index:x}"), vec![0x5A; len])
+        }
+        fn bulk_out(&mut self, data: &[u8]) -> Result<()> {
+            self.said(format!("bulk {}", data.len()), ())
+        }
+        fn bulk_in(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+            into.extend(vec![0xC3; len]);
+            self.said(format!("image {len}"), ())
+        }
+        fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
+            self.said(format!("byte {}", timeout.as_millis()), (!timeout.is_zero()).then_some(8))
+        }
+        fn sleep(&mut self, time: Duration) {
+            self.slept += time;
+        }
+        fn now(&self) -> Duration {
+            self.slept
+        }
+    }
+
+    /// Every transfer once; the answers, or how many failed.
+    fn every_transfer(bus: &mut impl Bus) -> (Vec<u8>, usize) {
+        let (mut got, mut image, mut failed) = (Vec::new(), vec![1], 0);
+        let mut count = |r: Result<()>| failed += r.is_err() as usize;
+        count(bus.control_out(0x83, 0, &[1, 2]));
+        count(bus.control_in(0x8E, 0x22, 2).map(|d| got.extend(d)));
+        count(bus.bulk_out(&[0xEE; 300]));
+        count(bus.bulk_in(200, &mut image));
+        count(bus.interrupt(Duration::from_millis(20)).map(|b| got.extend(b)));
+        count(bus.interrupt(Duration::ZERO).map(|b| got.extend(b)));
+        bus.sleep(Duration::from_secs(3));
+        assert_eq!((image.len(), image[0], bus.now()), (201, 1, Duration::from_secs(3)));
+        (got, failed)
+    }
+
+    #[test]
+    fn traced_or_logged_the_transfers_are_the_same() {
+        let mut bare = Told::default();
+        assert_eq!(every_transfer(&mut bare), (vec![0x5A, 0x5A, 8], 0));
+        let log = ExchangeLog::default();
+        let mut logged = log.record("an OpticFilm", Told::default());
+        assert_eq!(every_transfer(&mut logged), (vec![0x5A, 0x5A, 8], 0));
+        assert_eq!(logged.into_inner().calls, bare.calls);
+        let mut traced = Trace(Told::default());
+        assert_eq!(every_transfer(&mut traced), (vec![0x5A, 0x5A, 8], 0));
+        assert_eq!(traced.0.calls, bare.calls);
+        let mut boxed: Box<dyn Bus> = Box::new(Told::default());
+        assert_eq!(every_transfer(&mut boxed), (vec![0x5A, 0x5A, 8], 0));
+        let text = log.text();
+        for part in ["> 0083 0000 01 02", "< 008e 0022 5a 5a", "> 300 bytes", "< 200 bytes", "< interrupt 08"] {
+            assert!(text.contains(part), "{part} in\n{text}");
+        }
+        assert!(!text.contains("c3") && !text.contains("ee ee"), "the image and the tables by their length\n{text}");
+    }
+
+    #[test]
+    fn errors_are_passed_on_and_logged() {
+        let unplugged = || Told { unplugged: true, ..Default::default() };
+        let log = ExchangeLog::default();
+        assert_eq!(every_transfer(&mut log.record("an OpticFilm", unplugged())), (vec![], 6));
+        assert_eq!(every_transfer(&mut Trace(unplugged())), (vec![], 6));
+        let text = log.text();
+        for part in ["> error: USB transfer failed", "< 008e 0022 error: ", "< error, 200 bytes asked: ", "< interrupt error: "] {
+            assert!(text.contains(part), "{part} in\n{text}");
+        }
+    }
+
+    #[test]
+    fn the_requests_of_an_8300i_are_others() {
+        assert_eq!(request(super::super::PID_8300I, 0x183, 0), 0x04, "a register");
+        assert_eq!(request(super::super::PID_8300I, 0x8E, 0x0122), 0x04, "a register read");
+        assert_eq!(request(super::super::PID_8300I, 0x8E, 0x21), 0x0C);
+        assert_eq!([0x83, 0x8E].map(|v| request(0x1422, v, 0x22)), [0xA0; 2]);
     }
 }

@@ -7,6 +7,9 @@ repository's `CLAUDE.md`.
   - The `Transport` trait, and `Drain` (discard input, timeouts) for
     `esci::resync`.
   - `UsbTransport` (nusb), with `drain` and `reset`.
+  - `pipe` (`transport/pipe.rs`): what every driver does with USB endpoints
+    (stalls, short writes, images in parts, which interface), behind the trait
+    `Pipe`, which the tests script.
   - `Trace`, a logging wrapper.
   - `mock` (`transport/mock.rs`), the scripted transport used by
     tests (`Unsolicited` bytes for `drain`, `Silence` for a timeout).
