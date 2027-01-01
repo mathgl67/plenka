@@ -23,7 +23,7 @@ Other Epson models are known to the code (`plenka models`) but untested.
 If you own one, a report is welcome: [Test your scanner](testing.md) says
 what to do, step by step.
 A model plenka does not know at all can be added from recordings of
-Epson's program: see [Getting your scanner supported](new-scanner.md).
+a program that drives it, the maker's or VueScan: see [Getting your scanner supported](new-scanner.md).
 
 ## The Perfection V600
 

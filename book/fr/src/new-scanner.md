@@ -1,9 +1,10 @@
 # Faire prendre en charge votre scanner
 
-plenka parle à un scanner comme le fait le programme d'Epson. Pour un
-modèle qu'il ne connaît pas encore, c'est un enregistrement de ce que le
-programme d'Epson dit au scanner pendant qu'il numérise qui permet à
-plenka de l'apprendre. Le Perfection V600 a été ajouté ainsi.
+plenka parle à un scanner comme le fait le programme de son fabricant. Pour
+un modèle qu'il ne connaît pas encore, c'est un enregistrement de ce qu'un
+programme qui marche dit au scanner pendant qu'il numérise qui permet à
+plenka de l'apprendre. Le Perfection V600 d'Epson, un scanner à plat, et le
+FS4000US de Canon, un scanner de film, ont été ajoutés ainsi.
 
 Si votre scanner est déjà dans la liste de [Tester votre
 scanner](testing.md), suivez plutôt cette page-là : elle est plus courte.
@@ -15,41 +16,63 @@ USB, et vous numérisez comme d'habitude. Comptez environ une heure. Les
 enregistrements ne changent rien sur votre ordinateur ni sur votre
 scanner.
 
+**De quelle sorte est le vôtre ?** Les enregistrements à faire ne sont pas
+les mêmes :
+
+- un **scanner à plat** a une vitre : le film y est posé dans un porte-film,
+  et vous tracez le cadre voulu n'importe où sur l'aperçu ;
+- un **scanner de film** n'a pas de vitre : il avale une bande ou des
+  diapositives, souvent dans un porte-film qu'il déplace lui-même, et
+  numérise une vue à la fois.
+
 ## 1. D'abord, ouvrir un ticket
 
 Certains modèles n'ont besoin que d'une ligne ajoutée à plenka, sans
 enregistrement. Avant d'y passer une heure, demandez :
 
 1. Trouvez l'identifiant USB de votre scanner. Ce sont deux groupes de
-   quatre caractères, le premier étant `04b8` pour Epson :
+   quatre caractères, le premier étant celui du fabricant : `04b8` pour
+   Epson, `04a9` pour Canon, `07b3` pour Plustek :
    - avec plenka : lancez `plenka list`, qui affiche par exemple
      `04b8:013a@2  bus 3 addr 8  unknown (EPSON Scanner)` ;
-   - sous Linux sans plenka : `lsusb`, la ligne « Seiko Epson » ;
+   - sous Linux sans plenka : `lsusb`, la ligne au nom du fabricant
+     (« Seiko Epson » pour Epson) ;
    - sous Windows sans plenka : Gestionnaire de périphériques, le scanner
      (sous « Périphériques d'images »), Propriétés → Détails → ID du
      matériel : `VID_04B8&PID_013A` donne `04b8:013a`.
 2. Ouvrez un ticket sur <https://github.com/mathgl67/plenka/issues/new/choose>
-   avec le modèle « A new scanner » : votre modèle, son identifiant, le
-   système de votre ordinateur.
+   avec le modèle « A new scanner » : votre modèle, son identifiant, s'il
+   est à plat ou de film, le système de votre ordinateur.
+
+plenka ne pilote les scanners que par USB : si le vôtre a aussi une prise SCSI
+ou FireWire, utilisez la prise USB, pour les enregistrements aussi.
 
 La réponse dira si des enregistrements sont nécessaires. Si oui,
 continuez.
 
 ## 2. Avant d'enregistrer
 
-- **Le programme d'Epson** doit fonctionner avec votre scanner sur cet
-  ordinateur : Epson Scan ou Epson Scan 2 sous Windows ; Epson Scan 2
-  sous Linux (à télécharger sur le site d'assistance d'Epson pour votre
-  modèle, avec son « non-free plugin » si le site en propose un). Des
-  enregistrements de VueScan aident aussi, comme seconde source.
+- **Un programme qui marche avec votre scanner** sur cet ordinateur ; la suite
+  de la page l'appelle « le programme de numérisation ».
+  - Epson : Epson Scan ou Epson Scan 2 sous Windows ; Epson Scan 2 sous
+    Linux (à télécharger sur le site d'assistance d'Epson pour votre modèle,
+    avec son « non-free plugin » si le site en propose un). Des
+    enregistrements de VueScan aident aussi, comme seconde source.
+  - Un autre fabricant : son propre programme, s'il tourne encore. Ceux des
+    scanners de film anciens ne tournent souvent plus sur un système récent :
+    VueScan seul suffit, comme pour le FS4000US.
 - **Sous Windows, si vous avez installé WinUSB pour plenka avec Zadig**,
-  le programme d'Epson ne voit plus le scanner. Rendez-lui son pilote :
+  le programme de numérisation ne voit plus le scanner. Rendez-lui son pilote :
   Gestionnaire de périphériques, le scanner, Désinstaller l'appareil,
   cochez « Supprimer le pilote », puis débranchez le scanner et
   rebranchez-le.
 - **Une bande de négatifs couleur** dans le porte-film 35 mm, celui que
   vous utilisez. Six vues, c'est le mieux : le haut et le bas du
-  porte-film servent.
+  porte-film servent. Choisissez des vues faciles à distinguer.
+- **Un scanner de film en bon état.** Numérisez une fois toute la bande sans
+  enregistrer, et regardez les images : un porte-film qui glisse ou qui
+  accroche donne des enregistrements trompeurs. Si c'est le cas, dites-le
+  d'abord dans le ticket.
 - **Fermez les autres programmes de numérisation.** Un seul programme à
   la fois peut utiliser le scanner.
 - **Un dossier** pour les enregistrements, par exemple
@@ -83,17 +106,17 @@ continuez.
      grande valeur proposée (au moins 1048576) ;
    - cliquez sur **Start**. Wireshark affiche maintenant une ligne par
      message.
-4. Faites avec le programme d'Epson ce que demande la liste de la
+4. Faites avec le programme de numérisation ce que demande la liste de la
    section 6.
-5. Attendez une dizaine de secondes après que le chariot du scanner est
-   revenu et s'est tu, puis cliquez sur le carré rouge (arrêt) de
+5. Attendez une dizaine de secondes après que le scanner a fini de bouger
+   et s'est tu, puis cliquez sur le carré rouge (arrêt) de
    Wireshark.
 6. **Fichier → Enregistrer sous** (File → Save As), dans votre dossier,
    type « pcapng », au nom de la ligne de la liste :
    `a1-cold-start.pcapng`.
 
 USBPcap n'a pas encore été essayé avec les outils de plenka : faites le
-premier enregistrement (A1), envoyez-le seul et attendez la réponse
+premier enregistrement (A1 ou F1), envoyez-le seul et attendez la réponse
 avant les autres.
 
 ## 4. Enregistrer sous Linux, avec la fenêtre de Wireshark
@@ -129,10 +152,10 @@ sudo setfacl -m u:$USER:r /dev/usbmon*
    (`8`).
 2. Ouvrez Wireshark et double-cliquez sur **usbmon3** (le numéro du
    bus). Il enregistre tout ce qui passe sur ce bus.
-3. Faites avec le programme d'Epson ce que demande la liste de la
+3. Faites avec le programme de numérisation ce que demande la liste de la
    section 6.
-4. Attendez une dizaine de secondes après que le chariot du scanner est
-   revenu et s'est tu, puis cliquez sur le carré rouge (arrêt).
+4. Attendez une dizaine de secondes après que le scanner a fini de bouger
+   et s'est tu, puis cliquez sur le carré rouge (arrêt).
 5. **Ne garder que le scanner.** Relancez `lsusb` : le numéro de
    l'appareil change quand le scanner est branché ou redémarre. Dans la
    barre de filtre en haut de Wireshark, tapez `usb.device_address == 8`
@@ -175,11 +198,21 @@ V600 ; USBPcap, sous Windows, les garde entiers.
 
 ## 6. Quoi enregistrer
 
-Un fichier par ligne. Tous sauf le premier partent de la même
-**numérisation de référence** et ne changent qu'une chose, pour que
-chaque différence se voie :
+Un fichier par ligne de la liste de votre sorte de scanner. Avant chacun,
+lancez l'enregistrement ; après, arrêtez et enregistrez.
 
-> Dans le programme d'Epson, mode professionnel, porte-film, négatif
+Pour chaque fichier, notez dans un fichier texte `notes.txt` : le
+programme et sa version, la résolution, quelle vue ou où était le cadre, le
+film, le porte-film, ce qui sortait de l'ordinaire (un bruit, une erreur).
+Enregistrez les images numérisées en TIFF 48 bits (16 bits en niveaux de
+gris) dans le même dossier : elles sont comparées à ce que lit plenka.
+
+### Un scanner à plat
+
+Tous sauf le premier partent de la même **numérisation de référence** et ne
+changent qu'une chose, pour que chaque différence se voie :
+
+> Dans le programme de numérisation, mode professionnel, porte-film, négatif
 > couleur, couleur 48 bits, toutes les corrections désactivées (Digital
 > ICE, suppression de la poussière, netteté, restauration des couleurs,
 > correction du contre-jour). Un aperçu, puis un cadre d'une vue 35 mm
@@ -187,13 +220,11 @@ chaque différence se voie :
 > résolution que votre scanner propose pour le film, si elle est
 > inférieure).
 
-Avant chacun, lancez l'enregistrement ; après, arrêtez et enregistrez.
-
 **A. Mouvements**
 
 - **A1** Démarrage à froid : le câble d'alimentation du scanner
   débranché 10 secondes ; lancez l'enregistrement, rebranchez, allumez,
-  ouvrez le programme d'Epson, un aperçu, fermez le programme.
+  ouvrez le programme de numérisation, un aperçu, fermez le programme.
 - **A2** La numérisation de référence.
 - **A3** A2 à nouveau, sans rien changer.
 - **A4** A2, le cadre tout en haut de la zone de film du porte-film.
@@ -223,16 +254,74 @@ le capot).
 **Si le temps manque :** A1 à A9, C3, C4 et la résolution que vous
 utilisez le plus.
 
-Pour chaque fichier, notez dans un fichier texte `notes.txt` : le
-programme et sa version, la résolution, où était le cadre, le film, le
-porte-film, ce qui sortait de l'ordinaire (un bruit, une erreur).
-Enregistrez les images numérisées en TIFF 48 bits (16 bits pour C2) dans
-le même dossier : elles sont comparées à ce que lit plenka.
+### Un scanner de film
+
+Ici, le cadre compte peu : le scanner va à une vue et la lit. Ce que plenka
+doit apprendre, c'est la place de chaque vue, la mise au point, la lumière,
+l'infrarouge et les porte-films. La **numérisation de référence** :
+
+> Dans le programme de numérisation, négatif couleur, couleur 48 bits, toutes
+> les corrections désactivées (nettoyage infrarouge, suppression de la
+> poussière, netteté, restauration des couleurs), mise au point automatique.
+> La première vue de la bande, entière, à 2000 dpi ou à la résolution la plus
+> proche que propose votre scanner.
+
+Entre deux enregistrements, faites sortir le porte-film avec la commande
+d'éjection du programme et remettez-le, sauf si la ligne dit autre chose :
+chacun part ainsi du même endroit.
+
+**F. Mouvements et porte-film**
+
+- **F1** Démarrage à froid : le scanner éteint, le porte-film dehors ; lancez
+  l'enregistrement, allumez, ouvrez le programme de numérisation, mettez le
+  porte-film quand le scanner s'est tu, un aperçu de la première vue, éjectez
+  le porte-film, fermez le programme.
+- **F2** Un aperçu de la première vue, puis la numérisation de référence.
+- **F3** La numérisation de référence à nouveau, sans aperçu.
+- **F4** Un aperçu de chaque vue de la bande, une par une, dans l'ordre, de la
+  première à la dernière. Si le programme ne fait que l'aperçu de toutes à la
+  fois, faites ainsi et notez-le.
+- **F5** La dernière vue, numérisée comme la référence.
+- **F6** Aller et retour : un aperçu de la dernière vue, de la première, puis
+  de la dernière à nouveau. Comparez les deux aperçus de la dernière : s'ils
+  ne montrent pas la même partie du film, le porte-film glisse. Notez-le, et
+  ne numérisez plus en revenant en arrière.
+- **F7** La numérisation de référence, annulée à mi-chemin avec le bouton
+  Annuler du programme, puis le porte-film éjecté.
+
+**G. Lumière et infrarouge**
+
+- **G1** La numérisation de référence avec le nettoyage infrarouge (Digital
+  ICE, FARE, « Infrared clean »…), si votre scanner l'a.
+- **G2** La même chose sur la dernière vue.
+- **G3** Le porte-film **sans film**, avec l'infrarouge : la première vue
+  numérisée trois fois de suite, la première fois juste après avoir allumé le
+  scanner. On y voit la lampe chauffer, et si elle éclaire également partout.
+- **G4** La numérisation de référence en film positif (diapositives), puis en
+  niveaux de gris 16 bits : un fichier chacune, `g4-positive.pcapng` et
+  `g4-gray.pcapng`.
+
+**H. Résolutions :** la numérisation de référence à la plus basse, à la plus
+haute et à une ou deux entre les deux, celles que propose votre scanner.
+Nommez-les `h-4000dpi.pcapng`…
+
+**I. Chaque autre porte-film que vous avez** (diapositives montées, APS,
+panoramique) : avec du film ou des diapositives dedans, un aperçu de chaque
+vue dans l'ordre, puis la première et la dernière numérisées avec
+l'infrarouge ; ensuite, un aperçu de la première, le porte-film vide.
+Nommez-les d'après le porte-film : `i-slides.pcapng`,
+`i-slides-empty.pcapng`.
+
+**Si le temps manque :** F1 à F6, G1 et G3, et le porte-diapositives si vous
+en avez un.
 
 ## 7. Sécurité
 
 - Ne débranchez jamais le scanner et ne l'éteignez pas pendant que son
-  chariot bouge.
+  chariot ou son porte-film bouge.
+- Ne tirez jamais sur un porte-film que le scanner a avalé et ne le retenez
+  pas : éjectez-le depuis le programme. S'il ne sort pas, éteignez et rallumez
+  le scanner, et voyez son mode d'emploi.
 - Si le scanner fait un bruit qu'il ne fait pas d'habitude, éteignez-le.
 - Enregistrez le scanner seul, ou ne gardez que ses messages comme
   ci-dessus : un enregistrement de tout le bus USB contient ce qu'ont
@@ -246,18 +335,18 @@ le même dossier : elles sont comparées à ce que lit plenka.
    WeTransfer…) et créez un lien.
 3. Dans votre ticket, écrivez que les enregistrements sont prêts. **Ne les
    joignez pas au ticket et n'y publiez pas le lien :** les
-   enregistrements contiennent le micrologiciel de votre scanner, qui
-   appartient à Epson, et les tickets sont publics. La réponse vous dira
+   enregistrements contiennent parfois le micrologiciel de votre scanner, qui
+   appartient à son fabricant, et les tickets sont publics. La réponse vous dira
    où envoyer le lien en privé.
 
 ## 9. Un programme Windows sur un ordinateur Linux
 
-C'est ainsi que le V600 a été enregistré. Si le programme d'Epson
-n'existe que pour Windows et que vous êtes sous Linux, Windows peut
+C'est ainsi que le V600 et le FS4000US ont été enregistrés. Si le programme de
+numérisation n'existe que pour Windows et que vous êtes sous Linux, Windows peut
 tourner dans une machine virtuelle (virt-manager avec KVM), le scanner
 lui étant confié : dans les réglages de la machine virtuelle, **Ajouter
 un matériel → Périphérique USB hôte** (Add Hardware → USB Host Device),
-le scanner Epson. Installez le programme d'Epson dans Windows, et
+le scanner. Installez le programme de numérisation dans Windows, et
 enregistrez sous Linux comme à la section 4 ou 5 : Linux voit chaque
 message que la machine virtuelle envoie au scanner. Le numéro de
 l'appareil change quand la machine virtuelle prend le scanner et quand

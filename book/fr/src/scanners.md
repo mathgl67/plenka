@@ -22,7 +22,8 @@ porte-films.
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
 testés. Si vous en avez un, un retour est le bienvenu : [Tester votre
 scanner](testing.md) dit quoi faire, étape par étape. Un modèle que plenka ne connaît pas du tout peut être ajouté à
-partir d'enregistrements du programme d'Epson : voir
+partir d'enregistrements d'un programme qui le pilote, celui du fabricant ou
+VueScan : voir
 [Faire prendre en charge votre scanner](new-scanner.md).
 
 ## Le Perfection V600

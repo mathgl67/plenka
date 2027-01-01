@@ -1,9 +1,9 @@
 # Getting your scanner supported
 
-plenka talks to a scanner the way Epson's own program does. For a model
-it does not know yet, a recording of what Epson's program says to the
-scanner while it scans is what lets plenka learn it. The Perfection V600
-was added this way.
+plenka talks to a scanner the way its maker's own program does. For a model
+it does not know yet, a recording of what a program that works says to the
+scanner while it scans is what lets plenka learn it. Epson's Perfection V600,
+a flatbed, and Canon's FS4000US, a film scanner, were added this way.
 
 If your scanner is already in the list of [Test your scanner](testing.md),
 follow that page instead: it is shorter.
@@ -14,39 +14,58 @@ records what goes through the USB cable, and you scan as you always do.
 Count about an hour. The recordings change nothing on your computer or
 your scanner.
 
+**Which kind is yours?** The recordings to make are not the same:
+
+- a **flatbed** has a glass: the film lies on it in a holder, and you draw
+  the crop you want anywhere on the preview;
+- a **film scanner** has no glass: it takes a strip or slides in, often in a
+  holder that it moves by itself, and scans one picture at a time.
+
 ## 1. First, open an issue
 
 Some models only need a line added to plenka, and no recording. Before
 you spend an hour on it, ask:
 
 1. Find your scanner's USB identifier. It is two groups of four
-   characters, the first being `04b8` for Epson:
+   characters, the first being the maker's: `04b8` for Epson, `04a9` for
+   Canon, `07b3` for Plustek:
    - with plenka: run `plenka list`, which prints for example
      `04b8:013a@2  bus 3 addr 8  unknown (EPSON Scanner)`;
-   - on Linux without plenka: `lsusb`, the line with "Seiko Epson";
+   - on Linux without plenka: `lsusb`, the line with the maker's name
+     ("Seiko Epson" for Epson);
    - on Windows without plenka: Device Manager, the scanner (under
      "Imaging devices"), Properties → Details → Hardware Ids:
      `VID_04B8&PID_013A` gives `04b8:013a`.
 2. Open an issue at <https://github.com/mathgl67/plenka/issues/new/choose>
-   with the template "A new scanner": your model, its identifier, your
-   computer's system.
+   with the template "A new scanner": your model, its identifier, whether it
+   is a flatbed or a film scanner, your computer's system.
+
+plenka drives scanners by USB only: if yours also has a SCSI or FireWire
+socket, use the USB one, for the recordings too.
 
 The answer will say whether recordings are needed. If they are, go on.
 
 ## 2. Before recording
 
-- **Epson's program** must work with your scanner on this computer:
-  Epson Scan or Epson Scan 2 on Windows; Epson Scan 2 on Linux
-  (download it from Epson's support site for your model, with its
-  "non-free plugin" if the site offers one). VueScan recordings help too,
-  as a second source.
-- **On Windows, if you installed WinUSB for plenka with Zadig**, Epson's
+- **A program that works with your scanner** on this computer; the rest of
+  the page calls it "the scanning program".
+  - Epson: Epson Scan or Epson Scan 2 on Windows; Epson Scan 2 on Linux
+    (download it from Epson's support site for your model, with its
+    "non-free plugin" if the site offers one). VueScan recordings help too,
+    as a second source.
+  - Another maker: its own program if it still runs. Those of older film
+    scanners often do not on a recent system: VueScan alone is enough, as it
+    was for the FS4000US.
+- **On Windows, if you installed WinUSB for plenka with Zadig**, the scanning
   program no longer sees the scanner. Give it back its driver: Device
   Manager, the scanner, Uninstall device, tick "Delete the driver
   software", then unplug the scanner and plug it in again.
 - **A strip of color negatives** in the 35 mm film holder, the one you
   use. Six frames are best, so that the top and the bottom of the holder
-  are used.
+  are used. Choose pictures easy to tell from one another.
+- **A film scanner in good order.** Scan the whole strip once without
+  recording, and look at the pictures: a holder that slips or sticks gives
+  recordings that mislead. If it does, say so in the issue first.
 - **Close the other scanning programs.** Only one program can use the
   scanner at a time.
 - **A folder** for the recordings, for example `scanner-captures` on your
@@ -77,14 +96,14 @@ The answer will say whether recordings are needed. If they are, go on.
    - set **Snapshot length** and **Capture buffer length** to the highest
      value offered (at least 1048576);
    - click **Start**. Wireshark now shows a line for each message.
-4. Do what the list in section 6 asks with Epson's program.
-5. Wait about 10 seconds after the scanner's carriage has come back and
-   gone quiet, then click the red square (Stop) in Wireshark.
+4. Do what the list in section 6 asks with the scanning program.
+5. Wait about 10 seconds after the scanner has stopped moving and gone
+   quiet, then click the red square (Stop) in Wireshark.
 6. **File → Save As**, in your folder, type "pcapng", named after the
    list: `a1-cold-start.pcapng`.
 
 USBPcap has not been tried with plenka's tools yet: make the first
-recording (A1), send it alone, and wait for the answer before the others.
+recording (A1 or F1), send it alone, and wait for the answer before the others.
 
 ## 4. Recording on Linux, with Wireshark's window
 
@@ -117,9 +136,9 @@ sudo setfacl -m u:$USER:r /dev/usbmon*
    Epson Corp.`: note the bus (`3`) and the device (`8`).
 2. Open Wireshark and double-click **usbmon3** (the bus's number). It
    records everything on that bus.
-3. Do what the list in section 6 asks with Epson's program.
-4. Wait about 10 seconds after the scanner's carriage has come back and
-   gone quiet, then click the red square (Stop).
+3. Do what the list in section 6 asks with the scanning program.
+4. Wait about 10 seconds after the scanner has stopped moving and gone
+   quiet, then click the red square (Stop).
 5. **Keep only the scanner.** Run `lsusb` again: the device number
    changes when the scanner is plugged in or restarts. In the filter bar
    at the top of Wireshark, type `usb.device_address == 8` (your
@@ -157,22 +176,31 @@ USBPcap keeps them whole.
 
 ## 6. What to record
 
-One file per line. All but the first start from the same **reference
-scan**, and change one thing only, so that each difference is seen:
+One file per line of the list for your kind of scanner. Before each one,
+start the recording; after it, stop and save.
 
-> In Epson's program, professional mode, film holder, color negative,
+For each file, write in a text file `notes.txt`: the program and its
+version, the resolution, which picture or where the crop was, the film, the
+holder, anything unusual (a noise, an error). Save the scanned images as
+48-bit TIFF (16-bit for grayscale) in the same folder: they are compared
+with what plenka reads.
+
+### A flatbed
+
+All but the first start from the same **reference scan**, and change one
+thing only, so that each difference is seen:
+
+> In the scanning program, professional mode, film holder, color negative,
 > 48-bit color, every correction off (Digital ICE, dust removal,
 > sharpening, color restoration, backlight correction). A preview, then a
 > crop of one 35 mm frame in the middle of the holder, scanned at
 > 3200 dpi (or the highest your scanner offers for film, if lower).
 
-Before each one, start the recording; after it, stop and save.
-
 **A. Movement**
 
 - **A1** Cold start: the scanner's power cable unplugged for 10 seconds;
-  start the recording, plug it in, switch it on, open Epson's program, a
-  preview, close the program.
+  start the recording, plug it in, switch it on, open the scanning program,
+  a preview, close the program.
 - **A2** The reference scan.
 - **A3** A2 again, nothing changed.
 - **A4** A2 with the crop at the very top of the holder's film area.
@@ -199,15 +227,70 @@ and at 1200 dpi (holder out, the white mat back in the lid).
 
 **If time is short:** A1 to A9, C3, C4 and the resolution you use most.
 
-For each file, write in a text file `notes.txt`: the program and its
-version, the resolution, where the crop was, the film, the holder,
-anything unusual (a noise, an error). Save the scanned images as 48-bit
-TIFF (16-bit for C2) in the same folder: they are compared with what
-plenka reads.
+### A film scanner
+
+Here the crop hardly matters: the scanner goes to a picture and reads it.
+What plenka has to learn is where each picture is, the focus, the light, the
+infrared and the holders. The **reference scan**:
+
+> In the scanning program, color negative, 48-bit color, every correction off
+> (infrared cleaning, dust removal, sharpening, color restoration), focus on
+> automatic. The first picture of the strip, whole, at 2000 dpi or the
+> nearest your scanner offers.
+
+Between two recordings, take the holder out with the program's eject command
+and put it in again, unless the line says otherwise: each one then starts
+from the same place.
+
+**F. Movement and holders**
+
+- **F1** Cold start: the scanner switched off, the holder out; start the
+  recording, switch it on, open the scanning program, put the holder in when
+  the scanner is quiet, preview the first picture, eject the holder, close
+  the program.
+- **F2** A preview of the first picture, then the reference scan.
+- **F3** The reference scan again, without a preview.
+- **F4** A preview of every picture of the strip, one by one, in order from
+  the first to the last. If the program only previews them all at once, do
+  that and note it.
+- **F5** The last picture, scanned as the reference.
+- **F6** There and back: a preview of the last picture, of the first, then of
+  the last again. Compare the two previews of the last one: if they do not
+  show the same part of the film, the holder slips. Note it, and do not go on
+  scanning backwards.
+- **F7** The reference scan, cancelled halfway with the program's Cancel
+  button, then the holder ejected.
+
+**G. Light and infrared**
+
+- **G1** The reference scan with infrared cleaning on (Digital ICE, FARE,
+  "Infrared clean"…), if your scanner has it.
+- **G2** The same on the last picture.
+- **G3** The holder **without film**, infrared on: the first picture scanned
+  three times in a row, the first time just after the scanner is switched on.
+  It shows the lamp warming up, and whether it lights evenly.
+- **G4** The reference scan as positive film (slides), then in 16-bit
+  grayscale: one file each, `g4-positive.pcapng` and `g4-gray.pcapng`.
+
+**H. Resolutions:** the reference scan at the lowest, at the highest and at
+one or two between, those your scanner offers. Name them
+`h-4000dpi.pcapng`…
+
+**I. Each other holder you have** (mounted slides, APS, panoramic): with film
+or slides in it, a preview of every picture in order, then a scan of the first
+and of the last with infrared on; then a preview of the first with the holder
+empty. Name them after the holder: `i-slides.pcapng`, `i-slides-empty.pcapng`.
+
+**If time is short:** F1 to F6, G1 and G3, and the slide holder if you have
+one.
 
 ## 7. Safety
 
-- Never unplug the scanner or switch it off while its carriage moves.
+- Never unplug the scanner or switch it off while its carriage or its
+  holder moves.
+- Never pull on a holder the scanner has taken in, nor hold it back: eject
+  it from the program. If it does not come out, switch the scanner off and
+  on, and see its manual.
 - If the scanner makes a noise it does not usually make, switch it off.
 - Record the scanner alone, or keep only its messages as shown above:
   a recording of the whole USB bus holds what other devices sent, a
@@ -221,16 +304,17 @@ plenka reads.
    and make a link.
 3. In your issue, write that the recordings are ready. **Do not attach
    them to the issue and do not post the link there:** the recordings hold
-   your scanner's firmware, which belongs to Epson, and issues are public.
+   sometimes your scanner's firmware, which belongs to its maker, and
+   issues are public.
    The answer will tell you where to send the link privately.
 
 ## 9. A Windows program on a Linux computer
 
-This is how the V600 was recorded. If Epson's program exists only for
-Windows and you use Linux, Windows can run in a virtual machine
+This is how the V600 and the FS4000US were recorded. If the scanning program
+exists only for Windows and you use Linux, Windows can run in a virtual machine
 (virt-manager with KVM), with the scanner given to it: in the virtual
-machine's settings, **Add Hardware → USB Host Device**, the Epson
-scanner. Install Epson's program in Windows, and record on Linux, as in
+machine's settings, **Add Hardware → USB Host Device**, the
+scanner. Install the scanning program in Windows, and record on Linux, as in
 section 4 or 5: Linux sees every message the virtual machine sends to
 the scanner. The scanner's device number changes when the virtual
 machine takes it and when it gives it back: run `lsusb` while Windows

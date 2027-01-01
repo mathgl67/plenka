@@ -45,8 +45,8 @@ other Epson film scanners are known but untested. Plustek's OpticFilm 135,
 135i and 8200i are experimental, not yet tried on a scanner; Canon's
 CanoScan FS4000US is experimental, tried with negatives. See [Supported
 scanners](https://mathgl67.github.io/plenka/en/scanners.html). Another
-model can be added from recordings of Epson's program: see [Getting your
-scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
+model can be added from recordings of a program that drives it: see [Getting
+your scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
 
 ## Install
 
