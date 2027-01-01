@@ -496,6 +496,24 @@ fn the_comparison_is_given_up() {
     assert_eq!(told, ["Stopped", "Stopped"]);
 }
 
+/// The session stopped as a picture of the search is measured: no other one is taken.
+#[test]
+fn stopped_the_search_takes_no_other_picture() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-expose-stopped");
+    let (ask, asked) = std::sync::mpsc::channel();
+    ask.send(Do::Expose).unwrap();
+    let r = Quiet(false.into());
+    let mut shot = 0;
+    drive(Camera::with(|c| c.lit = Some(|v| film(v, 1.6))), &d, &asked, true, &r, &mut |t| match t {
+        Told::Shooting(on) => shot += usize::from(on),
+        Told::Levels { .. } => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    assert_eq!(shot, 1);
+}
+
 /// What the camera refuses ends the exposure's search, never the session nor in silence.
 #[test]
 fn a_refusal_ends_the_search_of_the_exposure() {
