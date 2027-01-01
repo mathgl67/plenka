@@ -46,6 +46,13 @@ pub struct World {
     image: Vec<u8>,
     given: usize,
     reading: bool,
+    /// The carriage's last feed.
+    fed: u32,
+    /// The feed of the widest window, and the ticks of its lines.
+    home: f64,
+    normal: f64,
+    /// Ticks of a line of the last pass.
+    pub period: u32,
     /// Transfers that fail from then on.
     pub fails_at: Option<f64>,
     /// Reads of the image left before one that times out, once.
@@ -59,6 +66,8 @@ pub struct World {
     pub moves: usize,
     /// The light through the film at a place (inches): 1 for none.
     pub film: fn(f64, f64) -> f64,
+    /// Infrared pixels and lines aside, as a holder that was touched.
+    pub aside: (f64, f64),
     /// The holder is not taken by the rollers, this many times.
     pub slips: usize,
 }
@@ -97,6 +106,10 @@ impl World {
             image: vec![],
             given: 0,
             reading: false,
+            fed: 0,
+            home: if model == OpticFilm::Of8300i { 13112.0 } else { 13124.0 },
+            normal: if model == OpticFilm::Of8300i { 15000.0 } else { 14000.0 },
+            period: 0,
             fails_at: None,
             late: None,
             stuck: false,
@@ -105,6 +118,7 @@ impl World {
             moves: 0,
             film,
             slips: 0,
+            aside: (0.0, 0.0),
         }))
     }
 
@@ -117,7 +131,7 @@ impl World {
     }
 
     fn carriage(&self) -> bool {
-        self.model == OpticFilm::Of8200i
+        !self.model.draws()
     }
 
     fn step(&mut self) -> Result<()> {
@@ -199,6 +213,9 @@ impl World {
         if mode & 1 != 0 {
             self.reading = true;
             self.given = 0;
+            if self.block == 7 {
+                self.period = self.number(0x7D, 3) as u32;
+            }
             if power & 0x10 != 0 {
                 self.place = Place::Past;
             }
@@ -214,6 +231,7 @@ impl World {
         if self.carriage() {
             self.busy = self.now + took;
             self.then = (Place::Past, true);
+            self.fed = self.feed();
             if self.feed() == 28292 {
                 self.signals.push((self.now + 0.95, 0x04));
             }
@@ -243,28 +261,40 @@ impl World {
         self.busy > self.now
     }
 
+    /// A number over registers.
+    fn number(&self, first: usize, size: usize) -> usize {
+        self.regs[first..first + size].iter().fold(0, |n, &v| n << 8 | v as usize)
+    }
+
     /// The samples of the calibration's next block, or of the pass.
     fn make_block(&mut self) {
         let of135 = self.model == OpticFilm::Of135;
         let long = if self.carriage() { 10378 } else { 5184 };
         let infrared = self.carriage() && self.regs[0x37] & 4 != 0;
         let lit = !self.dark && (self.regs[3] & 0x10 != 0 || infrared);
+        // A carriage's window is where its registers say.
+        let (first, across) = (self.number(0x83, 2), self.number(0x2C, 2) * 6);
+        let window = (self.number(0x86, 2).saturating_sub(first) * across / 7200, self.number(0x25, 3));
         let (pixels, lines) = match (self.block, self.model) {
             (0 | 1 | 3 | 4, _) => (512, 1),
             (2, _) => (long, 1),
             (b, OpticFilm::Of135) => (5184, if b == 7 { 3019 } else { 128 }),
             (b, OpticFilm::Of135i) => (876, if b == 7 { 6037 } else { 128 }),
-            (b, _) => (864, if b == 7 { 605 } else { 128 }),
+            _ => window,
         };
         // The covered pixels are only in the calibration's lines.
         let covered = if self.block < 5 { 51 } else { 0 };
         let (unity, dpi, row) = match self.model {
             OpticFilm::Of135 => (0x4000, 3600.0, 1),
             OpticFilm::Of135i => (0x4000, 600.0, 2),
-            OpticFilm::Of8200i => (0x2000, 600.0, 2),
+            _ => (0x2000, across as f64, 24 * across / 7200),
         };
-        let along = if of135 { 300.0 } else { 600.0 };
+        let along = if of135 { 300.0 } else { dpi };
         let late = if self.carriage() { [0, row, 2 * row] } else { [2 * row, row, 0] };
+        // Where the window lies in the widest, and its light.
+        let at = if self.carriage() { ((first as f64 - 242.0) / 7200.0, (self.fed as f64 - self.home) / 14400.0) } else { (0.0, 0.0) };
+        let longer = if self.carriage() && self.block == 7 { self.number(0x7D, 3) as f64 / self.normal } else { 1.0 };
+        let aside = if infrared { self.aside } else { (0.0, 0.0) };
         let front: Vec<(f64, f64)> = (0..3)
             .map(|c| {
                 let o = self.front_end[5 + c];
@@ -279,8 +309,8 @@ impl World {
                     let (black, gain) = front[c];
                     // The light falls towards the edges.
                     let light = if lit && x >= covered { 30000.0 * (1.0 - 0.3 * (x as f64 / pixels as f64 - 0.5).abs()) } else { 0.0 };
-                    let through = if self.block == 7 { (self.film)(x as f64 / dpi, (y as f64 - late[c] as f64) / along) } else { 1.0 };
-                    let mut v = (black + light * through) * gain;
+                    let through = if self.block == 7 { (self.film)((x as f64 - aside.0) / dpi + at.0, (y as f64 - late[c] as f64 - aside.1) / along + at.1) } else { 1.0 };
+                    let mut v = ((black + light * through * longer) * gain).min(65535.0);
                     if self.block >= 6 {
                         let (dark, scale) = self.table[3 * x + c];
                         v = (v - dark as f64) * scale as f64 / unity as f64;
@@ -300,8 +330,8 @@ impl World {
         self.reading = false;
         self.scan_done = self.given >= self.image.len();
         if self.regs[2] == 0x30 {
-            self.block = 0;
-            self.busy = self.now + 2.0;
+            // An 8300i's white lines end so too, the carriage near home.
+            self.busy = self.now + if self.block == 7 { 0.2 } else { 2.0 };
             self.then = (if self.carriage() { Place::Slot } else { Place::Home }, true);
         }
     }
@@ -341,6 +371,12 @@ impl Bus for Sim {
         w.step()?;
         Ok(match (value, len) {
             (0x8A, _) => vec![0],
+            // The byte of the interrupt, asked for.
+            (0x8E, 1) if index == 0x21 => {
+                let now = w.now;
+                let at = w.signals.iter().position(|s| s.0 <= now);
+                vec![at.map_or(0, |i| w.signals.remove(i).1)]
+            }
             (_, 1) => vec![if index == 0x18 { 2 } else { 0 }],
             _ => vec![w.get((value & 0x100) as usize | (index >> 8) as usize), 0x55],
         })
@@ -351,7 +387,7 @@ impl Bus for Sim {
         w.step()?;
         if let Some((0x1001_4000, _)) = w.upload {
             for block in data.chunks(512) {
-                w.table.extend(block[..504].chunks(4).map(|e| (u16::from_le_bytes([e[0], e[1]]) as u32, u16::from_le_bytes([e[2], e[3]]) as u32)));
+                w.table.extend(block[..block.len().min(504)].chunks(4).map(|e| (u16::from_le_bytes([e[0], e[1]]) as u32, u16::from_le_bytes([e[2], e[3]]) as u32)));
             }
         }
         Ok(())
@@ -560,6 +596,74 @@ mod tests {
         assert_eq!(s.state().unwrap(), "Ready { lamp: false }");
     }
 
+    /// A frame of dense film: a longer exposure, from the preview or from a
+    /// quick pass, and the same image; the infrared, that lies aside, on the
+    /// color.
+    #[test]
+    fn an_8200i_takes_the_exposure_of_the_frame() {
+        fn dense(x: f64, y: f64) -> f64 {
+            let (i, j) = ((x / 0.035).floor(), (y / 0.04).floor());
+            let (cx, cy) = (0.035 * (i + 0.5 + 0.3 * (i * 7.0 + j).sin()), 0.04 * (j + 0.5 + 0.3 * (i + j * 5.0).cos()));
+            let speck = (x - cx).powi(2) + (y - cy).powi(2) < 0.0016f64.powi(2);
+            (0.1 + 0.1 * x) * if speck { 0.4 } else { 1.0 }
+        }
+        let (mut s, w) = open(OpticFilm::Of8200i, Place::Slot);
+        w.borrow_mut().film = dense;
+        let area = Some((0.2, 0.15, 1.0, 0.5));
+        let normal = {
+            s.scan_image(&request(1200, None), &mut |_, _| true).unwrap().unwrap();
+            w.borrow().period
+        };
+        assert!(normal > 2 * 14000, "the whole window metered by a quick pass: {normal}");
+        let (mut passes, mut last) = (vec![], (0, 0));
+        for preview in [true, false] {
+            if preview {
+                s.scan_image(&request(600, None), &mut |_, _| true).unwrap().unwrap();
+                assert_eq!(w.borrow().period, 14000);
+            } else {
+                s.preview = None;
+            }
+            passes.push(s.scan_image(&request(1200, area), &mut |got, total| {
+                last = (got, total);
+                true
+            }).unwrap().unwrap());
+            assert!(w.borrow().period > 4 * 14000 && last.0 == last.1, "{}: {last:?}", w.borrow().period);
+        }
+        assert!(passes[0].data == passes[1].data);
+        // On the scale of exposure 1: the sensor of this scanner is linear,
+        // which the real one is not quite.
+        let clear = |x, y| at(&passes[0], x - 0.2, y - 0.15)[0] / dense(x, y);
+        for (x, y) in [(0.3, 0.2), (0.7, 0.4), (1.1, 0.6)] {
+            assert!((clear(x, y) - 1.0).abs() < 0.08, "{}", clear(x, y));
+        }
+        // Dust of the infrared pass two lines down, a pixel left.
+        w.borrow_mut().aside = (-1.0, 2.0);
+        let (color, ir) = s.scan_ice(&request(1200, area), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!(w.borrow().period, 14000, "the infrared at exposure 1");
+        let (c, i) = (color.data.as_chunks::<6>().0, ir.data.as_chunks::<2>().0);
+        let ratio = |p: usize| u16::from_le_bytes([c[p][0], c[p][1]]) as f64 / u16::from_le_bytes(i[p]) as f64;
+        let middle = ratio(c.len() / 2);
+        assert!((0..c.len()).all(|p| (ratio(p) / middle - 1.0).abs() < 0.15), "specks on specks");
+    }
+
+    #[test]
+    fn an_8300i_scans_its_window() {
+        let (mut s, w) = open(OpticFilm::Of8300i, Place::Slot);
+        assert_eq!(s.state().unwrap(), "NotStarted");
+        assert!(s.prepare(&mut |_| panic!("asked")).unwrap());
+        let img = s.scan_image(&request(600, None), &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((img.width, img.height), (864, 600));
+        shows_the_film(&img, false, 0.0);
+        let (rgb, ir) = s.scan_ice(&request(1200, Some((0.1, 0.1, 1.2, 0.8))), ColorFormat::Gray16, false, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((rgb.width, rgb.height, ir.width, ir.height), (1440, 960, 1440, 960));
+        assert_eq!(w.borrow().period, 15000);
+        assert!(s.scan_image(&request(1200, None), &mut |_, _| false).unwrap().is_none());
+        assert_eq!((s.state().unwrap().as_str(), s.eject().is_err()), ("Ready { lamp: false }", true));
+        // No way home is known from there.
+        w.borrow_mut().place = Place::Past;
+        assert!(s.prepare(&mut |_| true).unwrap_err().to_string().contains("switch the scanner off"));
+    }
+
     /// A read that times out in the middle of a pass is the error told; the
     /// motor is stopped, and an 8200i's carriage home, ready for a scan.
     #[test]
@@ -634,6 +738,7 @@ mod tests {
         assert_eq!([100, 250, 300, 800, 1000, 2400].map(|r| Of135.native(r, false).unwrap()), [100, 300, 300, 900, 1200, 3600]);
         assert_eq!([100, 1800, 2400, 4800].map(|r| Of135i.native(r, false).unwrap()), [100, 1800, 3600, 7200]);
         assert_eq!([2400, 4800].map(|r| Of8200i.native(r, false).unwrap()), [2400, 7200]);
-        assert_eq!([OpticFilm::of(0x1422), OpticFilm::of(0x181F)], [Some(Of135), None]);
+        assert_eq!([OpticFilm::of(0x1422), OpticFilm::of(0x181F), OpticFilm::of(0x1424)], [Some(Of135), Some(Of8300i), None]);
+        assert!(refused(Of8300i, &request(7200, None), false).contains("3600 dpi at most") && Of8300i.check(&request(3600, None), true).is_ok());
     }
 }

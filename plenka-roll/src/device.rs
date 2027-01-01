@@ -76,7 +76,7 @@ impl Can {
             _ => &[],
         };
         let canon = m.command_set == CommandSet::Canon;
-        let ejects = canon || plustek::of(m).is_some_and(|f| f != plenka_drivers::plustek::OpticFilm::Of8200i);
+        let ejects = canon || plustek::of(m).is_some_and(|f| f.draws());
         Can { glass: esci, infrared: m.has_ice, samples: esci, resolutions, pictures: canon, ejects }
     }
 }

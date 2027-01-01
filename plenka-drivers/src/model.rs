@@ -316,6 +316,7 @@ pub const MODELS: &[Model] = &[
     optic_film("Plustek OpticFilm 135", 0x1422, false),
     optic_film("Plustek OpticFilm 135i", 0x1436, true),
     optic_film("Plustek OpticFilm 8200i", 0x1825, true),
+    optic_film("Plustek OpticFilm 8300i", 0x181F, true),
     Model {
         // Run on a scanner, whose holder slips (docs/fs4000.md). Its focus is searched on each picture by the driver.
         name: "Canon CanoScan FS4000US",

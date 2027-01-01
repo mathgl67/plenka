@@ -7,7 +7,7 @@
 use super::usb::Bus;
 use crate::{Error, Result};
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,9 +31,21 @@ pub struct Replay {
     owed: usize,
     /// Registers whose values may differ: they follow from the image.
     pub free: Vec<u8>,
-    /// The program recorded reads registers more often than plenka: reads of
-    /// its own are passed over, never a write.
-    pub chatty: bool,
+    /// How the reads are held against the recording's; writes always are.
+    pub reads: Reads,
+    /// What each register read last ([`Reads::Others`]).
+    last: HashMap<(u16, u16), Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reads {
+    /// The same ones.
+    Same,
+    /// The program recorded makes more: they are passed over.
+    More,
+    /// It makes others: one it does not make before its next write is
+    /// answered with what the register read last.
+    Others,
 }
 
 impl Replay {
@@ -65,7 +77,7 @@ impl Replay {
                 (at, item, times, last)
             })
             .collect();
-        Replay { items, now: Cell::new(0.0), images: VecDeque::new(), owed: 0, free: vec![], chatty: false }
+        Replay { items, now: Cell::new(0.0), images: VecDeque::new(), owed: 0, free: vec![], reads: Reads::Same, last: HashMap::new() }
     }
 
     /// On to the first transfer `wanted` says, from `skip` transfers before.
@@ -93,8 +105,10 @@ impl Replay {
 
     fn next(&mut self, asked: &str, same: impl Fn(&Item) -> bool) -> Result<Item> {
         self.signals_passed();
-        while self.chatty && matches!(self.items.front(), Some((_, i @ Item::In(..), ..)) if !same(i)) {
-            self.items.pop_front();
+        while self.reads != Reads::Same && matches!(self.items.front(), Some((_, i @ Item::In(..), ..)) if !same(i)) {
+            if let Some((_, Item::In(v, x, d), ..)) = self.items.pop_front() {
+                self.last.insert((v, x), d);
+            }
             self.signals_passed();
         }
         let Some((at, item, times, last)) = self.items.front_mut() else { return Err(Error::Invalid(format!("{asked}: the recording is over"))) };
@@ -128,6 +142,20 @@ impl Bus for Replay {
     }
 
     fn control_in(&mut self, value: u16, index: u16, len: usize) -> Result<Vec<u8>> {
+        if self.reads == Reads::Others {
+            let same = |i: &Item| matches!(i, Item::In(v, x, _) if (*v, *x) == (value, index));
+            let reads = self.items.iter().take_while(|i| matches!(i.1, Item::In(..) | Item::Signal(_)));
+            if !reads.clone().any(|i| same(&i.1)) {
+                for i in reads {
+                    if let Item::In(v, x, d) = &i.1 {
+                        self.last.insert((*v, *x), d.clone());
+                    }
+                }
+                self.now.set(self.now.get() + 1.0);
+                // The chip at rest, where it was never asked.
+                return Ok(self.last.get(&(value, index)).cloned().unwrap_or(if len == 1 { vec![2] } else { vec![0xF0, 0x55] }));
+            }
+        }
         match self.next(&format!("reads {value:04x} {index:04x}"), |i| matches!(i, Item::In(v, x, d) if (*v, *x) == (value, index) && d.len() == len))? {
             Item::In(_, _, d) => Ok(d),
             _ => unreachable!(),
@@ -155,9 +183,14 @@ impl Bus for Replay {
         Ok(())
     }
 
-    fn interrupt(&mut self, _: Duration) -> Result<Option<u8>> {
-        let Some(&(t, Item::Signal(b), ..)) = self.items.front() else { return Ok(None) };
-        self.items.pop_front();
+    fn interrupt(&mut self, timeout: Duration) -> Result<Option<u8>> {
+        // Reads that plenka does not make may come before the byte.
+        let before = if self.reads == Reads::Others { self.items.iter().take_while(|i| matches!(i.1, Item::In(..))).count() } else { 0 };
+        let Some(&(t, Item::Signal(b), ..)) = self.items.get(before) else {
+            self.sleep(timeout);
+            return Ok(None);
+        };
+        self.items.drain(..=before);
         self.now.set(self.now.get().max(t));
         Ok(Some(b))
     }
@@ -247,7 +280,7 @@ mod tests {
     /// not done here.
     fn a_scan(text: &str, dpi: u32, infrared: bool) {
         let mut c = of_135i(text);
-        c.bus.chatty = dpi == 7200;
+        c.bus.reads = if dpi == 7200 { Reads::More } else { Reads::Same };
         // Two writes of that unit's program are not the sequence's: a bit of
         // reg 0x35 whenever it finds it set, and its red gain a step lower
         // before the pass, at every resolution.

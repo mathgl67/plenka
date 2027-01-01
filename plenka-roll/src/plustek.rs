@@ -46,7 +46,7 @@ pub fn check(model: OpticFilm, req: &ScanRequest, ice: bool) -> plenka_drivers::
 /// A frame where `model` can scan one, to check a request before the frames
 /// are found.
 pub fn a_frame(model: OpticFilm) -> AreaMm {
-    if model == OpticFilm::Of8200i { (1.0, 1.0, 34.0, 23.0) } else { (6.0, 26.0, 24.0, 36.0) }
+    if !model.draws() { (1.0, 1.0, 34.0, 23.0) } else { (6.0, 26.0, 24.0, 36.0) }
 }
 
 /// Whether a scan that takes `room` bytes has the `free` mebibytes for it, where
