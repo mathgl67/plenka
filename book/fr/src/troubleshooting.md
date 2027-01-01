@@ -54,7 +54,7 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   [Installer](install.md#windows). S'il est déjà sur WinUSB et ne
   s'ouvre pas, un autre programme s'en sert sans doute.
 - Vérifiez le câble et que le scanner est allumé : `plenka list` montre
-  chaque appareil Epson branché.
+  chaque scanner branché que plenka connaît, et tout autre appareil Epson.
 - `unknown` après l'identifiant : plenka ne connaît pas encore ce
   modèle. Voir [Faire prendre en charge votre scanner](new-scanner.md).
 
@@ -66,8 +66,8 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   semblables.
 - **Film sur la vitre** : l'infrarouge du scanner ne fonctionne que dans la
   zone des porte-films.
-- **Scanner sans infrarouge** (voir [la liste](scanners.md)) : décochez
-  **Nettoyage infrarouge**, et utilisez
+- **Scanner sans infrarouge** (voir [la liste](scanners.md)) : la case est
+  grisée dans l'interface, et `--ice` est refusé. Utilisez
   [**Poussières**](dust.md#couleur-sans-infrarouge--les-petits-points).
 
 ## Les vues

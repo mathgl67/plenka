@@ -27,7 +27,7 @@ them](importing.md).
 
 1. Set **Film** (color negative, B&W negative or slide), **Format** (`135`,
    `6x7`… or `auto`) and **Resolution**. For color film, leave
-   **Infrared cleaning** ticked, unless your scanner
+   **Infrared cleaning** ticked; it is grayed when the scanner
    [has no infrared](scanners.md).
 2. Click **Preview**. The holder is scanned quickly, and the frames found
    are drawn on it, numbered.

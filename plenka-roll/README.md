@@ -4,7 +4,7 @@
 [![docs.rs](https://img.shields.io/docsrs/plenka-roll)](https://docs.rs/plenka-roll)
 
 Film rolls for [plenka](https://github.com/mathgl67/plenka): scanning a
-roll frame by frame, converting it in two passes, TIFF/JPEG/DNG outputs
+roll frame by frame, importing pictures made elsewhere, converting it in two passes, TIFF/JPEG/DNG outputs
 with ICC profiles and XMP, contact sheets, and the roll's settings and
 information files. Shared by the `plenka` command and the `plenka-gui`
 interface.

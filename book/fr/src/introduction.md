@@ -48,6 +48,9 @@ Il se compose de deux programmes qui partagent tout :
 - **Numérise** l'unité de transparence (porte-films ou film posé sur la
   vitre) et le plateau, en 8 ou 16 bits, linéaire ou gamma 1,8, testé
   jusqu'à 3200 dpi.
+- **Importe** des images déjà scannées, par un labo ou un autre logiciel, et du film
+  [photographié avec un appareil numérique](importing.md#film-photographié-avec-un-appareil-numérique) ;
+  certains Nikon et Fujifilm sont pilotés en USB.
 - **Trouve les vues** sur un aperçu à 100 dpi du porte-film et numérise
   chacune ; les vues qui se touchent sont séparées, les vues vides gardées
   pour que la numérotation suive le film.

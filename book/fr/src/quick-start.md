@@ -28,7 +28,7 @@ sur la fenêtre. Des JPEG d'un labo, ou les fichiers d'un autre logiciel ?
 
 1. Réglez **Film** (Négatif couleur, Négatif N&B ou Diapositive),
    **Format** (`135`, `6x7`… ou `auto`) et **Résolution**. Pour un film
-   couleur, laissez **Nettoyage infrarouge** coché, sauf si votre scanner
+   couleur, laissez **Nettoyage infrarouge** coché ; la case est grisée quand le scanner
    [n'a pas d'infrarouge](scanners.md).
 2. Cliquez sur **Aperçu**. Le porte-film est numérisé rapidement, et les
    vues trouvées y sont dessinées, numérotées.

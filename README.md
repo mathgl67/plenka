@@ -26,6 +26,8 @@ step, how to do each thing, and every option.
 
 - Scans film in the holders or on the glass, and documents on the flatbed;
   finds the frames on a preview and scans each one.
+- Imports a lab's pictures, and film photographed with a digital camera
+  (experimental); drives some Nikon and Fujifilm cameras by USB.
 - Removes dust and scratches: Digital ICE (infrared) on color film, a dust
   filter on black and white.
 - Converts color and black and white negatives, and slides, with one
@@ -52,7 +54,8 @@ your scanner supported](https://mathgl67.github.io/plenka/en/new-scanner.html).
 
 Each [release](https://github.com/mathgl67/plenka/releases) has archives
 for Linux (x86_64), macOS (Apple Silicon) and Windows (x86_64), with both
-programs; for macOS, also a `.dmg` with the interface as an application.
+programs; for macOS, also a `.dmg` with the interface as an application; for
+Linux, from 0.6.0 on, a Flatpak.
 Or build them (Rust 1.96 or later):
 
 ```sh

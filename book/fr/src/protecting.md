@@ -28,8 +28,8 @@ En ligne de commande :
 plenka protect 2026-014/
 ```
 
-écrit deux fichiers dans le dossier du rouleau, pour les scans et leurs passes
-infrarouges :
+écrit deux fichiers dans le dossier du rouleau, pour les scans, leurs passes
+infrarouges et les raws d'appareil photo gardés avec eux (`NN-raw.dng`) :
 
 - `scans.par2`, les sommes de contrôle ;
 - `scans.vol000+202.par2`, la parité (202 : son nombre de blocs).

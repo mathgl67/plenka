@@ -26,8 +26,8 @@ At the command line:
 plenka protect 2026-014/
 ```
 
-This writes two files in the roll's folder, for the scans and their infrared
-passes:
+This writes two files in the roll's folder, for the scans, their infrared
+passes and the camera's raw files kept with them (`NN-raw.dng`):
 
 - `scans.par2`, the checksums;
 - `scans.vol000+202.par2`, the parity (202: its number of blocks).

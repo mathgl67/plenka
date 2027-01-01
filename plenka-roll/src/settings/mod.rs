@@ -379,7 +379,7 @@ pub struct ConvertArgs {
     /// Crop to the picture, or keep the whole scan
     ///
     /// Crop to the picture: auto trims the clear film and the holder
-    /// around it (at most 2.5 mm a side), before the analysis; none keeps
+    /// around it (2.5 mm a side, further where the picture's edge is seen), before the analysis; none keeps
     /// the whole scan
     #[arg(long, value_enum, default_value_t = CropArg::Auto, help_heading = "Geometry")]
     pub crop: CropArg,

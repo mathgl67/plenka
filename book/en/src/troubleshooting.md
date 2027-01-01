@@ -53,7 +53,7 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   [Installing](install.md#windows). If it is on WinUSB already and does not
   open, another program is probably using it.
 - Check the cable and that the scanner is on: `plenka list` shows every
-  connected Epson device.
+  scanner connected that plenka knows, and any other Epson device.
 - `unknown` after the identifier: plenka does not know this model yet.
   See [Getting your scanner supported](new-scanner.md).
 
@@ -65,8 +65,8 @@ ps aux | grep -i -E 'epson|vuescan|plenka|image ?capture' | grep -v grep
   like.
 - **Film on the glass**: the scanner's infrared works in the holders' area
   only.
-- **Scanner without infrared** (see [the list](scanners.md)): untick
-  **Infrared cleaning**, and use [**Dust
+- **Scanner without infrared** (see [the list](scanners.md)): the box is
+  grayed in the interface, and `--ice` is refused. Use [**Dust
   specks**](dust.md#color-without-infrared-small-specks).
 
 ## The frames

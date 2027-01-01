@@ -88,8 +88,8 @@ Le scanner l'entraîne et le garde. Tout le porte-film est numérisé en une
 passe, et les vues y sont découpées : la première est longue, les suivantes
 viennent aussitôt. La passe est gardée en mémoire, environ 1,1 Go à
 3600 dpi, plus avec l'infrarouge. À la fin, **Éjecter le porte-film** dans
-l'écran de numérisation, ou `plenka eject`, le rend. Sur le 135, décochez
-**Nettoyage infrarouge**.
+l'écran de numérisation, ou `plenka eject`, le rend. Sur le 135,
+**Nettoyage infrarouge** est grisé.
 
 **OpticFilm 8200i.** Poussez le porte-film à la main jusqu'à la vue voulue,
 puis faites l'aperçu et numérisez cette vue ; déplacez le porte-film et

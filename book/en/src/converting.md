@@ -85,19 +85,18 @@ It acts on the luminance, so hues stay.
 | `--slide-color 0..1` | 1 on slides | slides: how much of the scanner's own colors is corrected; see [Work with slides](slides.md#the-scanners-colors) |
 | `--restore 0..1` | 0 | restore the colors of faded film: see [Faded colors](color.md#faded-film) |
 | `--neutral-mids 0..1` | 1 | make the near-gray midtones neutral by adjusting each channel's contrast (removes midtone casts; strongly colored subjects do not count); `0` uses the density ranges only |
-| `--color-space` | srgb | `srgb`, `adobe-rgb` or `prophoto`: see [Output formats](output-formats.md#color-spaces) |
 
 ### Geometry
 
 | Option | Default | |
 |---|---|---|
-| `--crop auto\|none` | auto | cut each frame to the picture: the holder and the clear film around it are trimmed (at most 2.5 mm a side). Over a roll, the frames share one picture size, which places the edges a frame could not find |
+| `--crop auto\|none` | auto | cut each frame to the picture: the holder and the clear film around it are trimmed (2.5 mm a side; up to 6 mm where the edge of a negative's picture is seen further in, 8 mm on slides). Over a roll, the frames share one picture size, which places the edges a frame could not find |
 | `--picture L,T,W,H` | | the picture set by hand instead of `--crop`: left, top, width, height in mm in the straightened scan (a frame's setting; the interface's crop tool draws it) |
 | `--ratio` | free | the picture's proportions, long side to short: a film format (`135`, `645`, `6x6`, `6x7`, `4x5`…), `W:H` (`3:2`, `7:5`, `2.35:1`) or a number; turned as the picture is, which is cut to it about its center (found or set by hand); `free` keeps it as it is. A frame may have its own, `free` included |
 | `--angle` | 0 | turn the picture by a few degrees, -45 to 45, clockwise positive as the positive is seen (a horizon made level). The picture, found or set by hand, is cut from the scan turned that way, shrunk about its center until no corner shows what is outside it (the holder, or beyond the scan for a picture set by hand). Usually a frame's setting |
 | `--perspective` | none | put converging lines right: `V,H`, `V,H,F` or `auto`, see [under the table](#the-values-of---perspective). Usually a frame's setting |
 | `--stretch` | 0 | after `--perspective` and `--angle`, percent added to the picture's height on the scan over its width, -50 to 100, its area kept |
-| `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; about 1.5 s a frame) |
+| `--deskew auto\|none` | auto | straighten each frame before the crop, from the picture's edges against the clear film (at most 3°; less than a second a frame) |
 | `--rotate` | auto | clockwise: `0`, `90`, `180`, `270` or `auto`, one per frame, `N=angle` for frame N (see [Turn a frame](crop.md#turn-a-frame)) |
 | `--mirror` | | flip left-right first, for film scanned emulsion side up (text reads backwards) |
 | `--frame-size` | | the film's format: the picture size for the crop when the roll has too few frames to measure it |

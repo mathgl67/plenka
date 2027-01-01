@@ -15,6 +15,7 @@ made.
 | [v600-captures.md](v600-captures.md) | the V600 captures still needed |
 | [plustek.md](plustek.md) | Plustek's OpticFilm 135, 135i and 8200i, driven by the computer |
 | [fs4000.md](fs4000.md) | Canon's FS4000US, from captures of VueScan |
+| [nikon.md](nikon.md), [fuji.md](fuji.md) | the cameras driven by USB: a Nikon D750, a Fujifilm X-T3 |
 | [before-0.6.0.md](before-0.6.0.md) | what is to be tried by hand before the release |
 | [performance.md](performance.md) | where the time goes: measures and findings |
 | [gui.md](gui.md) | the interface's design notes, before it was built |

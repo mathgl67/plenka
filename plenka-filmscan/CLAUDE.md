@@ -88,7 +88,7 @@ repository's `CLAUDE.md`.
     `gray_balance`, the balance that makes a color gray (its scene values by
     `scene_of`, through the slides' matrix: `Proxy::scene_of`).
   - `Tone::shadows`, `highlights` (`--balance-shadows`, `--balance-highlights`):
-    `tint`, a curve per channel on its own value (`toned_fn`), in every render,
+    `tint`, a curve per channel on its own value (`tint_row`), in every render,
     DNG included; bounded by `MOST_TINT` so that it keeps growing; at 0, nothing
     is worked out.
   - Slides (`BwParams::positive`, from `ConvertArgs::film`, key `film` of

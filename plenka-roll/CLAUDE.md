@@ -37,6 +37,9 @@ a library (the GUI is to use it too).
   dpi (scanned at 400, 1600, 3200 or 6400, reduced; infrared at 3200), its firmware kept in the user's
   configuration folder and sent when missing, refusals before anything
   moves (`check`; `scanning::check_areas` for a roll's frames).
+- **`plustek.rs`:** the OpticFilm as a `Scanner`: the holder asked for (`ASKS`), the
+  resolutions of its passes reduced to what is asked.
+- **`imageops.rs`:** planes: a channel taken out, reduced, turned, mirrored.
 - **`files.rs`:** a roll's file names: the folder is the roll, its scans
   `NN.tiff` (older rolls `<name>-NN.tiff`, kept for their next batches:
   `folder_prefix`; a prefix ending with a separator is a folder,

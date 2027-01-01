@@ -165,8 +165,8 @@ scanned; before and after in the frame view (the frame before the
 first change since it was shown, against now, split by a line you drag).
 Tested on the scripted scanner, and tried on the V850 (works; the
 interface has much to improve).
-Still to do: rescanning one
-frame, splitting two frames that touch, export presets.
+Left to do when this was written: rescanning one
+frame, splitting two frames that touch, export presets (the recipes, since).
 
 ## Points to check
 

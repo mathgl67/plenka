@@ -17,7 +17,7 @@ send back one or two files.
 | **Perfection 1640SU**, **1660**, **2400**, **2450**, **3200 Photo**, **Expression 1600** | Steps 1 to 6. If plenka refuses the scanner at the preview, that is an answer too: go straight to step 5: the report says what we need |
 | **Perfection 4870**, **4990 Photo**, **GT-X970** | Steps 1 to 6 with a color negative, **Infrared cleaning** ticked. On the 4990, if you can, once more with **Film on** set to **Glass** |
 | **Expression 1680**, **10000XL**, **11000XL**, **12000XL** | Steps 1 to 6, with the transparency unit (the lamp for film) mounted |
-| **Plustek OpticFilm 135**, **135i**, **8200i** | Steps 1 to 6, after reading [what is particular to them](scanners.md#the-plustek-opticfilm-scanners). **Infrared cleaning** ticked on the 135i and the 8200i, unticked on the 135 |
+| **Plustek OpticFilm 135**, **135i**, **8200i** | Steps 1 to 6, after reading [what is particular to them](scanners.md#the-plustek-opticfilm-scanners). **Infrared cleaning** ticked on the 135i and the 8200i; the 135 has none |
 | **Canon CanoScan FS4000US** | Slides, mounted or in a strip: only negatives were tried, in color and in black and white |
 | **Perfection V600** | Nothing is needed: it works. A real slide, or a frame at 1600 or 6400 dpi, would still be welcome |
 | **Perfection V700**, **V750**, **V800**, **V850** | Nothing: they are tested |
@@ -66,8 +66,8 @@ step 5.
 1. Keep one outline only: click each of the others and press
    <kbd>Delete</kbd>.
 2. Set **Resolution** to **1600**.
-3. Untick **Infrared cleaning**, unless the table above wants it ticked: on a
-   scanner without infrared, plenka would refuse to scan.
+3. Untick **Infrared cleaning**, unless the table above wants it ticked. On a
+   scanner without infrared, it is grayed already.
 4. Click **Scan 1 frame**, and wait: a few minutes.
 
 **You should see** your picture, as a positive, on the sheet. Is it

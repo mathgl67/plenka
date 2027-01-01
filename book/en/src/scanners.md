@@ -87,7 +87,7 @@ draws it in and keeps it. The whole holder is scanned in one pass, and the
 frames are cut from it: the first frame takes long, the next ones come at
 once. The pass is kept in memory, about 1.1 GB at 3600 dpi, more with
 infrared. When you are done, **Eject the holder** on the Scan screen, or
-`plenka eject`, gives it back. On the 135, untick **Infrared cleaning**.
+`plenka eject`, gives it back. On the 135, **Infrared cleaning** is grayed.
 
 **OpticFilm 8200i.** Push the holder by hand to the frame you want, then
 preview and scan that frame; move the holder and preview again for the

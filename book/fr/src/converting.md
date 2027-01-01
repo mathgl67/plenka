@@ -86,19 +86,18 @@ Elle agit sur la luminance, pour que les teintes restent.
 | `--slide-color 0..1` | 1 en diapositive | diapositives : à quel point les couleurs propres au scanner sont corrigées ; voir [Travailler des diapositives](slides.md#les-couleurs-du-scanner) |
 | `--restore 0..1` | 0 | restaurer les couleurs d'un film délavé : voir [Couleurs délavées](color.md#un-film-délavé) |
 | `--neutral-mids 0..1` | 1 | neutraliser les tons moyens presque gris en ajustant le contraste de chaque canal (retire les dominantes des tons moyens ; les sujets très colorés ne comptent pas) ; `0` s'en tient aux plages de densité |
-| `--color-space` | srgb | `srgb`, `adobe-rgb` ou `prophoto` : voir [Formats de sortie](output-formats.md#espaces-couleur) |
 
 ### Géométrie
 
 | Option | Défaut | |
 |---|---|---|
-| `--crop auto\|none` | auto | recadrer chaque vue sur l'image : le porte-film et le film clair autour sont rognés (au plus 2,5 mm par côté). Sur un rouleau, les vues partagent une taille d'image, qui place les bords qu'une vue n'a pas trouvés |
+| `--crop auto\|none` | auto | recadrer chaque vue sur l'image : le porte-film et le film clair autour sont rognés (2,5 mm par côté ; jusqu'à 6 mm quand le bord de l'image d'un négatif se voit plus loin, 8 mm sur les diapositives). Sur un rouleau, les vues partagent une taille d'image, qui place les bords qu'une vue n'a pas trouvés |
 | `--picture L,T,W,H` | | l'image réglée à la main au lieu de `--crop` : gauche, haut, largeur, hauteur en mm dans le scan redressé (un réglage de vue ; l'outil Recadrage de l'interface la dessine) |
 | `--ratio` | free | les proportions de l'image, du grand côté au petit : un format de film (`135`, `645`, `6x6`, `6x7`, `4x5`…), `L:H` (`3:2`, `7:5`, `2.35:1`) ou un nombre ; tournées comme l'image, qui y est recadrée autour de son centre (trouvée ou réglée à la main) ; `free` la garde telle quelle. Une vue peut avoir les siennes, `free` compris |
 | `--angle` | 0 | tourner l'image de quelques degrés, de -45 à 45, positif dans le sens des aiguilles d'une montre tel que le positif est vu (un horizon remis droit). L'image, trouvée ou réglée à la main, est prise dans le scan ainsi tourné, rétrécie autour de son centre jusqu'à ce qu'aucun coin ne montre ce qui est hors d'elle (le porte-film, ou au-delà du scan pour une image réglée à la main). D'ordinaire un réglage de vue |
 | `--perspective` | none | redresser des lignes fuyantes : `V,H`, `V,H,F` ou `auto`, voir [sous le tableau](#les-valeurs-de---perspective). D'ordinaire un réglage de vue |
 | `--stretch` | 0 | après `--perspective` et `--angle`, pourcentage ajouté à la hauteur de l'image sur le scan par rapport à sa largeur, de -50 à 100, sa surface gardée |
-| `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; environ 1,5 s par vue) |
+| `--deskew auto\|none` | auto | redresser chaque vue avant le recadrage, d'après les bords de l'image sur le film clair (au plus 3° ; moins d'une seconde par vue) |
 | `--rotate` | auto | sens horaire : `0`, `90`, `180`, `270` ou `auto`, un par vue, `N=angle` pour la vue N (voir [Tourner une vue](crop.md#tourner-une-vue)) |
 | `--mirror` | | retourner gauche-droite d'abord, pour un film numérisé côté émulsion vers le haut (le texte se lit à l'envers) |
 | `--frame-size` | | le format du film : la taille de l'image pour le recadrage quand le rouleau a trop peu de vues pour la mesurer |
