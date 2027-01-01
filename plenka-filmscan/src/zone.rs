@@ -1772,4 +1772,16 @@ mod tests {
             println!("{name}: {} ms", t.elapsed().as_millis());
         }
     }
+
+    #[test]
+    fn a_brush_moves_with_its_strokes_and_nothing_weighs_nothing() {
+        let z = Zone::parse("brush;exposure=-0.5;paint=2,0.5,1:1,1 2.25,3.1").unwrap();
+        assert_eq!(z.moved((1.0, 2.0)).strokes[0].points[0], (2.0, 3.0));
+        // A circle goes alone.
+        let c = Zone::parse(ALL).unwrap();
+        let m = c.moved((1.0, 2.0));
+        assert!(m.strokes == c.strokes && m.shape != c.shape);
+        let place = Place::of_scan((40, 30), 300.0, (40, 30));
+        assert!(Laid::from(&z).weights(&place, Rect { x: 3, y: 3, width: 0, height: 5 }).is_empty());
+    }
 }

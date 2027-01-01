@@ -656,4 +656,44 @@ mod tests {
             assert!(run(level) == plain, "{level:?}");
         }
     }
+
+    /// A segment from a point to another, in the scene's long edge from its middle.
+    fn seg(a: (f64, f64), b: (f64, f64)) -> Segment {
+        Segment { a, b }
+    }
+
+    /// Posts at `xs`, `y` high from the middle, leaning as `meet` high above would have them;
+    /// 0: not at all.
+    fn posts(xs: &[f64], y: f64, meet: f64) -> Vec<Segment> {
+        let at = |x: f64, y: f64| if meet == 0.0 { x } else { x * (1.0 - y / meet) };
+        xs.iter().map(|&x| seg((at(x, -y), -y), (at(x, y), y))).collect()
+    }
+
+    /// What is too little, too close together or at odds says nothing of the camera.
+    #[test]
+    fn each_refusal_has_its_lines() {
+        let height = |s: &[Segment]| solve(s, Which::Height);
+        assert!(height(&posts(&[-0.6, -0.2, 0.2, 0.6], 0.3, 6.0)).is_ok());
+        assert_eq!(height(&posts(&[-0.5, 0.5], 0.3, 6.0)), Err(Refused::TooFew));
+        assert_eq!(height(&posts(&[-0.6, 0.0, 0.6], 0.04, 6.0)), Err(Refused::TooShort));
+        assert_eq!(height(&posts(&[0.3, 0.4, 0.5], 0.3, 6.0)), Err(Refused::OneObject));
+        // Some lean one way, as many the other.
+        let lean = |xs: [f64; 4], by: f64| xs.map(|x| seg((x - by, -0.3), (x + by, 0.3)));
+        let odd = [lean([-0.7, -0.2, 0.3, 0.7], 0.06), lean([-0.5, 0.0, 0.1, 0.5], -0.06)].concat();
+        assert_eq!(height(&odd), Err(Refused::Disagree));
+        assert_eq!(solve(&[], Which::Auto), Err(Refused::TooFew));
+    }
+
+    /// Lines that all lean the same: a picture turned, levelled unasked only if a little.
+    #[test]
+    fn a_picture_that_leans_too_much_waits_to_be_asked() {
+        // Two long ones close together and short ones: no meeting point to trust, a turn.
+        let leaning = |degrees: f64| -> Vec<Segment> {
+            let (s, c) = degrees.to_radians().sin_cos();
+            [0.0, 0.1, 0.2].iter().map(|&y| seg((-0.4 * c - y * s, -0.4 * s + y * c), (0.4 * c - y * s, 0.4 * s + y * c))).collect()
+        };
+        let w = solve(&leaning(3.0), Which::Auto).unwrap();
+        assert!((w.degrees.abs() - 3.0).abs() < 0.1 && w.tilt.is_none(), "{w:?}");
+        assert_eq!(solve(&leaning(9.0), Which::Auto), Err(Refused::TooTilted));
+    }
 }
