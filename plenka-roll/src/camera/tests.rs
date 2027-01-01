@@ -406,6 +406,8 @@ fn the_camera_focuses_first_once() {
     assert_eq!(tried(&[Do::Focus(500), Do::Search], |_| ()), (vec![Found::Sharp], 0));
     // It cannot, its lens on manual: searched from where it is.
     assert_eq!(tried(&[Do::Search], |c| (c.focus, c.refuse) = (600, Some((0x90C1, 0xA002)))), (vec![Found::Sharp], 0));
+    // It hunts for longer than it is waited for: the session goes on all the same.
+    assert_eq!(tried(&[Do::Search], |c| c.occupied = vec![(0x90C8, 3, 210)]), (vec![Found::Sharp], 1));
 }
 
 /// Lenses that move by three sizes of steps, and do not say where their travel ends.

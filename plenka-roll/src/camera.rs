@@ -603,12 +603,8 @@ fn find_focus(camera: &mut dyn Tethered, near: bool, wide: Option<u32>, print: &
         failed = Some(e);
         anyhow::anyhow!("the search failed")
     });
-    // It could not, or has no such thing: the search tells.
-    let brought = !near && match camera.autofocus() {
-        Ok(()) => true,
-        Err(Error::Refused { .. }) => false,
-        Err(e) => return Err(e),
-    };
+    // It could not, hunted too long or has no such thing: the search tells.
+    let brought = !near && camera.autofocus().is_ok();
     let mut found = focus::search(&steps, &mut |steps| go(camera, steps));
     if !brought && matches!(found, Ok(Found::Nothing | Found::Lost)) {
         // Far from it: the camera's own brings it near; without one, all the lens' travel is seen.
