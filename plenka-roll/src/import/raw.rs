@@ -14,7 +14,9 @@ use anyhow::{bail, ensure, Context, Result};
 use plenka_drivers::esci::job::{ColorFormat, Image};
 use plenka_filmscan::color::{camera_to_srgb, Matrix};
 use plenka_filmscan::demosaic::{bayer, is_bayer, is_xtrans, xtrans, Filters, Pattern, LEAST, LEAST_XTRANS};
+use rawler::cfa::CFALayout;
 use rawler::decoders::{Decoder, RawDecodeParams};
+use rawler::imgop::raw::apply_linearization_table;
 use rawler::imgop::xyz::Illuminant;
 use rawler::rawimage::{RawImage, RawImageData, RawPhotometricInterpretation};
 use rawler::rawsource::RawSource;
@@ -107,14 +109,11 @@ fn is_dng(d: &[u8]) -> bool {
 }
 
 /// The sensor's values and its filters.
-fn sensor(source: &RawSource, decoder: &dyn Decoder, dng: bool) -> Result<RawImage> {
+fn sensor(source: &RawSource, decoder: &dyn Decoder) -> Result<RawImage> {
     let mut r = decoder.raw_image(source, &RawDecodeParams::default(), false).map_err(|e| refused(&e))?;
-    // rawler 0.8 moves a DNG's filters by its active area the wrong way: nothing for the 2
-    // pixels of Bayer's, another place for the 6 of an X-Trans (`a_raw_of_an_x_trans`).
-    let at = r.active_area.map(|a| a.p);
-    if let (true, RawPhotometricInterpretation::Cfa(c), Some(at)) = (dng, &mut r.photometric, at) {
-        let back = |v: usize, n: usize| if n == 0 { 0 } else { (n - 2 * v % n) % n };
-        c.cfa = c.cfa.shift(back(at.x, c.cfa.width), back(at.y, c.cfa.height));
+    // The curve some files store their values by: rawler leaves it to its own scaling, not used here.
+    if let (Some(table), RawImageData::Integer(v)) = (r.linearization_table.take(), &mut r.data) {
+        apply_linearization_table(v, r.width * r.cpp, &table);
     }
     Ok(r)
 }
@@ -205,7 +204,7 @@ fn kind(r: &RawImage, x: usize, y: usize) -> Result<Kind> {
                 2 => is_bayer(&mosaic.bayer()),
                 _ => (c.cfa.width, c.cfa.height) == (6, 6) && is_xtrans(&colors) && r.width.min(r.height) >= 2 * LEAST_XTRANS,
             };
-            ensure!(known && r.fuji_rotation_width.is_none(), "a sensor whose filters are neither Bayer's nor X-Trans, not read: save it as a TIFF first");
+            ensure!(known && c.layout == CFALayout::Rectangular, "a sensor whose filters are neither Bayer's nor X-Trans, not read: save it as a TIFF first");
             Ok(Kind::Mosaic(mosaic))
         }
         _ => bail!("a raw file of {} values a pixel, not read", r.cpp),
@@ -308,13 +307,12 @@ pub fn head(d: &[u8]) -> Result<Head> {
 
 /// [`head`], and the sensor's values.
 fn looked_at(d: &[u8]) -> Result<(Head, RawImage)> {
-    let dng = is_dng(d);
     opened(d, |source, decoder| {
         let params = RawDecodeParams::default();
         // Its size first, for the memory.
         let r = decoder.raw_image(source, &params, true).map_err(|e| refused(&e))?;
         check_size(r.width as u64 * r.height as u64, d.len())?;
-        let r = sensor(source, decoder, dng)?;
+        let r = sensor(source, decoder)?;
         let whole = part(&r)?;
         let kind = kind(&r, whole.0, whole.1)?;
         let gray = matches!(kind, Kind::Gray);
@@ -340,15 +338,16 @@ fn looked_at(d: &[u8]) -> Result<(Head, RawImage)> {
 }
 
 fn matrix(r: &RawImage) -> Option<Matrix> {
+    let profile = r.camera_profiles.first()?;
     let near_day = [Illuminant::D65, Illuminant::D55, Illuminant::D50, Illuminant::D75, Illuminant::Daylight, Illuminant::Flash, Illuminant::A];
-    let m = near_day.iter().find_map(|i| r.color_matrix.get(i)).filter(|m| m.len() == 9)?;
+    let m = near_day.iter().find_map(|i| profile.color_matrix[profile.slot_of(*i)?].as_ref()).filter(|m| m.len() == 9)?;
     camera_to_srgb(&std::array::from_fn(|i| std::array::from_fn(|j| f64::from(m[3 * i + j]))))
 }
 
 /// The pixels of the raw file `d`: 16 bits, linear, the channels the sensor's, from its
 /// black to its white, brought to the roll's exposure where it is a `negative`.
 pub fn decode(d: &[u8], head: &Head, negative: Option<Negative>) -> Result<Decoded> {
-    let r = opened(d, |source, decoder| sensor(source, decoder, is_dng(d)))?;
+    let r = opened(d, |source, decoder| sensor(source, decoder))?;
     let part = head.raw.as_ref().context("not a raw file")?.part;
     let (x, y, w, h) = part;
     let kind = kind(&r, x, y)?;
@@ -539,7 +538,7 @@ fn full(v: &[f32], w: usize, p: &Mosaic) -> Full {
 /// loss.
 pub fn keep(d: &[u8], name: &str, path: &Path) -> Result<()> {
     use rawler::dng::{convert::{convert_raw_source, ConvertParams}, CropMode, DngCompression, DngPhotometricConversion};
-    // Read by rawler, an X-Trans' filters would be written at another place ([`sensor`]).
+    // An X-Trans' DNG is copied as it is: rawler 0.8 wrote its filters at another place.
     let as_it_is = is_dng(d) && opened(d, |source, decoder| {
         let r = decoder.raw_image(source, &RawDecodeParams::default(), true).map_err(|e| refused(&e))?;
         Ok(matches!(&r.photometric, RawPhotometricInterpretation::Cfa(c) if c.cfa.width > 2))
@@ -554,7 +553,7 @@ pub fn keep(d: &[u8], name: &str, path: &Path) -> Result<()> {
         crop: CropMode::Best,
         preview: true,
         thumbnail: true,
-        software: format!("plenka {}", crate::VERSION),
+        software: Some(rawler::Software::new("plenka", crate::VERSION)),
         ..ConvertParams::default()
     };
     let mut made = std::io::Cursor::new(Vec::new());

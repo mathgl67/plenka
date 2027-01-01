@@ -207,8 +207,8 @@ a library (the GUI is to use it too).
   `Reading::Camera`. `Full::held`: film that fills a channel, found again in black and
   white by the one that gets the least light; the bare light stays white, never taken for
   the film's base. `Mosaic`: the filters over 6 x 6 pixels, looked at by blocks that have
-  every color (2 x 2, or 3 x 3 for an X-Trans). `sensor` puts right the filters of an
-  X-Trans' DNG, which rawler 0.8 moves the wrong way.
+  every color (2 x 2, or 3 x 3 for an X-Trans). `sensor` applies the curve a DNG
+  may be stored by (its linearization table), which rawler leaves to its own scaling.
   `stand.rs`: what a roll's frames share (`Roll::alike`): the resolution (`measured`, by
   `deskew::sides`), and for negatives the exposure, the shortest of the import
   (`Exposure::gain`, by the real values: 1/60 is 1/64), written in the scans

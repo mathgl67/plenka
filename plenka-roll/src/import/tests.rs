@@ -846,6 +846,17 @@ fn a_raw_of_an_x_trans() {
     assert!(again.data == made.data);
 }
 
+/// A DNG's values may be stored by a curve, which rawler gives without applying it.
+#[test]
+fn a_raw_stored_by_a_curve_is_linear_again() {
+    // Every value means 8060, half way from the black to the white.
+    let file = dng(90, 66, &sensor(90, 66, |_, _| [0.1, 0.2, 0.3]), |t| t.push((50712, 3, 2, 8060 | 8060 << 16)));
+    let made = raw::decode(&file, &Head::of(&file).unwrap(), None).unwrap().image;
+    for p in made.data.as_chunks::<2>().0 {
+        assert!((f32::from(u16::from_le_bytes(*p)) / 65535.0 - 0.5).abs() < 1e-3);
+    }
+}
+
 /// The dark holder is cut off, a dense part of the picture is not.
 #[test]
 fn the_holder_around_the_film_is_cut_off() {
