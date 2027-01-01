@@ -136,8 +136,8 @@ pub struct Plane {
     pub width: usize,
     pub height: usize,
     pub resolution: u32,
-    gray: bool,
-    data: Vec<u16>,
+    pub(super) gray: bool,
+    pub(super) data: Vec<u16>,
 }
 
 /// Pixels of an area (left, top, width, height).

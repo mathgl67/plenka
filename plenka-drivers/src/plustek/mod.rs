@@ -38,6 +38,7 @@ mod holder;
 mod holder_i;
 mod image;
 mod levels;
+mod register;
 #[cfg(test)]
 mod replay;
 mod scan;
@@ -457,7 +458,13 @@ impl<B: Bus> Plustek<B> {
             !stopped
         })?;
         // Stopped on the last lines, the pass ended as a whole one.
-        Ok((whole && !stopped).then(|| Kept { color: color.done(kept), infrared: ir.map(|ir| ir.done(kept)) }))
+        Ok((whole && !stopped).then(|| {
+            let (color, mut infrared) = (color.done(kept), ir.map(|ir| ir.done(kept)));
+            if let Some(ir) = &mut infrared {
+                register::by_the_window(ir, &color);
+            }
+            Kept { color, infrared }
+        }))
     }
 
     /// One pass of the 8200i's window.
@@ -518,7 +525,8 @@ impl<B: Bus> Plustek<B> {
         self.chip.start_c()?;
         let Some(color) = self.window_pass(window, req.resolution, false, &mut |got| progress(got, total))? else { return Ok(None) };
         let ir = if ice {
-            let Some(ir) = self.window_pass(window, req.resolution, true, &mut |got| progress(bytes + got, total))? else { return Ok(None) };
+            let Some(mut ir) = self.window_pass(window, req.resolution, true, &mut |got| progress(bytes + got, total))? else { return Ok(None) };
+            register::by_the_dust(&mut ir, &color);
             Some(ir)
         } else {
             None
