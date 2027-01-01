@@ -642,6 +642,37 @@ fn scans_refused_before_the_scanner_is_opened() {
     assert!(err(asked(&["-r", "3200", "--samples", "2"])).contains("read once"));
 }
 
+/// Each driver's own limits, before its scanner is opened: for a scan, and for a roll's frames.
+#[test]
+fn each_driver_says_what_it_cannot_scan() {
+    let optic = plenka_drivers::model::lookup(plenka_drivers::plustek::VID, 0x1825).or_else(|| plenka_drivers::model::MODELS.iter().find(|m| crate::plustek::of(m).is_some()));
+    let canon = plenka_drivers::model::MODELS.iter().find(|m| m.command_set == CommandSet::Canon);
+    for model in [optic, canon] {
+        let name = model.unwrap().name;
+        let asked = |o: &[&str]| check_frames_request(model, &scan_frames_args(&[&["--film", "color", "-o", "x"][..], o].concat()));
+        asked(&["-r", "1800"]).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+        assert!(asked(&["-r", "20000"]).is_err(), "{name}");
+        // Never opened when it cannot.
+        let a = crate::testcli::Scan::try_parse_from(["plenka", "-r", "20000", "-o", "x.tiff"]).unwrap().args;
+        scan_on(model, || panic!("{name}: opened"), &a, &Experiments::default(), &crate::progress::Stderr).unwrap_err();
+    }
+}
+
+/// An empty holder: nothing is scanned, and the preview to look at is named.
+#[test]
+fn no_frame_on_the_preview() {
+    let d = tmp_dir("no-frames");
+    let prefix = d.join("roll").display().to_string();
+    let a = scan_frames_args(&["--film", "color", "-o", &prefix]);
+    let req = preview_request(&a);
+    let p = req.to_parameters(&v850_identity()).unwrap();
+    let dark = vec![0; (p.width * p.height * 6) as usize];
+    let mut s = Esci::new(MockTransport::new(scan_image_script(&req, &dark, 1 << 16)));
+    let e = scan_frames_with(&mut s, &a, &Layer::default(), None, &Library::default(), &crate::progress::Stderr).unwrap_err().to_string();
+    assert!(e.starts_with("no frames found; check ") && e.ends_with("roll-preview-frames.tiff"), "{e}");
+    assert!(d.join("roll-preview-frames.tiff").exists() && !d.join("roll-01.tiff").exists());
+}
+
 /// Stops the work once frame `n`'s scan has begun.
 struct StopAtFrame(u32, std::cell::Cell<bool>);
 

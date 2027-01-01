@@ -750,4 +750,28 @@ mod tests {
         let (records, sessions) = read(std::slice::from_ref(&d.to_path_buf())).unwrap();
         assert_eq!((records.len(), sessions.len()), (2, 1));
     }
+
+    #[test]
+    fn what_is_not_a_record_is_left_out() {
+        // Every character a name may hold comes back.
+        let r = Record { unix: 1.0, job: 2, kind: "a\\b\n\t\"c\"".into(), frame: None, stage: "s".into(), ms: 1.0, pixels: 0, status: Status::Failed, engine: "cpu".into() };
+        assert_eq!(Record::parse(&r.json()), Some(r.clone()));
+        assert!(r.describe().ends_with("s 1.0 ms failed"), "{}", r.describe());
+        for bad in ["{\"a\" 1}", "{a: 1}", "{\"a\": 1; \"b\": 2}", "{\"a\": one}", "{\"a\": \"\\uZZZZ\"}", "{\"a\": \"open", "{\"a\": 1"] {
+            assert!(parse_object(bad).is_none(), "{bad}");
+        }
+        assert_eq!(parse_object("{}"), Some(vec![]));
+        let flags = parse_object("{\"a\": true, \"b\": false}").unwrap();
+        assert_eq!(flags.iter().map(|f| &f.1).collect::<Vec<_>>(), [&Value::Number(1.0), &Value::Number(0.0)]);
+        assert!(Record::parse("{\"unix\": 1, \"job\": 2, \"ms\": 3}").is_none(), "no stage");
+        // Without its kind, as before there were any.
+        assert_eq!(Record::parse("{\"unix\": 1, \"job\": 2, \"ms\": 3, \"stage\": \"s\"}").unwrap().kind, "");
+        let d = crate::testutil::tmp_dir("perf-odd");
+        let f = d.join("one.jsonl");
+        std::fs::write(&f, format!("{}\ncut sho\n", r.json())).unwrap();
+        // A file named itself.
+        let (records, sessions) = read(&[f]).unwrap();
+        assert_eq!((records, sessions.len()), (vec![r], 0));
+        assert!(read(&[d.join("none.jsonl")]).unwrap_err().to_string().contains("none.jsonl"));
+    }
 }

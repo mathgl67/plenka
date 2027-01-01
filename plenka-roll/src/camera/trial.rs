@@ -362,4 +362,47 @@ mod tests {
         // Its own autofocus is never asked: refused, and told.
         assert!(on(FujiCamera::default(), &Trial { autofocus: true, ..Trial::default() }, &Lines::default()).is_err());
     }
+
+    #[test]
+    fn what_ends_a_trial_is_told() {
+        let d = tmp_dir("trial-ends");
+        let shoot = || Trial { shoot: 1, output: d.join("out"), ..Trial::default() };
+        let fails = |bus: Camera| on(bus, &shoot(), &Lines::default()).unwrap_err().to_string();
+        assert!(fails(Camera::with(|c| {
+            c.files = vec![("JPG", vec![1])];
+            c.settings.insert(0x5004, vec![4]);
+        })).contains("no picture came"));
+        // It does not even open: nothing to describe.
+        assert!(!fails(Camera::with(|c| c.refuse = Some((0x1001, 0x2002)))).is_empty());
+        let bare = EosCamera::with(|c| _ = c.settings.remove(&0xD11C));
+        assert_eq!(on(bare, &shoot(), &Lines::default()).unwrap_err().to_string(), NOT_DRIVEN);
+    }
+
+    /// The pictures of its button, until the time is over; what went through the cable kept.
+    #[test]
+    fn the_button_is_waited_for() {
+        let (d, r) = (tmp_dir("trial-button"), Lines::default());
+        let t = Trial { wait: Duration::from_millis(300), output: d.join("out"), ..Trial::default() };
+        let mut camera = FujiCamera::with(|c| c.file = b"raw".to_vec());
+        camera.press();
+        // (A Fujifilm with a picture of its button left is busy when closed.)
+        let _ = recorded(camera, &d.join("log.txt"), &t, &r);
+        assert!(r.text().contains("waited for 0 s") && r.text().contains("what went through the cable"), "{}", r.text());
+        assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 1);
+        assert!(std::fs::read_to_string(d.join("log.txt")).unwrap().starts_with("# plenka camera recording 1\n"));
+    }
+
+    #[test]
+    fn a_probe_is_stopped() {
+        struct Stopped;
+        impl Report for Stopped {
+            fn event(&self, _: crate::progress::Event<'_>) {}
+            fn cancelled(&self) -> bool {
+                true
+            }
+        }
+        let mut camera = Camera::default();
+        let e = on(&mut camera, &Trial { probe: true, ..Trial::default() }, &Stopped).unwrap_err();
+        assert!(e.is::<Cancelled>() && !camera.session, "{e:#}");
+    }
 }

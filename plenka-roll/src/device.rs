@@ -31,11 +31,7 @@ pub fn scanner_lines() -> Result<Vec<String>> {
         .iter()
         .map(|s| {
             let d = &s.info;
-            let name = match s.model {
-                Some(m) => m.name.to_string(),
-                None => format!("unknown ({})", d.product_string().unwrap_or("?")),
-            };
-            format!("{}  bus {} addr {}  {name}{}", id(s), d.bus_id(), d.device_address(), driver_note(d))
+            Place::of(s).line(d.product_string(), d.bus_id(), d.device_address()) + &driver_note(d)
         })
         .collect())
 }
@@ -116,6 +112,15 @@ impl Place {
     fn id(&self) -> String {
         let at = if self.ports.is_empty() { "" } else { "@" };
         format!("{:04x}:{:04x}{at}{}", self.vid, self.pid, self.ports.iter().map(u8::to_string).collect::<Vec<_>>().join("."))
+    }
+
+    /// Its line in `plenka list`; `product`: what it calls itself.
+    fn line(&self, product: Option<&str>, bus: &str, address: u8) -> String {
+        let name = match self.model {
+            Some(m) => m.name.to_string(),
+            None => format!("unknown ({})", product.unwrap_or("?")),
+        };
+        format!("{}  bus {bus} addr {address}  {name}", self.id())
     }
 
     fn told(&self) -> String {
@@ -275,11 +280,33 @@ pub fn eject(device: Option<&str>, r: &dyn Report) -> Result<&'static str> {
     let found = plenka_drivers::find_scanners()?;
     let i = pick_film(&found.iter().map(Place::of).collect::<Vec<_>>(), device, r)?;
     let scanner = found.into_iter().nth(i).context("the scanner chosen")?;
-    if scanner.model.is_some_and(|m| m.command_set == CommandSet::Canon) {
-        return canon::eject(canon_wire(&scanner)?);
+    eject_on(port(&scanner, r)?)
+}
+
+fn eject_on(port: Port) -> Result<&'static str> {
+    match port {
+        Port::Canon(wire) => canon::eject(wire),
+        Port::Film(model, bus) => plustek::eject(model, bus),
+        Port::Bytes(_) => bail!("this scanner does not draw its film holder in"),
     }
-    let (model, bus) = film_bus(&scanner)?;
-    plustek::eject(model, bus)
+}
+
+/// The USB of a scanner opened, as its driver takes it.
+enum Port {
+    Bytes(Box<dyn Transport>),
+    Film(OpticFilm, Box<dyn Bus>),
+    Canon(Box<dyn Wire>),
+}
+
+fn port(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<Port> {
+    Ok(match scanner.model.map(|m| m.command_set) {
+        Some(CommandSet::OpticFilm) => {
+            let (model, bus) = film_bus(scanner)?;
+            Port::Film(model, bus)
+        }
+        Some(CommandSet::Canon) => Port::Canon(canon_wire(scanner)?),
+        _ => Port::Bytes(transport(scanner, r)?),
+    })
 }
 
 fn is_film(m: &plenka_drivers::Model) -> bool {
@@ -356,20 +383,21 @@ fn resynced<T: Drain>(mut port: T, reopen: impl FnOnce(T) -> Result<T>, r: &dyn 
 
 /// Open a scanner to scan with it.
 pub fn session(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<Box<dyn Scanner>> {
-    match scanner.model.map(|m| m.command_set) {
-        Some(CommandSet::Esci) => {
-            let mut s = Esci::new(transport(scanner, r)?);
-            s.ignore_cancel = scanner.model.is_some_and(|m| m.false_cancel);
-            Ok(Box::new(s))
+    let model = scanner.model.filter(|m| m.command_set != CommandSet::Esci2).context("plenka cannot scan with this scanner yet")?;
+    session_on(model, port(scanner, r)?, r)
+}
+
+fn session_on(model: &plenka_drivers::Model, port: Port, r: &dyn Report) -> Result<Box<dyn Scanner>> {
+    Ok(match port {
+        Port::Bytes(t) if model.command_set == CommandSet::HostBase => Box::new(v600::open(t, &v600::firmware_path()?, r)?),
+        Port::Bytes(t) => {
+            let mut s = Esci::new(t);
+            s.ignore_cancel = model.false_cancel;
+            Box::new(s)
         }
-        Some(CommandSet::HostBase) => Ok(Box::new(v600::open(transport(scanner, r)?, &v600::firmware_path()?, r)?)),
-        Some(CommandSet::OpticFilm) => {
-            let (model, bus) = film_bus(scanner)?;
-            Ok(Box::new(plustek::open(model, bus, r)?))
-        }
-        Some(CommandSet::Canon) => Ok(Box::new(canon::open(canon_wire(scanner)?)?)),
-        _ => bail!("plenka cannot scan with this scanner yet"),
-    }
+        Port::Film(model, bus) => Box::new(plustek::open(model, bus, r)?),
+        Port::Canon(wire) => Box::new(canon::open(wire)?),
+    })
 }
 
 /// What a host based scanner (V600) says about itself.
@@ -568,21 +596,19 @@ fn each<S>(all: &[S], name: impl Fn(&S) -> String, ask: impl Fn(&S) -> Result<St
 }
 
 fn info_of(scanner: &plenka_drivers::FoundScanner, r: &dyn Report) -> Result<String> {
-    let set = scanner.model.map_or(CommandSet::Esci2, |m| m.command_set);
-    if set == CommandSet::Esci {
-        return esci_info(transport(scanner, r)?);
-    }
-    if set == CommandSet::OpticFilm {
-        let (model, bus) = film_bus(scanner)?;
-        return plustek::info(model, bus);
-    }
-    if set == CommandSet::Canon {
-        return canon::info(canon_wire(scanner)?);
-    }
-    if set == CommandSet::HostBase {
-        return hostbase_info(&mut HostBase::new(transport(scanner, r)?));
-    }
-    let mut s = Esci2::new(transport(scanner, r)?);
+    info_on(scanner.model.map(|m| m.command_set), port(scanner, r)?)
+}
+
+/// `set`: none for a scanner not known, asked as the recent ones.
+fn info_on(set: Option<CommandSet>, port: Port) -> Result<String> {
+    let t = match port {
+        Port::Film(model, bus) => return plustek::info(model, bus),
+        Port::Canon(wire) => return canon::info(wire),
+        Port::Bytes(t) if set == Some(CommandSet::Esci) => return esci_info(t),
+        Port::Bytes(t) if set == Some(CommandSet::HostBase) => return hostbase_info(&mut HostBase::new(t)),
+        Port::Bytes(t) => t,
+    };
+    let mut s = Esci2::new(t);
     let out = [section("INFO", &s.info()?), section("CAPA", &s.capabilities()?), section("STAT", &s.status()?)].concat();
     s.close()?;
     Ok(out)
@@ -890,5 +916,94 @@ mod tests {
         assert!(info([0x28, 0], vec![]).contains("no firmware"));
         let id = vec![Step::Write(vec![0x1B, 0x13]), Step::Read(b"EPSON   GT-X820         1.10".to_vec())];
         assert_eq!(info([0x18, 0x81], id), "status: 18 81\nEPSON GT-X820, firmware 1.10\n");
+    }
+
+    #[test]
+    fn a_scanner_s_line() {
+        assert_eq!(at(0x0151, &[1, 4]).line(Some("EPSON Scanner"), "001", 7), format!("04b8:0151@1.4  bus 001 addr 7  {}", at(0x0151, &[]).model.unwrap().name));
+        assert_eq!(at(0x0001, &[]).line(Some("Printer"), "002", 3), "04b8:0001  bus 002 addr 3  unknown (Printer)");
+        assert!(at(0x0001, &[]).line(None, "002", 3).ends_with("unknown (?)"));
+    }
+
+    fn of_135(place: plenka_drivers::plustek::simulator::Place) -> Port {
+        use plenka_drivers::plustek::simulator::{Sim, World};
+        Port::Film(OpticFilm::Of135, Box::new(Sim(World::new(OpticFilm::Of135, place))))
+    }
+
+    fn fs4000() -> Port {
+        use plenka_drivers::canon::simulator::{Sim, World};
+        Port::Canon(Box::new(Sim(World::new(|_, _, _| 0.5))))
+    }
+
+    /// Each scanner is asked, opened and ejected by its own driver.
+    #[test]
+    fn each_scanner_by_its_driver() {
+        use plenka_drivers::plustek::simulator::Place;
+        let rec = Recorder::default();
+        let model = |set| plenka_drivers::MODELS.iter().find(|m| m.command_set == set).unwrap();
+        let bytes = |script| Port::Bytes(Box::new(MockTransport::new(script)));
+        assert!(info_on(Some(CommandSet::OpticFilm), of_135(Place::Home)).unwrap().starts_with("state: "));
+        assert!(info_on(Some(CommandSet::Canon), fs4000()).unwrap().contains("film holder: "));
+        let v600 = vec![Step::Write(vec![0x1B, 3]), Step::Read(vec![0x28, 0])];
+        assert!(info_on(Some(CommandSet::HostBase), bytes(v600)).unwrap().contains("no firmware"));
+        assert!(info_on(Some(CommandSet::Esci), bytes(vec![Step::Write(vec![0x1C, b'I']), Step::Silence])).unwrap_err().to_string().contains("FS I"));
+
+        assert!(session_on(model(CommandSet::Canon), fs4000(), &rec).unwrap().pictures().is_some());
+        // One that draws nothing in: a 135 would wait for its holder.
+        let of_8200i = Port::Film(OpticFilm::Of8200i, Box::new(plenka_drivers::plustek::simulator::Sim(plenka_drivers::plustek::simulator::World::new(OpticFilm::Of8200i, Place::Slot))));
+        let film = session_on(model(CommandSet::OpticFilm), of_8200i, &rec).unwrap();
+        assert!(film.pictures().is_none());
+        // Nothing is sent to open an ESC/I one.
+        session_on(model(CommandSet::Esci), bytes(vec![]), &rec).unwrap();
+        let mut v600: Vec<Step> = v600_status(0x18).into();
+        for (w, r) in [(vec![0x1E, 0xE1], vec![6]), (vec![0x0B, 0, 0x64, 0x65, 0, 0], vec![6]), (vec![0x1B, 0x40], vec![6]), (vec![0x1E, 0xA1], vec![3]), (vec![0x1E, 0x65], vec![0]), (vec![0x1E, 0x86], vec![0; 4])] {
+            v600.extend([Step::Write(w), Step::Read(r)]);
+        }
+        session_on(model(CommandSet::HostBase), bytes(v600), &rec).unwrap();
+
+        assert!(plustek::EJECTED.contains(&eject_on(of_135(Place::Home)).unwrap()));
+        assert!(plustek::EJECTED.contains(&eject_on(fs4000()).unwrap()));
+        assert!(eject_on(bytes(vec![])).unwrap_err().to_string().contains("does not draw"));
+    }
+
+    /// One not known is asked as the recent ones are.
+    #[test]
+    fn what_an_unknown_scanner_says() {
+        use Step::{Read, Write};
+        let header = |code: &[u8], n: usize| {
+            let mut h = [code, format!("x{n:07X}#---").as_bytes()].concat();
+            h.resize(64, 0);
+            Read(h)
+        };
+        let mut script = Vec::new();
+        for (code, payload) in [(b"INFO", &b"#PRDh004V850"[..]), (b"CAPA", b""), (b"STAT", b"")] {
+            script.extend([Write(vec![0x1C, b'Y']), Read(vec![6]), Write([&code[..], b"x0000000"].concat()), header(code, payload.len())]);
+            if !payload.is_empty() {
+                script.push(Read(payload.to_vec()));
+            }
+            script.extend([Write(b"FIN x0000000".to_vec()), header(b"FIN ", 0)]);
+        }
+        let out = info_on(None, Port::Bytes(Box::new(MockTransport::new(script)))).unwrap();
+        assert!(["== INFO", "V850", "== CAPA", "== STAT"].iter().all(|t| out.contains(t)), "{out}");
+    }
+
+    /// Without its firmware, it is sent before anything else is asked.
+    #[test]
+    fn the_v600_command_sends_the_firmware() {
+        use Step::{Read, Write};
+        let fw = Firmware::unchecked(vec![7; hostbase::firmware::SIZE]);
+        let mut script: Vec<Step> = [v600_status(0x28), v600_status(0x28)].concat();
+        for w in [vec![0x1B, 6], hostbase::firmware::HEADER.to_vec(), fw.bytes()[..65520].to_vec(), fw.bytes()[65520..].to_vec(), vec![fw.checksum()], vec![0x1B, 0x16], vec![0x80]] {
+            let answered = w.len() <= 2 && w != hostbase::firmware::HEADER;
+            script.push(Write(w));
+            if answered {
+                script.push(Read(vec![6]));
+            }
+        }
+        script.extend(v600_status(0x18));
+        // Its identity then refused: the command ends there.
+        script.extend([v600_status(0x18), [Write(vec![0x1B, 0x13]), Step::Silence]].concat());
+        let (out, said) = v600_command_on(script, Some(fw), &V600Trial::default());
+        assert!(out.is_err() && said.contains("Uploading the firmware"), "{said}");
     }
 }

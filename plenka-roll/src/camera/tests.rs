@@ -632,3 +632,141 @@ fn the_sides_need_a_lens_that_moves() {
     assert!(trouble.len() == 1 && trouble[0].contains("moving the focus"), "{trouble:?}");
     assert_eq!(told, ["Stopped", "Stopped"]);
 }
+
+/// What `asked` does to the camera on `bus`, then the end: what it told, and how it ended.
+fn told<B: Bus>(name: &str, bus: B, asked: Vec<Do>) -> (Vec<Told>, Result<()>) {
+    let d = crate::testutil::tmp_dir(name);
+    let (ask, todo) = std::sync::mpsc::channel();
+    asked.into_iter().for_each(|w| ask.send(w).unwrap());
+    drop(ask);
+    let mut all = Vec::new();
+    let ended = drive(bus, &d, &todo, false, &Quiet(false.into()), &mut |t| all.push(t));
+    (all, ended)
+}
+
+fn troubles(all: &[Told]) -> Vec<&str> {
+    all.iter().filter_map(|t| if let Told::Trouble(e) = t { Some(e.as_str()) } else { None }).collect()
+}
+
+/// A release without its picture is told, and what waited for it goes on or is given up.
+#[test]
+fn a_release_without_a_picture() {
+    use plenka_drivers::ptp::simulator::Camera;
+    // A JPEG alone, while the raw file alone is asked for.
+    let none = || Camera::with(|c| c.files = vec![("JPG", vec![1])]);
+    for what in [Do::Shoot, Do::Expose] {
+        let (all, ended) = told("camera-no-picture", none(), vec![what.clone()]);
+        ended.unwrap();
+        assert_eq!(troubles(&all), ["the camera released, but no picture came"], "{what:?}");
+        let shooting: Vec<bool> = all.iter().filter_map(|t| if let Told::Shooting(on) = t { Some(*on) } else { None }).collect();
+        assert_eq!(shooting, [true, false], "{what:?}");
+        let given_up = all.iter().any(|t| matches!(t, Told::Exposed(Exposed::Stopped)));
+        assert_eq!(given_up, what == Do::Expose);
+    }
+}
+
+/// A picture the camera does not give: told, and no longer waited for.
+#[test]
+fn a_picture_refused() {
+    use plenka_drivers::ptp::simulator::Camera;
+    for what in [Do::Shoot, Do::Expose] {
+        let (all, ended) = told("camera-refused", Camera::with(|c| (c.files, c.refuse) = (vec![("NEF", b"raw".to_vec())], Some((0x1009, 0x2009)))), vec![what.clone()]);
+        ended.unwrap();
+        let t = troubles(&all);
+        assert!(t.len() == 1 && t[0].starts_with("sending the picture"), "{t:?}");
+        assert!(matches!(all.iter().rfind(|t| matches!(t, Told::Shooting(_))), Some(Told::Shooting(false))));
+        assert!(!all.iter().any(|t| matches!(t, Told::Taken(_))));
+        assert_eq!(all.iter().any(|t| matches!(t, Told::Exposed(Exposed::Stopped))), what == Do::Expose);
+    }
+}
+
+/// Not asked what is new, it cannot be driven: the session ends with the reason.
+#[test]
+fn a_camera_that_does_not_say_what_is_new() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let (_, ended) = told("camera-mute", Camera::with(|c| (c.files, c.refuse) = (vec![("NEF", b"raw".to_vec())], Some((0x90C7, 0x2002)))), vec![Do::Shoot]);
+    let e = format!("{:#}", ended.unwrap_err());
+    assert!(e.contains("asking what is new"), "{e}");
+}
+
+/// Its live view ends by itself after a while: it is begun again, nothing told.
+#[test]
+fn a_live_view_that_ends_is_begun_again() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let d = crate::testutil::tmp_dir("camera-view-ends");
+    let (_ask, asked) = std::sync::mpsc::channel();
+    let (r, mut views) = (Quiet(false.into()), 0);
+    let mut bus = Camera::with(|c| (c.view, c.views) = (stripes(900), Some(3)));
+    drive(&mut bus, &d, &asked, false, &r, &mut |t| match t {
+        Told::Seen(_) => {
+            views += 1;
+            if views == 6 {
+                r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        Told::Trouble(e) => panic!("{e}"),
+        _ => {}
+    }).unwrap();
+    // Ended after the third, then begun again.
+    assert_eq!((views, bus.views), (6, None));
+}
+
+/// The part magnified and the way the view is shown are the ones asked last.
+#[test]
+fn what_is_shown_is_what_was_asked() {
+    use plenka_drivers::ptp::simulator::Camera;
+    let shown = |asked: Vec<Do>| {
+        let d = crate::testutil::tmp_dir("camera-shown");
+        let (ask, todo) = std::sync::mpsc::channel();
+        asked.into_iter().for_each(|w| ask.send(w).unwrap());
+        let (r, mut last) = (Quiet(false.into()), None);
+        drive(Camera::with(|c| c.view = stripes(900)), &d, &todo, false, &r, &mut |t| if let Told::Seen(s) = t {
+            last = Some(s);
+            r.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }).unwrap();
+        last.unwrap()
+    };
+    let (whole, part) = (shown(vec![]), shown(vec![Do::Magnify(Some(640)), Do::Positive(true)]));
+    assert_eq!((whole.shown, part.shown), (whole.whole, 640));
+    assert_ne!(whole.rgb, part.rgb);
+}
+
+/// A speed that the dial of the camera decides is not searched.
+#[test]
+fn an_exposure_not_to_be_set_is_not_searched() {
+    use plenka_drivers::ptp::simulator::SonyCamera;
+    let (all, ended) = told("camera-dial", SonyCamera::with(|c| c.dial_decides = true), vec![Do::Expose]);
+    ended.unwrap();
+    assert!(all.iter().any(|t| matches!(t, Told::Exposed(Exposed::Stopped))));
+    assert!(!all.iter().any(|t| matches!(t, Told::Shooting(_))));
+}
+
+/// One that does not let the pictures come to the computer: nothing is begun.
+#[test]
+fn a_camera_that_cannot_be_driven() {
+    use plenka_drivers::ptp::simulator::EosCamera;
+    let bare = EosCamera::with(|c| _ = c.settings.remove(&0xD11C));
+    let (all, ended) = told("camera-undriven", bare, vec![Do::Shoot]);
+    assert_eq!(ended.unwrap_err().to_string(), NOT_DRIVEN);
+    assert!(all.is_empty());
+}
+
+/// Brought near by hand where nothing is sharp after all: the camera's own focus brings it back,
+/// if it has one that answers.
+#[test]
+fn nothing_sharp_near_asks_the_camera_s_own_focus() {
+    use plenka_drivers::ptp::simulator::Camera;
+    fn narrow(place: i32) -> Vec<u8> {
+        // Blurred all the same past there.
+        stripes(if place < 450 { (900 + place - 300) as i16 } else { i16::MAX })
+    }
+    let tried = |refuse| {
+        let mut bus = Camera::with(|c| (c.seen_from, c.focuses_at, c.focus, c.refuse) = (Some(narrow as fn(i32) -> Vec<u8>), Some(310), 1000, refuse));
+        let (all, ended) = told("camera-near", &mut bus, vec![Do::Focus(-1), Do::Search]);
+        ended.unwrap();
+        (all.iter().find_map(|t| if let Told::Searched(f) = t { Some(*f) } else { None }).unwrap(), bus.focused)
+    };
+    assert_eq!(tried(None), (Found::Sharp, 1));
+    let (found, focused) = tried(Some((0x90C1, 0xA002)));
+    assert_eq!((found, focused), (Found::Nothing, 0));
+}

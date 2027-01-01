@@ -968,6 +968,56 @@ fn a_raw_kept_goes_with_its_scan() {
     assert_eq!(made.len(), 1 + scans, "{made:?}");
 }
 
+/// A scan that cannot be written leaves nothing of it: not its settings, which would be the next
+/// one's, nor its raw file.
+#[test]
+fn a_scan_not_written_is_undone() {
+    let d = tmp_dir("import-undone");
+    let into = d.join("roll");
+    a_raw(&d.join("1.NEF"), 0.4, (1, 2));
+    import(&raw_args(&d.join("1.NEF"), &into, FilmArg::Color), &Stderr).unwrap();
+    assert!(!into.join(FILE_NAME).exists());
+    a_raw(&d.join("2.NEF"), 0.3, (1, 2));
+    // Kept whole, where the roll is cut: settings of its own.
+    let a = ImportArgs { keep_raw: true, no_crop: true, ..raw_args(&d.join("2.NEF"), &into, FilmArg::Color) };
+    let mut roll = Roll::open(&into, &a).unwrap();
+    let found = Source::open(&d.join("2.NEF")).and_then(|s| s.asked(&into, &a)).unwrap();
+    // Free when it is looked for, then taken by a folder that a rename cannot replace.
+    let at = into.join("02.tiff");
+    let looked = std::cell::Cell::new(false);
+    let scan_of = |_| {
+        if looked.replace(true) {
+            std::fs::create_dir_all(at.join("x")).unwrap();
+        }
+        at.clone()
+    };
+    assert!(roll.add(&found, &a, false, &scan_of).is_err());
+    // Written before it, then taken back.
+    assert!(SettingsFile::load(&into.join(FILE_NAME)).unwrap().frames.is_empty());
+    assert!(!raw_path(&at).exists());
+}
+
+/// What the camera lost is told of the picture, and of one that does not say its exposure.
+#[test]
+fn what_a_picture_lost_is_told() {
+    let d = tmp_dir("import-lost");
+    let (from, into) = (d.join("card"), d.join("roll"));
+    std::fs::create_dir(&from).unwrap();
+    // Film that saturates, under bare light; then one right, whose exposure is not said.
+    let shot = |name: &str, base: f32, time| {
+        let v = sensor(400, 200, |x, y| if y < 40 { [0.7, 1.2, 1.1] } else if x < 200 { [base * 0.5, base, base * 0.9] } else { [0.05, 0.1, 0.09] });
+        std::fs::write(from.join(name), dng_of(400, 200, &v, time, |_| ())).unwrap();
+    };
+    shot("1.NEF", 1.05, Some((1, 4)));
+    shot("2.NEF", 0.8, None);
+    let told = Lines::default();
+    let done = import(&raw_args(&from, &into, FilmArg::Color), &told).unwrap();
+    let text = told.text();
+    assert_eq!(done.saturated, [1], "{text}");
+    assert!(text.contains("1.NEF: 40") && text.contains("film that saturates the camera"), "{text}");
+    assert!(text.contains("2.NEF: it does not say how it was exposed"), "{text}");
+}
+
 /// The film a raw file seems to be: one hue, black and white; an orange base, a color negative.
 #[test]
 fn a_raw_is_seen_as_its_film() {
