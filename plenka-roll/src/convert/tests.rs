@@ -1088,7 +1088,7 @@ fn every_setting_acts_and_the_cache_knows_it() {
     let d = tmp_dir("every-setting");
     let (w, h) = (300, 200);
     // What a setting needs to act, it, and whether it does in B&W.
-    let settings: [(&[&str], &[&str], bool); 36] = [
+    let settings: [(&[&str], &[&str], bool); 38] = [
         (&[], &["--film-gamma", "0.8"], true),
         (&[], &["--black-clip", "5"], true),
         (&[], &["--white-clip", "5"], true),
@@ -1103,6 +1103,8 @@ fn every_setting_acts_and_the_cache_knows_it() {
         (&[], &["--black", "0.01,0.01,0.01"], false),
         (&[], &["--deblur", "8"], true),
         (&[], &["--local", "1"], true),
+        (&[], &["--highlights", "-1"], true),
+        (&[], &["--shadows", "1"], true),
         (&[], &["--clarity", "1"], true),
         (&[], &["--contrast", "0.4"], true),
         (&[], &["--curve", "0.5:0.7"], true),

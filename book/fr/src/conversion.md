@@ -42,7 +42,7 @@ part, où deux vues d'une même scène peuvent sortir avec deux ciels.
 4. **Exposition.** Le rouleau est réglé pour que sa moyenne tombe sur le gris
    moyen, un peu moins sur les scènes claires, pour qu'elles gardent leur
    détail ; puis chaque vue fait la moitié du chemin vers la sienne.
-5. **Ton local**, **clarté**, **contraste** et **saturation** agissent sur la
+5. **Ton local**, **hautes lumières** et **ombres**, **clarté**, **contraste** et **saturation** agissent sur la
    lumière de la scène ; puis le **vignetage** et les
    [masques](masks.md), s'il y en a.
 6. **Épaule.** Les hautes lumières vont doucement vers le blanc au lieu

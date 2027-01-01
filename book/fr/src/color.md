@@ -47,8 +47,8 @@ ou noir, et neutre aussi.
 Des ombres vertes sous des hautes lumières justes, un ciel violet au-dessus d'un
 sol neutre : les couches du film ne se sont pas suivies, et une seule balance
 pour toute l'image ne fait que déplacer la dominante. Réglez d'abord
-**Balance**, sur les tons moyens, puis **Ombres** ou **Hautes lumières** (dans
-**Couleur**) : les trois curseurs de chacune n'agissent que là, en diaphs, et le
+**Balance**, sur les tons moyens, puis **Balance des ombres** ou **Balance des
+lumières** (dans **Couleur**) : les trois curseurs de chacune n'agissent que là, en diaphs, et le
 gris moyen ne bouge pas. Pour retirer une dominante verte, baissez G (le
 vert) ; une violette, montez-le.
 

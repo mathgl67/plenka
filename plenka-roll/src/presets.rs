@@ -27,6 +27,8 @@ pub const KEYS: &[&str] = &[
     "white-clip",
     "curve",
     "local",
+    "highlights",
+    "shadows",
     "clarity",
     "vignette",
     "vignette-size",

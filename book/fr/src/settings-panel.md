@@ -71,7 +71,7 @@ auquel ils s'appliquent (couleur, N&B, scans avec passe infrarouge).
 | Groupe | Réglages |
 |---|---|
 | **Essentiel** | Exposition (auto ou en diaphs), Contraste, Point noir et Point blanc (négatifs : auto, ou réglés ; voir [la pipette](tone.md#points-noir-et-blanc--la-pipette)), Saturation, Balance (R, G, B en diaphs) |
-| **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur), Égaliser les vues |
+| **Ton** | Courbe (voir [la courbe](tone.md#la-courbe)), Ton local, Hautes lumières et Ombres (voir [hautes lumières et ombres](tone.md#un-ciel-pâle-un-coin-sombre--hautes-lumières-et-ombres)), Clarté, Vignetage et Taille du vignetage (voir [le vignetage](tone.md#des-coins-plus-sombres--le-vignetage)), Épaule, Garder la teinte (couleur), Égaliser les vues |
 | **Couleur** | Ombres et Hautes lumières (une balance à elles), Vibrance, Couleurs des diapositives, Couleurs délavées |
 | **Film** | Film, Format de vue, Gamma du film, Base du film |
 | **Géométrie** | Rotation, Angle, Miroir, Recadrer, Proportions, Redresser |

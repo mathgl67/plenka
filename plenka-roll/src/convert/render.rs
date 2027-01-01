@@ -449,7 +449,7 @@ impl<'a> Steps<'a> {
     #[rustfmt::skip]
     fn keys(&self, source: u64) -> [u64; 4] {
         let ConvertArgs {
-            deblur, local, clarity, color_space, contrast, vibrance, preserve_hue, vignette, vignette_size, dust_args, grain, color_noise,
+            deblur, local, highlights, shadows, clarity, color_space, contrast, vibrance, preserve_hue, vignette, vignette_size, dust_args, grain, color_noise,
             // Worked out in `new`: the tone, the black, the masks, the dust,
             // the curve, the saturation and the slide's colors are in the keys
             // by their fields.
@@ -466,7 +466,7 @@ impl<'a> Steps<'a> {
         } = self.a;
         let crate::settings::DustArgs { dust_size, dust_strength, dust_uniformity } = dust_args;
         let deblurred = key_of(&[&source, &self.w, &self.h, &self.dpi, &self.channels, deblur]);
-        let scene = key_of(&[&deblurred, self.an, &self.tone, &self.black, &self.matrix, local, clarity]);
+        let scene = key_of(&[&deblurred, self.an, &self.tone, &self.black, &self.matrix, local, highlights, shadows, clarity]);
         let encoded = key_of(&[
             &scene,
             color_space,
@@ -560,9 +560,10 @@ impl<'a> Steps<'a> {
         self.need.display || !self.need.linear
     }
 
-    /// Whether local tone or clarity act.
+    /// Whether local tone, the highlights, the shadows or clarity act.
     fn local(&self) -> bool {
-        self.a.local > 0.0 || self.a.clarity > 0.0
+        let a = self.a;
+        a.local > 0.0 || a.highlights != 0.0 || a.shadows != 0.0 || a.clarity > 0.0
     }
 
     /// Whether the tone is made in steps on scene-linear values: local tone
@@ -770,18 +771,22 @@ fn scene_luminance(scene: &[Vec<f32>]) -> Vec<f32> {
     }
 }
 
-/// Local tone, then clarity on what local tone gave: gains of the
-/// scene-linear luminance, on every channel.
+/// Local tone, then the light and the dark areas, then clarity, each on what
+/// the one before gave: gains of the scene-linear luminance, on every channel.
 fn local_tone(scene: &mut [Vec<f32>], w: usize, h: usize, key: f32, a: &ConvertArgs, r: &dyn Report) -> Result<()> {
-    type Gain = fn(&[f32], usize, usize, f32, f32, Stop) -> Result<Vec<f32>, Stopped>;
-    for (name, strength, gain_of) in [("local", a.local, plenka_filmscan::tone::local_gain_until as Gain), ("clarity", a.clarity, plenka_filmscan::tone::clarity_gain_until)] {
-        if strength > 0.0 {
-            check(r)?;
-            let _t = perf::stage(name, w * h);
-            let gain = unless_stopped(gain_of(&scene_luminance(scene), w, h, key, strength, stop_of(r)))?;
-            for p in scene.iter_mut() {
-                p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
-            }
+    use plenka_filmscan::tone::{clarity_gain_until, lights_gain_until, local_gain_until};
+    type Gain<'a> = &'a dyn Fn(&[f32], Stop) -> Result<Vec<f32>, Stopped>;
+    let steps: [(&str, bool, Gain); 3] = [
+        ("local", a.local > 0.0, &|lum, stop| local_gain_until(lum, w, h, key, a.local, stop)),
+        ("lights", a.highlights != 0.0 || a.shadows != 0.0, &|lum, stop| lights_gain_until(lum, w, h, key, a.highlights, a.shadows, stop)),
+        ("clarity", a.clarity > 0.0, &|lum, stop| clarity_gain_until(lum, w, h, key, a.clarity, stop)),
+    ];
+    for (name, _, gain_of) in steps.into_iter().filter(|s| s.1) {
+        check(r)?;
+        let _t = perf::stage(name, w * h);
+        let gain = unless_stopped(gain_of(&scene_luminance(scene), stop_of(r)))?;
+        for p in scene.iter_mut() {
+            p.par_iter_mut().zip(&gain).for_each(|(v, g)| *v *= g);
         }
     }
     Ok(())

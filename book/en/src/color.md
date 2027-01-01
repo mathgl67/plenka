@@ -45,7 +45,7 @@ white or black, and neutral too.
 Green shadows under good highlights, a violet sky over a neutral ground: the
 layers of the film did not follow one another, and one balance for the whole
 picture only moves the cast elsewhere. Set **Balance** first, on the midtones,
-then **Shadows** or **Highlights** (in **Color**): the three sliders of each act
+then **Shadow balance** or **Highlight balance** (in **Color**): the three sliders of each act
 there alone, in stops, and middle gray stays as it is. To take a green cast
 away, lower G; a violet one, raise G.
 

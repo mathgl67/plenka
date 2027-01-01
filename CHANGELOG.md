@@ -60,6 +60,9 @@
 - A frame large is turned, mirrored, rejected and deleted from the bar, and says when it is
   rejected. Escape and Enter put the variants and the comparison down before going back to
   the sheet; cropping, the keys of the settings no longer act on what is not shown.
+- **Highlights** and **Shadows** (`--highlights`, `--shadows`): the light areas alone darker
+  or lighter, or the dark ones; a pale sky gets its clouds back. Off by default. The balances
+  that had these names, in Color, are now **Shadow balance** and **Highlight balance**.
 - In **Print**, Up makes the picture lighter and Down darker, as everywhere else.
 - The curve's graph is as wide as the panel, and seen whole.
 - French texts reread, in the interface and the guide: clumsy or ambiguous phrases put right.

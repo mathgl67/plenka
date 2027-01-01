@@ -41,7 +41,7 @@ own, where two frames of one scene may come out with two skies.
 4. **Exposure.** The roll is set so that its average falls on middle gray,
    less on bright scenes so that they keep their detail; then each frame goes
    half of the way to where its own would.
-5. **Local tone**, **clarity**, **contrast** and **saturation** act on the
+5. **Local tone**, **highlights** and **shadows**, **clarity**, **contrast** and **saturation** act on the
    scene's light; then the **vignette** and the [masks](masks.md), if any.
 6. **Shoulder.** The highlights roll off towards white instead of clipping,
    as on photographic paper.

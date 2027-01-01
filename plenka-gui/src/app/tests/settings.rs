@@ -346,7 +346,7 @@ fn every_kind_of_control_and_the_export_choices() {
     h.run_steps(2);
     assert_eq!(roll(&h, "balance"), Some("\"0.5,0,0\"".into()));
     // Those of the shadows, on their own.
-    h.get(By::new().role(Role::Slider).label("Shadows G")).set_value_accesskit(-0.2);
+    h.get(By::new().role(Role::Slider).label("Shadow balance G")).set_value_accesskit(-0.2);
     h.run_steps(2);
     assert_eq!((roll(&h, "balance-shadows"), roll(&h, "balance-highlights")), (Some("\"0,-0.2,0\"".into()), None));
     settle(&mut h);

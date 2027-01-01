@@ -11,7 +11,9 @@ it needs them: double-click it.
 2. **Contrast**: more or less, around middle gray.
 3. **Local tone**: opens the shadows and holds the skies, as a printer
    dodges and burns.
-4. **Clarity**: brings out texture, bark or clouds, without a halo.
+4. **Highlights** and **Shadows**: the light areas alone, or the dark ones. See
+   [below](#a-pale-sky-a-dark-corner-highlights-and-shadows).
+5. **Clarity**: brings out texture, bark or clouds, without a halo.
 
 ![Local tone at 0, 0.5 and 1](images/local-tone.webp)
 *Local tone at 0, at 0.5 (the default) and at 1: the sky and the dome come back.*
@@ -44,6 +46,19 @@ by half grades: see [Print as under the enlarger](darkroom.md).
 
 A sky too light, a face in the shade: **Masks** (<kbd>M</kbd>), see
 [Lighten or darken a part of the picture](masks.md).
+
+## A pale sky, a dark corner: highlights and shadows
+
+**Highlights** and **Shadows** (in **Tone**) move the light areas alone, or the
+dark ones, as a printer burns in a sky and holds back a dark corner:
+
+- **Highlights** below 0 brings back a sky that is nearly white; above 0, it makes
+  the light areas lighter.
+- **Shadows** above 0 opens what lies in the dark; below 0, it deepens it.
+
+Middle gray, the texture within each area and the colors stay. **Local tone** does
+both at once, and is on by default: use these two where one end only is to move.
+For one sky among others, a [mask](masks.md).
 
 ## Black and white points: the pipette
 
@@ -125,6 +140,7 @@ fall-off. While you crop, the scan is shown without it.
 ```sh
 plenka convert 2026-014/ --exposure 0.5 --contrast 0.2 --local 0.7
 plenka convert 2026-014/ --curve medium-contrast
+plenka convert 2026-014/ --highlights -0.5 --shadows 0.3
 plenka convert 2026-014/ --vignette -0.7
 ```
 

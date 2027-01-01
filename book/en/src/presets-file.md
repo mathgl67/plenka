@@ -23,7 +23,8 @@ Each table is a preset, its name the table's, in quotes when it has a space. The
 keys and the values are those of [`plenka.toml`](settings-file.md), these only:
 
 - tone: `exposure`, `contrast`, `black-point`, `white-point`, `black-clip`,
-  `white-clip`, `curve`, `local`, `clarity`, `vignette`, `vignette-size`,
+  `white-clip`, `curve`, `local`, `highlights`, `shadows`, `clarity`,
+  `vignette`, `vignette-size`,
   `shoulder`, `film-gamma`, `frame-exposure`,
   `adapt`;
 - color: `balance`, `balance-shadows`, `balance-highlights`, `saturation`,

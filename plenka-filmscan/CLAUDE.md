@@ -116,6 +116,10 @@ repository's `CLAUDE.md`.
   from a mirrored clean donor) and divides a faint one out (`t^γ`, γ per
   frame and channel), unless divided it would still stand out of the
   grain (the infrared pass is blurrier than the visible).
+  OptiScan's second look (a small dark spot in every color, confirmed by a
+  pale one in the infrared) was tried on 2027-01-01 and left out: on eight
+  sample rolls it adds under 1% to the marks, or a quarter to a half of false
+  ones with looser thresholds (told by laying the infrared 40 pixels aside).
 - **`deskew`:** `--deskew auto`: per side, the straight edges most 1 mm
   bands agree on; the picture's is the innermost with even clear film
   outside (not the holder's). Horizontal and vertical lean are corrected
@@ -144,7 +148,9 @@ repository's `CLAUDE.md`.
   `grades_of_a_roll` (convert/tests.rs in `plenka-roll`; prints in
   `target/print-check`).
 - **`tone`:** `--local`: gain map from a fast guided filter of log
-  luminance (base towards grey, detail kept), then `--clarity`
+  luminance (base towards grey, detail kept), then `--highlights` and
+  `--shadows` (`lights_gain_until`: the same base, its light or its dark end
+  alone moved; `by_area` is what both share), then `--clarity`
   (`clarity_gain`: the same filter at 1/100 of the side, its detail
   boosted, grain and strong edges spared), applied between
   `Analysis::render_scene` and `negative::finish`; `vignette`
