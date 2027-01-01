@@ -379,3 +379,33 @@ fn an_image_of_another_size_is_refused() {
     let text = log.text();
     assert!(text.contains("-- FS4000US") && text.contains("< 63840 bytes") && text.lines().all(|l| l.len() < 500), "{text}");
 }
+
+/// Answers of the sizes and kinds it should never have: each said, none read past its end.
+#[test]
+fn answers_that_are_not_the_scanner_s() {
+    struct Says { name: &'static [u8], status: Vec<u8>, state: usize }
+    impl Wire for Says {
+        fn send(&mut self, _: u8, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn ask(&mut self, op: u8, _: u8, _: usize) -> Result<Vec<u8>> {
+            Ok(match op {
+                op::INQUIRY => self.name.to_vec(),
+                op::STATUS => self.status.clone(),
+                _ => vec![0; self.state],
+            })
+        }
+        fn read(&mut self, _: usize, _: &mut Vec<u8>) -> Result<()> {
+            unreachable!()
+        }
+    }
+    let known: &[u8] = b"\x06\0\0\0\0\0\0\0CANON   IX-40015G       1.06";
+    let of = |name, status: &[u8]| Canon::new(Says { name, status: status.to_vec(), state: 5 });
+    let said = |r: Result<Canon<Says>>| r.err().unwrap().to_string();
+    assert!(said(of(b"\x06\0\0\0\0\0\0\0CANON   IX-27015C       1.06", &[0; 4])).contains("an unknown scanner: CANON IX-27015C 1.06"));
+    assert!(said(of(b"CANON", &[0; 4])).contains("5 bytes instead of 36"));
+    assert!(said(of(known, &[0, 4, 0, 0])).contains("status [00, 04, 00, 00]"));
+    assert!(said(of(known, &[])).contains("status []"));
+    let e = of(known, &[0; 4]).unwrap().state().unwrap_err().to_string();
+    assert!(e.contains("5 bytes instead of 28"), "{e}");
+}

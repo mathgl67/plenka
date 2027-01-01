@@ -1198,4 +1198,12 @@ mod tests {
         let plain = scan(&[]).unwrap().command_line();
         assert_eq!(plain, "plenka scan --source flatbed -r 150 --depth 8 -o scan.tiff");
     }
+
+    #[test]
+    fn options_of_the_scanner() {
+        assert_eq!(scan(&["--device", "04b8:0151@1.4"]).unwrap().device.get(), Some("04b8:0151@1.4"));
+        assert_eq!(scan(&[]).unwrap().device.get(), None);
+        let option = |v: &str| parse_ice_rgb_option(v);
+        assert_eq!((option("1"), option("4"), option("2")), (Ok(1), Ok(4), Err("1 or 4".into())));
+    }
 }

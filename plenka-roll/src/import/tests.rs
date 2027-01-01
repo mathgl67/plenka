@@ -1174,3 +1174,41 @@ fn the_resolution_is_measured_on_the_pictures_edges() {
     import(&a, &Stderr).unwrap();
     assert_eq!(dpi(4), dpi(1));
 }
+
+/// A camera without filters, or a raw file whose colors are made already: read as they are;
+/// any other number of values a pixel is refused.
+#[test]
+fn raws_without_a_mosaic() {
+    let (w, h) = (90u32, 66u32);
+    let of = |photometric: u32, a_pixel: u32, v: &[u16]| {
+        let mut d = dng(w, h, v, |t| {
+            t.retain(|t| !matches!(t.0, 258 | 262 | 277 | 279 | 33421 | 33422 | 50714));
+            // Their bits and their blacks over the thumbnail, which nothing reads.
+            let bits = if a_pixel == 1 { (258, 3, 1, 16) } else { (258, 3, a_pixel, 8) };
+            let blacks = if a_pixel == 3 { (50714, 3, 3, 16) } else { (50714, 3, a_pixel, 600 | 600 << 16) };
+            t.extend([bits, blacks, (262, 3, 1, photometric), (277, 3, 1, a_pixel), (279, 4, 1, w * h * 2 * a_pixel)]);
+        });
+        d[8..16].copy_from_slice(&[16, 0, 16, 0, 16, 0, 16, 0]);
+        d[16..22].copy_from_slice(&[600u16; 3].map(u16::to_le_bytes).concat());
+        d
+    };
+    let value = |light: f32| (600.0 + 14920.0 * light).round() as u16;
+    let words = |d: &[u8]| d.as_chunks::<2>().0.iter().map(|b| f32::from(u16::from_le_bytes(*b)) / 65535.0).collect::<Vec<_>>();
+    let gain = Some(raw::Negative { gain: 0.5, gray: true });
+    for photometric in [1, 34892] {
+        let d = of(photometric, 1, &vec![value(0.4); (w * h) as usize]);
+        let head = Head::of(&d).unwrap();
+        let made = raw::decode(&d, &head, None).unwrap().image;
+        assert_eq!((made.width, made.height, made.color), (w, h, ColorFormat::Gray16));
+        assert!(words(&made.data).iter().all(|v| (v - 0.4).abs() < 1e-3));
+        assert!(words(&raw::decode(&d, &head, gain).unwrap().image.data).iter().all(|v| (v - 0.2).abs() < 1e-3));
+    }
+    let light = [0.2, 0.4, 0.3];
+    let d = of(34892, 3, &light.map(value).repeat((w * h) as usize));
+    let made = raw::decode(&d, &Head::of(&d).unwrap(), None).unwrap().image;
+    assert_eq!(made.color, ColorFormat::Rgb48);
+    assert!(words(&made.data).as_chunks::<3>().0.iter().all(|p| p.iter().zip(light).all(|(a, b)| (a - b).abs() < 1e-3)));
+    let d = of(34892, 2, &vec![value(0.4); (2 * w * h) as usize]);
+    let e = Head::of(&d).and_then(|head| raw::decode(&d, &head, None)).err().expect("refused").to_string();
+    assert!(e.contains("a raw file of 2 values a pixel"), "{e}");
+}

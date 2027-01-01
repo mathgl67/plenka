@@ -682,6 +682,12 @@ mod tests {
         let odd = [lean([-0.7, -0.2, 0.3, 0.7], 0.06), lean([-0.5, 0.0, 0.1, 0.5], -0.06)].concat();
         assert_eq!(height(&odd), Err(Refused::Disagree));
         assert_eq!(solve(&[], Which::Auto), Err(Refused::TooFew));
+        // Long enough together, none of them long.
+        let pieces: Vec<f64> = (0..10).map(|k| -0.7 + 0.15 * f64::from(k)).collect();
+        assert_eq!(height(&posts(&pieces, 0.05, 6.0)), Err(Refused::TooShort));
+        // A strong tilt on the word of two long ones.
+        let few = [posts(&[-0.6, 0.6], 0.3, 3.5), posts(&[-0.2, 0.2], 0.05, 3.5)].concat();
+        assert_eq!(height(&few), Err(Refused::Disagree));
     }
 
     /// Lines that all lean the same: a picture turned, levelled unasked only if a little.
@@ -695,5 +701,19 @@ mod tests {
         let w = solve(&leaning(3.0), Which::Auto).unwrap();
         assert!((w.degrees.abs() - 3.0).abs() < 0.1 && w.tilt.is_none(), "{w:?}");
         assert_eq!(solve(&leaning(9.0), Which::Auto), Err(Refused::TooTilted));
+    }
+
+    /// Lines that meet within the picture, a road or a floor, have no say on the posts.
+    #[test]
+    fn a_road_does_not_speak_for_the_posts() {
+        let road: Vec<Segment> = [-20f64, -12.0, 12.0, 20.0].iter().flat_map(|a| {
+            let (s, c) = a.to_radians().sin_cos();
+            [1.0, -1.0].map(|way| seg((0.2 * s * way, 0.2 * c * way), (0.9 * s * way, 0.9 * c * way)))
+        }).collect();
+        let posts = posts(&[-0.6, -0.3, 0.3, 0.6], 0.3, 6.0);
+        let alone = solve(&posts, Which::Height).unwrap();
+        let with = solve(&[posts, road].concat(), Which::Height).unwrap();
+        let tilt = |w: Warp| w.tilt.expect("a tilt").vertical;
+        assert!((tilt(alone) - tilt(with)).abs() < 0.5, "{alone:?} {with:?}");
     }
 }

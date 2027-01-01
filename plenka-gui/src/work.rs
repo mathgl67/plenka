@@ -1654,4 +1654,35 @@ mod tests {
         }
         assert!(frames.iter().all(|f| f.outputs[0].path.exists()));
     }
+
+    /// What the scanner asks and its lamp's warming up are told to the screen, and in the report.
+    #[test]
+    fn what_the_scanner_waits_for_is_told() {
+        let (tx, rx) = channel();
+        let to = ToApp { tx, ctx: egui::Context::default(), cancel: Arc::default() };
+        let ask = plenka_roll::plustek::ASKS[0];
+        to.event(Event::Ask(ask));
+        to.event(Event::Warming);
+        to.event(Event::Transfer { got: 1, total: 4 });
+        assert!(matches!(next(&rx), Msg::Line(l) if l == ask));
+        assert!(matches!(next(&rx), Msg::Ask(a) if a == ask));
+        assert!(matches!(next(&rx), Msg::Line(l) if l.contains("warming the lamp up")));
+        assert!(matches!(next(&rx), Msg::Warming));
+        assert!(matches!(next(&rx), Msg::Transfer(p) if p == 25.0));
+        assert!(!to.halted());
+        to.cancel.store(true, Ordering::Relaxed);
+        assert!(to.cancelled() && to.halted());
+    }
+
+    /// A preview of black and white film: gray, its lightest part white.
+    #[test]
+    fn a_gray_preview() {
+        use plenka_drivers::esci::job::{ColorFormat, Image};
+        let data = [0u16, 1000, 4000].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let shown = linear_image(&Image { width: 3, height: 1, color: ColorFormat::Gray16, resolution: 100, data });
+        assert_eq!(shown.resolution(), [3, 1]);
+        let middle = (0.25f32.powf(1.0 / 2.2) * 255.0).round() as u8;
+        assert_eq!(shown.pixels(), [0, middle, 255].map(Color32::from_gray));
+        assert!(rgb_of(&[vec![0.0], vec![0.0]]).unwrap_err().to_string().contains("2 planes"));
+    }
 }

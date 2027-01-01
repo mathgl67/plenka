@@ -744,4 +744,32 @@ mod tests {
             });
         }
     }
+
+    #[test]
+    fn a_setting_that_does_not_take_is_told() {
+        let mut c = Fuji::open(FujiCamera::with(|c| c.deaf = vec![property(Dial::Aperture).into()])).unwrap();
+        c.take_control().unwrap();
+        let e = c.set(Dial::Aperture, 560).unwrap_err().to_string();
+        assert!(e.contains("on f/2.2 still"), "{e}");
+    }
+
+    #[test]
+    fn a_live_view_refused_or_without_a_picture() {
+        let mut c = Fuji::open(FujiCamera::with(|c| c.refuse = Some((START_LIVE_VIEW, 0xA00B, 1)))).unwrap();
+        assert!(matches!(c.live_view(true), Err(Error::Refused { code: 0xA00B, .. })));
+        assert!(c.live.is_none());
+        // Busy a moment, it starts.
+        let mut c = Fuji::open(FujiCamera::with(|c| c.refuse = Some((START_LIVE_VIEW, BUSY, 3)))).unwrap();
+        c.live_view(true).unwrap();
+        assert!(c.seen().unwrap().is_some());
+        // Its answers: a failure is told, what is not there yet or not a picture waited for.
+        for (operation, code, wrong) in [(GET_OBJECT_INFO, 0x2002, true), (GET_OBJECT_INFO, NO_OBJECT, false), (GET_OBJECT, 0x2002, false)] {
+            c.ptp.bus.refuse = Some((operation, code, 1));
+            assert_eq!(c.seen().map(|v| v.is_some()).map_err(drop), if wrong { Err(()) } else { Ok(false) }, "{operation:#x} {code:#x}");
+        }
+        c.ptp.bus.refuse = None;
+        let mut c = Fuji::open(FujiCamera::with(|c| c.view = Some(|_| vec![0; 64]))).unwrap();
+        c.live_view(true).unwrap();
+        assert!(c.seen().unwrap().is_none());
+    }
 }

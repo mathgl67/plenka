@@ -764,6 +764,8 @@ exposure = 1.2   # the sky
         assert!(err("[frames.x]\nlocal = 0.1").contains("frame number"));
         assert!(err("[frames.2]\nframe-size = \"135\"").contains("`frame-size` is the roll's"));
         assert!(err("frame-size = \"7x\"").contains("`frame-size`"));
+        assert!(err("frame-size = 135").contains("`frame-size` must be text"));
+        assert!(err("local = 1979-05-27").contains("invalid value '1979-05-27' for '--local"));
     }
 
     /// A frame's masks replace the roll's; an empty list leaves none.
@@ -859,5 +861,42 @@ exposure = 1.2   # the sky
         let f = SettingsFile::parse(EXAMPLE, "a").unwrap();
         let g = SettingsFile::parse(&f.to_toml(), "b").unwrap();
         assert_eq!((g.roll, g.frames), (f.roll, f.frames));
+    }
+
+    /// As `plenka import --film slide` takes them: its options over the slides' defaults.
+    #[test]
+    fn slides_without_a_file() {
+        let a = slides(&given(&["--local", "0.3"])).unwrap();
+        assert_eq!((a.film, a.slide_color, a.shoulder, a.local), (RollFilm::Slide, 1.0, 0.85, 0.3));
+    }
+
+    /// A file asked for must be there; the one beside the scan need not.
+    #[test]
+    fn the_file_asked_for_or_the_scan_s() {
+        let d = crate::testutil::tmp_dir("settings-find");
+        let scan = d.join("01.tiff");
+        assert!(SettingsFile::find(None, &scan).unwrap().is_none());
+        std::fs::write(d.join(FILE_NAME), "exposure = 1.0\n").unwrap();
+        assert_eq!(SettingsFile::find(None, &scan).unwrap().unwrap().roll, table("exposure = 1.0"));
+        let other = d.join("other.toml");
+        assert!(SettingsFile::find(Some(&other), &scan).is_err());
+        std::fs::write(&other, "local = 0.1\n").unwrap();
+        assert_eq!(SettingsFile::find(Some(&other), &scan).unwrap().unwrap().roll, table("local = 0.1"));
+    }
+
+    /// The heading stays at the top though the key under it goes, whatever comes next.
+    #[test]
+    fn the_heading_outlives_its_key() {
+        for (left, rest) in [("[frames.2]\nlocal = 0.1", "[frames.2]\nlocal = 0.1"), ("local = 0.1", "local = 0.1"), ("", "")] {
+            let d = crate::testutil::tmp_dir("settings-heading");
+            let path = d.join(FILE_NAME);
+            std::fs::write(&path, format!("# Portra, summer\n\n# by eye\nexposure = 1.0\n{left}\n")).unwrap();
+            let mut file = SettingsFile::load(&path).unwrap();
+            file.roll.remove("exposure");
+            file.save(&path).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.starts_with("# Portra, summer\n") && text.trim_end().ends_with(rest), "{text}");
+            assert!(!text.contains("exposure"), "{text}");
+        }
     }
 }

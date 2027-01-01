@@ -117,6 +117,8 @@ pub struct Camera {
     pub changed: bool,
     /// Settings it does not let write.
     pub kept: Vec<u32>,
+    /// Settings it says it writes, and does not.
+    pub deaf: Vec<u32>,
     /// An operation refused, with which code.
     pub refuse: Option<(u16, u16)>,
     /// Operations it is too busy for: which, how many more times it does them, then how many
@@ -358,7 +360,7 @@ impl Bus for Camera {
                     }
                     _ => true,
                 };
-                if allowed && property != 0xD10B {
+                if allowed && property != 0xD10B && !self.deaf.contains(&property) {
                     self.settings.insert(property, value);
                 }
                 self.wire.put(RESPONSE, if allowed { OK } else { 0xA005 }, id, &[]);

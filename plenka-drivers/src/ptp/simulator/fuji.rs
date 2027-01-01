@@ -38,6 +38,10 @@ pub struct FujiCamera {
     /// Turns the lens' place into the JPEG of its live view; else that place, after a JPEG's
     /// first bytes.
     pub view: Option<fn(i16) -> Vec<u8>>,
+    /// An operation refused, with which code, so many times.
+    pub refuse: Option<(u16, u16, u32)>,
+    /// Settings it says it writes, and does not.
+    pub deaf: Vec<u32>,
     pub wire: Wire,
     /// The live view's picture waiting to be deleted.
     waiting: Option<Vec<u8>>,
@@ -80,6 +84,8 @@ impl Default for FujiCamera {
             file: vec![0x5A; RAF],
             pictures: BTreeMap::new(),
             view: None,
+            refuse: None,
+            deaf: Vec::new(),
             wire: Wire::default(),
             waiting: None,
             started: 0,
@@ -114,6 +120,11 @@ impl FujiCamera {
         self.see();
         let object = if first == LIVE { self.waiting.clone() } else { self.pictures.get(&first).cloned() };
         let reply = match code {
+            _ if self.refuse.is_some_and(|(c, _, times)| c == code && times > 0) => {
+                let (_, reply, times) = self.refuse.as_mut().unwrap();
+                *times -= 1;
+                *reply
+            }
             0x1001 => {
                 let mut d = vec![100, 0, 6, 0, 0, 0, 100, 0];
                 d.extend(text("fujifilm.co.jp: 1.0; "));
@@ -253,7 +264,9 @@ impl FujiCamera {
             0x500D if self.settings[&0x500E] != [1, 0] => return 0xA005,
             _ => {}
         }
-        self.settings.insert(property, value.to_vec());
+        if !self.deaf.contains(&property) {
+            self.settings.insert(property, value.to_vec());
+        }
         self.written.push(property);
         OK
     }

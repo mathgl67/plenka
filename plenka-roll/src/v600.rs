@@ -288,4 +288,15 @@ mod tests {
         assert_eq!(open([0; 4]), None);
         assert!(open([0x96, 5, 0x30, 7]).unwrap().contains("off and on"));
     }
+
+    #[test]
+    fn what_it_refuses_as_a_scanner() {
+        let mut s = V600(Flat::default());
+        let e = s.scan_image(&request(0, None), &mut |_, _| true).unwrap_err().to_string();
+        assert!(e.contains("a resolution of 0 dpi"), "{e}");
+        assert!(s.0.0.is_empty(), "nothing was asked of it");
+        assert!(Scanner::check(&s, &request(9600, Some((1.5, 1.0, 1.0, 1.4))), false).is_err());
+        assert!(Scanner::check(&s, &request(3200, Some((1.5, 1.0, 1.0, 1.4))), true).is_ok());
+        assert!(s.take_times().is_empty());
+    }
 }

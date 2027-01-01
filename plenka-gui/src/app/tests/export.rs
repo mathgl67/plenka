@@ -1651,3 +1651,34 @@ fn exported_leads_to_the_files() {
     assert_eq!(h.state().step(), Step::Export);
     h.get_by_label_contains("1 file written in ");
 }
+
+/// The long edge and the quality of a recipe, by its fields; the export stopped from the
+/// Performance window.
+#[test]
+fn a_recipe_s_numbers_then_stopped() {
+    let d = synthetic_roll("recipe-numbers", 2);
+    let conf = plenka_roll::testutil::tmp_dir("gui-recipe-numbers");
+    let mut h = harness_sized(d.clone(), false, egui::vec2(1500.0, 1500.0));
+    h.state_mut().reciping.window.path = Some(conf.join("recipes.toml"));
+    settle(&mut h);
+    let mut recipes = h.state().library.recipes.clone();
+    let at = recipes.list.iter().position(|r| r.name == "jpeg").unwrap();
+    recipes.list[at].size = Some(1000);
+    h.state_mut().recipes_changed(recipes);
+    (h.state_mut().reciping.window.open, h.state_mut().reciping.window.shown) = (true, at);
+    h.run_steps(4);
+    h.get(By::new().role(Role::SpinButton).label("Reduce to")).set_value_accesskit(640.0);
+    h.run_steps(3);
+    h.get(By::new().role(Role::Slider).label("Quality")).set_value_accesskit(72.0);
+    h.run_steps(3);
+    let r = &h.state().library.recipes.list[at];
+    assert_eq!((r.size, r.quality), (Some(640), 72));
+    h.state_mut().reciping.window.open = false;
+    h.run_steps(2);
+    export_roll(&mut h);
+    h.state_mut().stop_kind("export");
+    let e = h.state().export.as_ref().expect("an export");
+    assert!(e.cancel.load(Ordering::Relaxed));
+    wait(&mut h, "the export's end", |a| a.export.as_ref().is_none_or(|e| e.done.is_some()));
+    settle(&mut h);
+}
