@@ -1021,7 +1021,13 @@ fn plain(path: PathBuf) -> PathBuf {
 /// default also rounds it to the step and the range when drawn, which
 /// would write a setting nobody set.
 fn slider(v: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Slider<'_> {
-    egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits)
+    egui::Slider::new(v, range).clamping(egui::SliderClamping::Edits).custom_parser(typed_number)
+}
+
+/// A number as it is typed: with a point or a comma, whatever the language.
+pub(crate) fn typed_number(text: &str) -> Option<f64> {
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| if c == ',' { '.' } else if c == '\u{2212}' { '-' } else { c }).collect();
+    text.parse().ok().filter(|v: &f64| v.is_finite())
 }
 
 /// `v` to 3 decimals, for a tidy file.
@@ -1153,7 +1159,7 @@ impl eframe::App for App {
                     Task::Export => self.export_panel(ui),
                 });
                 if out.state.clamped_offset().y != self.panel.offset {
-                    (self.panel.offset, self.panel.scrolled) = (out.state.clamped_offset().y, Some(Instant::now()));
+                    self.panel.offset = out.state.clamped_offset().y;
                 }
             });
         }

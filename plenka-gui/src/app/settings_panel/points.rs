@@ -64,7 +64,7 @@ impl App {
                 let colors = look::channels(ui.visuals().dark_mode);
                 for (k, x) in v.iter_mut().enumerate() {
                     ui.label(egui::RichText::new(CHANNELS[k]).color(colors[k]).small());
-                    let d = egui::DragValue::new(x).range(0.0..=4.0).speed(0.002).fixed_decimals(3);
+                    let d = egui::DragValue::new(x).custom_parser(crate::app::typed_number).range(0.0..=4.0).speed(0.002).fixed_decimals(3);
                     moved |= ui.add(d).labelled_by(label).on_hover_text(t(c.hint)).changed();
                     ui.add_space(look::TIGHT);
                 }

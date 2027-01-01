@@ -870,7 +870,7 @@
 "drag" = "glisser"
 "outside the outline: turn the picture; with Shift, by half degrees" = "hors du contour : tourner l'image ; avec Maj, par demi-degrés"
 "wheel" = "molette"
-"on the active setting: move it a step (Shift: a fine step); with Ctrl, on any setting; elsewhere: scroll" = "sur le réglage actif : le changer d'un pas (Maj : un pas fin) ; avec Ctrl, sur n'importe quel réglage ; ailleurs : défiler"
+"scroll; with Ctrl, over a setting: move it a step (also with Shift: a fine step)" = "défiler ; avec Ctrl, sur un réglage : le changer d'un pas (avec Maj aussi : un pas fin)"
 "double-click" = "double-clic"
 "on a setting's name or slider: back to its default" = "sur le nom d'un réglage ou son curseur : sa valeur par défaut"
 "Alt+Up, Down" = "Alt+Haut, Bas"

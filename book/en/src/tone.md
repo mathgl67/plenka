@@ -68,7 +68,7 @@ made neutral: a gray wall picked as white comes out without a cast.
 **With the sliders**: click the **A**. The values measured stay, as densities of
 the film above its base (R, G, B for color), and can be dragged. The slider
 above them moves every channel alike: their balance, the color a pick made
-neutral, stays. The mouse wheel over it does the same, as do <kbd>Up</kbd> and
+neutral, stays. <kbd>Ctrl</kbd>+wheel over it does the same, as do <kbd>Up</kbd> and
 <kbd>Down</kbd> once its name is clicked, or <kbd>3</kbd>, <kbd>4</kbd>
 pressed. Moved while automatic, it sets the point.
 

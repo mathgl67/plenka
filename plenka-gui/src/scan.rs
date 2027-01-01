@@ -954,7 +954,7 @@ impl ScanScreen {
                 }).response.labelled_by(combo_label.id);
                 if custom {
                     // Not while typing: "3" on the way to 3000 is no choice.
-                    ui.add(egui::DragValue::new(&mut self.resolution).range(*RESOLUTION_DPI.start()..=most).speed(10).suffix(" dpi").update_while_editing(false))
+                    ui.add(egui::DragValue::new(&mut self.resolution).custom_parser(crate::app::typed_number).range(*RESOLUTION_DPI.start()..=most).speed(10).suffix(" dpi").update_while_editing(false))
                         .labelled_by(combo_label.id)
                         .on_hover_text(tr!("Any other resolution: type it here"));
                 }
@@ -992,12 +992,12 @@ impl ScanScreen {
         egui::CollapsingHeader::new(tr!("Detection")).id_salt("detection").show(ui, |ui| {
             egui::Grid::new("scan-detection").num_columns(2).min_col_width(84.0).show(ui, |ui| {
                 let label = ui.label(tr!("Margin"));
-                ui.add(egui::DragValue::new(&mut self.margin).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
+                ui.add(egui::DragValue::new(&mut self.margin).custom_parser(crate::app::typed_number).range(MARGIN_MM).speed(0.1).fixed_decimals(1).suffix(" mm"))
                     .labelled_by(label.id)
                     .on_hover_text(tr!("Film kept around each frame found (negative: inside it); at the next preview"));
                 ui.end_row();
                 let label = ui.label(tr!("Shortest frame"));
-                ui.add(egui::DragValue::new(&mut self.min_frame).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
+                ui.add(egui::DragValue::new(&mut self.min_frame).custom_parser(crate::app::typed_number).range(MIN_FRAME_MM).speed(0.5).fixed_decimals(0).suffix(" mm"))
                     .labelled_by(label.id)
                     .on_hover_text(tr!("Shorter pieces of film are not frames; at the next preview"));
                 ui.end_row();

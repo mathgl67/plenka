@@ -101,5 +101,5 @@ white point or saturation the active setting (or click any setting's name);
 previous or next one. <kbd>Alt</kbd>+<kbd>Up</kbd> and
 <kbd>Alt</kbd>+<kbd>Down</kbd> then move it a step, for the roll or the frame
 as the panel shows (in the frame view, <kbd>Up</kbd> and <kbd>Down</kbd>
-alone), and <kbd>Backspace</kbd> puts it back. The mouse wheel over the
-active setting does the same. See [Keyboard and mouse](keyboard.md).
+alone), and <kbd>Backspace</kbd> puts it back. The mouse wheel over a
+setting does the same with <kbd>Ctrl</kbd> held. See [Keyboard and mouse](keyboard.md).

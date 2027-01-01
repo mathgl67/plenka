@@ -4,6 +4,7 @@
 //! The settings of the roll and of a frame, the points and the curve.
 
 use super::*;
+use crate::app::views::Tool;
 
 /// The value of a setting kept as it is, by its name's menu.
 fn keep(h: &mut Harness<'_, App>, name: &str) {
@@ -240,8 +241,8 @@ fn settings_copied_to_another_frame() {
     settle(&mut h);
 }
 
-/// The wheel: a notch over the active setting moves it a step, the panel
-/// not scrolled; over another it changes nothing, but with Ctrl.
+/// The wheel scrolls the panel, even over the active setting; with Ctrl, a
+/// notch over a setting moves it a step, the panel not scrolled.
 #[test]
 fn the_wheel_over_a_slider() {
     let d = synthetic_roll("wheel", 2);
@@ -259,17 +260,60 @@ fn the_wheel_over_a_slider() {
     h.run_steps(3);
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
     // Back, then as the active setting.
-    h.event(wheel(-1.0, egui::Modifiers::COMMAND));
     h.key_press(egui::Key::Num2);
     h.run_steps(3);
-    h.event(wheel(1.0, egui::Modifiers::NONE));
-    h.run_steps(3);
-    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.02));
-    assert_eq!(h.state().panel.offset, 0.0);
-    // Shift: a fine step down.
-    h.event(wheel(-1.0, egui::Modifiers::SHIFT));
+    assert_eq!((h.state().panel.active, h.state().panel.offset), ("contrast", 0.0));
+    // With Shift too: a fine step down.
+    h.event(wheel(-1.0, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT));
     h.run_steps(3);
     assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.016));
+    // Without Ctrl, scrolled.
+    h.event(wheel(-3.0, egui::Modifiers::NONE));
+    h.run_steps(10);
+    assert_eq!(h.state().settings.roll.get("contrast").and_then(|v| v.as_float()), Some(0.016));
+    assert!(h.state().panel.offset > 0.0);
+    settle(&mut h);
+}
+
+/// A number clicked is typed, with a point or a comma; Enter ends it there,
+/// the frame still large. In the settings, the crop and the masks.
+#[test]
+fn a_number_is_typed() {
+    let d = synthetic_roll("typed", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    go(&mut h, Step::Frame);
+    settle(&mut h);
+    let typed = |h: &mut Harness<'_, App>, name: &str, text: &str| {
+        h.get_by_role_and_label(Role::SpinButton, name).click();
+        h.run_steps(3);
+        assert!(h.ctx.text_edit_focused(), "{name}");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.event(egui::Event::Text(text.into()));
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        assert!(!h.ctx.text_edit_focused() && h.state().view.open, "{name}");
+    };
+    let n = h.state().frames[0].number;
+    let own = |h: &Harness<'_, App>, k: &str| h.state().settings.frames.get(&n).and_then(|t| t.get(k)).cloned();
+    for (text, v) in [("0.5", 0.5), ("0,25", 0.25), ("-0,1", -0.1)] {
+        typed(&mut h, "Contrast", text);
+        assert_eq!(own(&h, "contrast").and_then(|v| v.as_float()), Some(v), "{text}");
+    }
+    go(&mut h, Step::Tool(Tool::Crop));
+    settle(&mut h);
+    typed(&mut h, "Angle", "1,5");
+    assert_eq!(h.state().step(), Step::Tool(Tool::Crop));
+    assert!(own(&h, "angle").is_some());
+    h.state_mut().set(Some(n), "zone", Some(toml::Value::Array(vec![toml::Value::String("circle:1,1,0.5,0.5;exposure=-0.8".into())])));
+    h.state_mut().changed(Some(0));
+    go(&mut h, Step::Tool(Tool::Masks));
+    h.state_mut().view.zones.chosen = Some(0);
+    settle(&mut h);
+    typed(&mut h, "Exposure", "0,7");
+    assert!(own(&h, "zone").unwrap().to_string().contains("exposure=0.7"), "{:?}", own(&h, "zone"));
     settle(&mut h);
 }
 

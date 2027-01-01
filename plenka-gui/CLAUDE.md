@@ -113,7 +113,7 @@ repository's `CLAUDE.md`.
   the foot of the panel, `setting_help`: the setting the pointer rests on
   (`Foot`, `explained`), else the active one, and its `page` of the guide; a
   new setting is given one there; each
-  number's step in `Kind::Number`, for the keys and the wheel,
+  number's step in `Kind::Number`, for the keys and Ctrl+wheel,
   `wheel_over`; `stepped_keys` for Alt+Left, Right), `export.rs` (the Export step:
   names, `recipe_rows`: a box per recipe (the `export` key); `mark_rows`: the
   roll's signature and border (`Mark`), the files that have them (`files_with`),
@@ -224,7 +224,7 @@ repository's `CLAUDE.md`.
   `start_pick`, `pick_at`) opens the frame view, a click turned back through
   the `Orient` reads `Proxy::sample` (0.3 mm) on the frame's proxy, made
   densities by `density_of` (`densities_at`); a slider (their mean) moves every channel
-  alike (`shifted`), also by the wheel and the keys (`step_setting`).
+  alike (`shifted`), also by Ctrl+wheel and the keys (`step_setting`).
   The curve (`Kind::Curve`, `app/curve.rs`): points added, dragged,
   removed on a graph over the frame's preview histogram
   (`Frame::histogram`; the roll's: their mean); folded until **Graph** (`curves::graph_button`); above it the Preset list
@@ -387,7 +387,8 @@ repository's `CLAUDE.md`.
   once a frame; it takes Enter, Space and the arrows (`keymap::count`), the
   other keys still act, unless a text is typed (`text_edit_focused`).
 - **Keys:** a slider gives the keyboard back after a drag
-  (`pointer_slider`), else egui gives it the arrows. `canvas` (rects.rs)
+  (`pointer_slider`), else egui gives it the arrows; not after a click, which is its
+  number's, to be typed. Every `DragValue` and `Slider` takes `typed_number`: a comma is a point. `canvas` (rects.rs)
   takes + - F 1 and Space+drag itself.
 - **Tests:** `app/tests/`, a file by theme (`steps`, `crop`, `export`…), what
   they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`

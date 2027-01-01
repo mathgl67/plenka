@@ -109,5 +109,5 @@ n'importe quel réglage) ; <kbd>Alt</kbd>+<kbd>Gauche</kbd> et
 alors d'un pas, pour le rouleau ou la vue selon ce que montre le panneau
 (dans la vue en grand, <kbd>Haut</kbd> et <kbd>Bas</kbd> seules), et
 <kbd>Retour arrière</kbd> le remet.
-La molette sur le réglage actif fait de même. Voir [Clavier et
+La molette sur un réglage fait de même avec <kbd>Ctrl</kbd> enfoncée. Voir [Clavier et
 souris](keyboard.md).

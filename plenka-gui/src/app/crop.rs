@@ -932,7 +932,7 @@ impl App {
                 let mut x = if v.abs() < 0.05 { 0.0 } else { v as f32 };
                 ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(60.0);
                 let r = ui.add(super::slider(&mut x, range).step_by(if digits == 0 { 1.0 } else { 0.1 }).fixed_decimals(digits).suffix(unit)).labelled_by(label.id).on_hover_text(hover);
-                if r.drag_stopped() || r.clicked() {
+                if r.drag_stopped() {
                     r.surrender_focus();
                 }
                 if super::settings_panel::reset_asked(&r) || r.double_clicked() { Some(0.0) } else { r.changed().then_some(x as f64) }
@@ -1105,7 +1105,7 @@ impl App {
             if r.changed() {
                 self.set_angle(i, angle as f64);
             }
-            if r.drag_stopped() || r.clicked() {
+            if r.drag_stopped() {
                 r.surrender_focus();
             }
         });

@@ -570,3 +570,51 @@ fn a_message_stays_as_long_as_it_takes_to_read() {
     assert!(toast_time("frame 12 rejected: left out of the export") > Duration::from_millis(2500));
     assert_eq!(toast_time(&"x".repeat(1000)), Duration::from_secs(6));
 }
+
+/// Cropping, the settings' keys leave alone what is not shown.
+#[test]
+fn the_crop_leaves_the_settings_alone() {
+    let d = synthetic_roll("crop-keys", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    go(&mut h, Step::Tool(Tool::Crop));
+    settle(&mut h);
+    let before = (h.state().settings.roll.clone(), h.state().settings.frames.clone());
+    for key in [egui::Key::ArrowUp, egui::Key::PageUp, egui::Key::Backspace, egui::Key::I, egui::Key::Delete, egui::Key::Num2] {
+        h.key_press(key);
+        h.run_steps(3);
+        assert_eq!(h.state().step(), Step::Tool(Tool::Crop), "{key:?}");
+        assert!(h.state().delete.is_empty() && (&h.state().settings.roll, &h.state().settings.frames) == (&before.0, &before.1), "{key:?}");
+    }
+    settle(&mut h);
+}
+
+/// Escape and Enter put the variants and the comparison down, the frame still
+/// large, then go back to the sheet; the variants have their Done.
+#[test]
+fn the_variants_and_the_comparison_are_put_down_first() {
+    let d = synthetic_roll("put-down", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    h.state_mut().select(0);
+    for key in [egui::Key::Escape, egui::Key::Enter] {
+        for tool in [Tool::Ring, Tool::Compare] {
+            go(&mut h, Step::Frame);
+            h.state_mut().toggle(tool);
+            settle(&mut h);
+            h.key_press(key);
+            h.run_steps(3);
+            assert!(h.state().view.open && h.state().view.tool == Tool::None, "{key:?} {tool:?}");
+            h.key_press(key);
+            h.run_steps(3);
+            assert!(!h.state().view.open, "{key:?} {tool:?}");
+        }
+    }
+    go(&mut h, Step::Tool(Tool::Ring));
+    settle(&mut h);
+    h.get_by_label("Done (Enter)").click();
+    h.run_steps(3);
+    assert_eq!(h.state().step(), Step::Frame);
+    settle(&mut h);
+}

@@ -70,7 +70,7 @@ aussi rendu neutre : un mur gris pris comme blanc sort sans dominante.
 **Aux curseurs** : cliquez sur le **A**. Les valeurs mesurées restent, en densités
 du film au-dessus de sa base (R, G, B en couleur), et peuvent être
 glissées. Le curseur au-dessus d'elles déplace tous les canaux d'autant : leur
-équilibre, la couleur qu'une pipette a rendue neutre, reste. La molette
+équilibre, la couleur qu'une pipette a rendue neutre, reste. <kbd>Ctrl</kbd>+molette
 au-dessus de lui fait de même, comme <kbd>Haut</kbd> et <kbd>Bas</kbd> une fois
 un clic fait sur son nom, ou <kbd>3</kbd>, <kbd>4</kbd>. Déplacé quand il est
 automatique, il règle le point.

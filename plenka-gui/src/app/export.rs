@@ -557,7 +557,7 @@ impl App {
                     if !on {
                         weak(ui);
                     }
-                    if ui.add(egui::DragValue::new(&mut n).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
+                    if ui.add(egui::DragValue::new(&mut n).custom_parser(crate::app::typed_number).range(1..=40).suffix(tr!(" frames"))).labelled_by(check.id).changed() {
                         set = Some(("contact-row", Some(toml::Value::Integer(n as i64))));
                     }
                 });

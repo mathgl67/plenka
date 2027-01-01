@@ -108,9 +108,11 @@ Dans un outil :
 
 ## La souris
 
-- La **molette sur le réglage actif** le change d'un pas par cran
-  (<kbd>Maj</kbd> : un pas fin) ; <kbd>Ctrl</kbd>+molette, n'importe quel
-  réglage. Ailleurs, elle fait défiler le panneau.
+- <kbd>Ctrl</kbd>+**molette sur un réglage** le change d'un pas par cran
+  (avec <kbd>Maj</kbd> aussi : un pas fin). Seule, la molette fait défiler le
+  panneau, où que soit le pointeur.
+- Un **clic sur le nombre d'un réglage** permet de le taper, avec un point ou
+  une virgule ; <kbd>Entrée</kbd> termine.
 - Un **double-clic sur le nom d'un réglage ou sur son curseur** le remet
   à sa valeur par défaut (celui d'une vue : à celle du rouleau).
 - Un **clic droit sur une vue** de la planche ou du bandeau de film

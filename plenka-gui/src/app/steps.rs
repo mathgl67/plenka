@@ -343,7 +343,7 @@ impl App {
         let (mut done, mut roll) = (false, false);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.on_frame_alone() {
+                if self.on_frame_alone() || step == Step::Tool(Tool::Ring) {
                     done = ui.button(hint(tr!("Done"), Act::Done)).on_hover_text(tr!("The tool put down, what it did kept")).clicked();
                 } else if own && !self.view.open {
                     roll = ui.button(tr!("Whole roll")).on_hover_text(tr!("No frame selected: back to what is the whole roll's (or click beside the frames)")).clicked();

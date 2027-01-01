@@ -128,7 +128,7 @@ impl App {
                 }
                 if asking.way == Way::From {
                     // One control with its name: they do not part on two rows.
-                    ui.add(egui::DragValue::new(&mut asking.first).prefix(format!("{} ", tr!("First number:"))).range(1..=LAST_NUMBER).speed(0.1)).on_hover_text(tr!("The number of the first frame"));
+                    ui.add(egui::DragValue::new(&mut asking.first).custom_parser(crate::app::typed_number).prefix(format!("{} ", tr!("First number:"))).range(1..=LAST_NUMBER).speed(0.1)).on_hover_text(tr!("The number of the first frame"));
                 }
             });
             ui.add_space(look::GAP);

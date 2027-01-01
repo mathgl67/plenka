@@ -524,6 +524,8 @@ impl App {
             self.show_strip(None);
         } else if self.printing() {
             self.open_print(false);
+        } else if !self.view.look.scan && (self.view.has(Tool::Ring) || self.view.has(Tool::Compare)) {
+            self.view.tool = Tool::None;
         } else {
             self.close_view();
         }
