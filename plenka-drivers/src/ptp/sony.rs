@@ -231,7 +231,7 @@ pub(super) fn without_names(data: &[u8]) -> Vec<u8> {
 pub(super) fn picture_at(data: &[u8]) -> Option<usize> {
     let at = Reader(data).u32().ok()? as usize;
     let begins = |at: usize| data.get(at..).is_some_and(|d| d.starts_with(&[0xFF, 0xD8, 0xFF]));
-    if begins(at) { Some(at) } else { data.windows(3).take(4096).position(|w| w == [0xFF, 0xD8, 0xFF]) }
+    if begins(at) { Some(at) } else { super::picture_at(data) }
 }
 
 pub struct Sony<B: Bus> {

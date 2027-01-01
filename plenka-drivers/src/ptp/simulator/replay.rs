@@ -19,6 +19,8 @@ struct Exchange {
 pub struct Replay {
     all: Vec<Exchange>,
     next: usize,
+    /// The events told, each after so many operations.
+    events: VecDeque<(usize, Vec<u8>)>,
     wire: Wire,
 }
 
@@ -38,6 +40,7 @@ impl Replay {
     /// From the text of a recording; lines that begin by `#` say something else.
     pub fn of(text: &str) -> Replay {
         let mut all: Vec<Exchange> = Vec::new();
+        let mut events = VecDeque::new();
         for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let t: Vec<&str> = line.split_whitespace().skip(1).collect();
             match t[..] {
@@ -45,12 +48,13 @@ impl Replay {
                 [">", code, ref p @ ..] => all.push(Exchange { code: number(code) as u16, params: p.iter().map(|p| number(p)).collect(), sent: None, data: None, response: None }),
                 ["<", "data", ref d @ ..] => all.last_mut().expect("an answer to nothing").data = Some(bytes(d)),
                 ["<", code] => all.last_mut().expect("an answer to nothing").response = Some(number(code) as u16),
+                ["*", code, ref p @ ..] => events.push_back((all.len(), event(number(code) as u16, &p.iter().map(|p| number(p)).collect::<Vec<_>>()))),
                 // Of another transaction, or an error: nothing came.
                 ["<" | "!", ..] => {}
                 _ => panic!("not a line of a recording: {line}"),
             }
         }
-        Replay { all, next: 0, wire: Wire::default() }
+        Replay { all, next: 0, events, wire: Wire::default() }
     }
 }
 
@@ -87,6 +91,11 @@ impl Bus for Replay {
 
     fn packet(&self) -> usize {
         Wire::PACKET
+    }
+
+    fn event(&mut self) -> Result<Option<Vec<u8>>> {
+        let next = self.next;
+        Ok(self.events.pop_front_if(|e| e.0 <= next).map(|e| e.1))
     }
 
     fn sleep(&mut self, _: Duration) {}

@@ -7,11 +7,13 @@ use super::*;
 
 mod canon_eos;
 mod fuji;
+mod olympus;
 mod replay;
 mod sony;
 mod undriven;
 pub use canon_eos::{EosCamera, CR3};
 pub use fuji::{FujiCamera, RAF};
+pub use olympus::{OlympusCamera, ORF};
 pub use replay::Replay;
 pub use sony::{SonyCamera, ARW};
 pub use undriven::Undriven;
@@ -131,6 +133,11 @@ pub struct Camera {
     events: Vec<(u16, u32)>,
     busy: u32,
     taken: u32,
+}
+
+/// What a camera tells by itself.
+fn event(code: u16, params: &[u32]) -> Vec<u8> {
+    container(EVENT, code, 0, &params.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<_>>())
 }
 
 fn text(s: &str) -> Vec<u8> {

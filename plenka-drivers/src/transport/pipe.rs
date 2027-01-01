@@ -126,13 +126,21 @@ pub(crate) struct Alternate {
     /// Its class, subclass and protocol.
     pub kind: (u8, u8, u8),
     pub bulk: Vec<(Direction, u8)>,
+    /// Its interrupt endpoint in: what the device tells by itself.
+    pub tells: Option<u8>,
 }
 
 pub(crate) fn alternates(config: &ConfigurationDescriptor) -> Vec<Alternate> {
     let bulk = |e: &nusb::descriptors::EndpointDescriptor| (e.transfer_type() == TransferType::Bulk).then(|| (e.direction(), e.address()));
+    let tells = |e: &nusb::descriptors::EndpointDescriptor| e.transfer_type() == TransferType::Interrupt && e.direction() == Direction::In;
     config
         .interface_alt_settings()
-        .map(|a| Alternate { number: a.interface_number(), kind: (a.class(), a.subclass(), a.protocol()), bulk: a.endpoints().filter_map(|e| bulk(&e)).collect() })
+        .map(|a| Alternate {
+            number: a.interface_number(),
+            kind: (a.class(), a.subclass(), a.protocol()),
+            bulk: a.endpoints().filter_map(|e| bulk(&e)).collect(),
+            tells: a.endpoints().find(tells).map(|e| e.address()),
+        })
         .collect()
 }
 
@@ -262,7 +270,7 @@ mod tests {
     #[test]
     fn the_interface_with_bulk_endpoints_both_ways() {
         use Direction::{In, Out};
-        let of = |number, kind, bulk: &[(Direction, u8)]| Alternate { number, kind, bulk: bulk.to_vec() };
+        let of = |number, kind, bulk: &[(Direction, u8)]| Alternate { number, kind, bulk: bulk.to_vec(), tells: None };
         let all = [
             of(0, (7, 1, 2), &[(Out, 1), (In, 0x81)]),
             of(1, (0xFF, 0, 0xFF), &[(In, 0x82)]),
