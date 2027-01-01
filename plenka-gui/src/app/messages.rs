@@ -307,7 +307,7 @@ impl App {
             let stopped = |e: &String| *e == plenka_roll::progress::Cancelled.to_string();
             over.extend(match &m {
                 Msg::ScanDone(r) if !r.as_ref().is_err_and(stopped) => Some(Over::Scan),
-                Msg::HolderPreview(r) if !r.as_ref().is_err_and(&stopped) => Some(Over::Preview),
+                Msg::HolderPreview(r) if !r.as_ref().is_err_and(stopped) => Some(Over::Preview),
                 Msg::ExportDone(r) if !r.as_ref().is_err_and(stopped) => Some(Over::Export),
                 _ => None,
             });
