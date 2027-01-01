@@ -4,7 +4,8 @@
 //! Toning (`--toning`): a black and white positive colored as a print is in
 //! a toner's bath. Selenium takes the shadows first, and turns them to a
 //! cold purple brown; sepia the highlights first, to a warm brown; gold
-//! cools them towards blue. Or a tint of one's own for the shadows, and one
+//! cools them towards blue. Selenium, then gold: the shadows of the one, the
+//! highlights of the other. Or a tint of one's own for the shadows, and one
 //! for the highlights.
 //!
 //! The gray of each level takes a color in Oklab, at the same luminance: the
@@ -49,10 +50,11 @@ pub struct Toning {
 }
 
 /// The toners by name.
-pub const TONERS: [(&str, Toning); 3] = [
+pub const TONERS: [(&str, Toning); 4] = [
     ("selenium", Toning { shadows: Tint::new(5.0, 12.0), highlights: Tint::new(5.0, 2.0) }),
     ("sepia", Toning { shadows: Tint::new(55.0, 25.0), highlights: Tint::new(75.0, 45.0) }),
     ("gold", Toning { shadows: Tint::new(260.0, 8.0), highlights: Tint::new(255.0, 22.0) }),
+    ("selenium-gold", Toning { shadows: Tint::new(5.0, 12.0), highlights: Tint::new(255.0, 22.0) }),
 ];
 
 /// Steps of the table over 0..1, straight between them.
@@ -190,14 +192,17 @@ mod tests {
     }
 
     /// Sepia is warm, its light tones more; selenium colors the shadows,
-    /// gold is cold.
+    /// gold is cold; selenium then gold has the shadows of the one and the
+    /// highlights of the other.
     #[test]
     fn each_toner_has_its_color() {
         let warm = |t: &Toning, v: f32| {
             let out = t.apply(&[v], Space::Srgb);
             out[0][0] - out[2][0]
         };
-        let [(_, selenium), (_, sepia), (_, gold)] = TONERS;
+        let [(_, selenium), (_, sepia), (_, gold), (_, both)] = TONERS;
+        assert_eq!((both.shadows, both.highlights), (selenium.shadows, gold.highlights));
+        assert!(warm(&both, 0.2) > 0.0 && warm(&both, 0.7) < -0.03);
         assert!(warm(&sepia, 0.7) > 0.1 && warm(&sepia, 0.7) > warm(&sepia, 0.3) && warm(&sepia, 0.3) > 0.03);
         assert!(warm(&gold, 0.7) < -0.03);
         let red = |v: f32| {

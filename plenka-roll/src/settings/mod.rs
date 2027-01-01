@@ -536,11 +536,12 @@ pub struct ConvertArgs {
     /// most 1 stop). 0: off
     #[arg(long, hide_short_help = true, default_value_t = 0.0, value_parser = fraction_f32, help_heading = "Tone")]
     pub clarity: f32,
-    /// Black and white: none, selenium, sepia, gold, or tints of your own
+    /// Black and white: none, selenium, sepia, gold, selenium-gold, or tints of your own
     ///
     /// Black and white positives colored as a print is in a toner's bath, their
     /// tones unmoved: none, selenium (cold shadows), sepia (warm), gold (cool
-    /// highlights), or HUE:STRENGTH,HUE:STRENGTH, the shadows' tint then the
+    /// highlights), selenium-gold (one bath after the other), or
+    /// HUE:STRENGTH,HUE:STRENGTH, the shadows' tint then the
     /// highlights', as 250:10,70:30 (degrees: 30 red, 70 brown, 110 yellow,
     /// 145 green, 260 blue, 330 purple; strength 0 to 100). The files are
     /// then in color. Not on DNG

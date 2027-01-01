@@ -44,6 +44,7 @@ in a toner's bath. The tones do not move; black and paper white stay neutral.
 | **selenium** | a cold, slightly purple brown, in the shadows |
 | **sepia** | a warm brown, stronger in the light tones |
 | **gold** | a cool blue, in the light tones |
+| **selenium and gold** | one bath after the other: the shadows of selenium, the light tones of gold (`selenium-gold`) |
 
 Once one is chosen, two tints appear under it, the shadows' then the highlights': the
 hue, its color shown before it, and the strength. Moving them makes the toning yours:

@@ -879,6 +879,8 @@ fn a_black_and_white_roll_is_toned() {
     };
     pick(&mut h, "gold");
     assert_eq!(written(&h).as_deref(), Some("gold"));
+    pick(&mut h, "selenium and gold");
+    assert_eq!(written(&h).as_deref(), Some("selenium-gold"));
     pick(&mut h, "none");
     assert_eq!(written(&h), None);
     settle(&mut h);
