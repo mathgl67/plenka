@@ -542,6 +542,9 @@ fn the_exposure_is_set_by_a_button() {
     assert!(h.query_by_label_contains("Too dark").is_none(), "what it asked for is being done");
     h.state_mut().scan.camera_told(Told::Exposed(Exposed::Bright));
     until(&mut h, "Still too bright");
+    h.state_mut().scan.camera_told(Told::Levels { levels: levels(0.5, true), test: false });
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Still too bright").is_none(), "a picture since says how it is");
     h.state_mut().scan.camera_told(Told::Levels { levels: levels(-0.6, false), test: true });
     h.state_mut().scan.camera_told(Told::Exposed(Exposed::Right));
     h.run_steps(3);

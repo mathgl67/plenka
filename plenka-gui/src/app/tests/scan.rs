@@ -497,9 +497,9 @@ fn the_scan_screen_s_choices_and_frames() {
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
     assert!(h.state().scan.areas.is_empty());
-    h.get_by_label("no frames: draw them on the preview");
+    h.get_by_label("No frames: draw them on the preview");
     pick(&mut h, "Film", "Slide");
-    h.get_by_label("the film, its place or the format changed: preview again");
+    h.get_by_label("The film, its place or the format changed: preview again");
     assert!(!h.state().scan.ready());
 }
 

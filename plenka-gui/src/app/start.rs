@@ -138,7 +138,7 @@ impl App {
                     let r = ui.scope(|ui| self.roll_buttons(ui, true)).response;
                     ui.data_mut(|d| d.insert_temp(id, r.rect.width()));
                 });
-                ui.weak(tr!("A folder dropped on the window opens too."));
+                ui.weak(tr!("A folder dropped on the window opens too; pictures are imported."));
                 if recent.is_empty() {
                     return;
                 }

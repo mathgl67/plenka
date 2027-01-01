@@ -36,6 +36,7 @@ mod known;
 mod library;
 mod messages;
 mod import;
+mod in_words;
 mod new_roll;
 pub(crate) mod notice;
 mod perf;
@@ -64,6 +65,7 @@ mod retouch;
 mod zones;
 
 pub(crate) use delete::discard;
+pub(crate) use in_words::in_words;
 use crate::look;
 use crate::i18n::{self, tr};
 use crate::keymap;
@@ -1172,47 +1174,6 @@ impl eframe::App for App {
         self.popup_open = ctx.any_popup_open();
         widgets::focus_ring(&ctx);
     }
-}
-
-/// An error's line in the interface's language, where it is one of those
-/// often met: what it is about, then why. The report keeps the line as it is.
-pub(crate) fn in_words(line: &str) -> String {
-    if let Some((n, why)) = line.strip_prefix("frame ").and_then(|l| l.split_once(": ")).filter(|(n, _)| n.parse::<u32>().is_ok()) {
-        return format!("{}: {}", tr!("frame {}", n), in_words(why));
-    }
-    for (what, said) in [("export: ", tr!("export")), ("scan: ", tr!("scan")), ("history: ", tr!("history"))] {
-        if let Some(why) = line.strip_prefix(what) {
-            return format!("{said}: {}", in_words(why));
-        }
-    }
-    if let Some(why) = line.strip_prefix("not saved: the file there does not read, it is left as it is: ") {
-        return tr!("not saved: the file there does not read, it is left as it is: {}", why);
-    }
-    if let Some((need, free, folder)) = line.strip_prefix("not enough room on the disk: about ").and_then(|l| l.split_once(" needed, ")).and_then(|(need, l)| l.split_once(" free in ").map(|(free, folder)| (need, free, folder))) {
-        return tr!("not enough room on the disk: about {} needed, {} free in {}", need, free, folder);
-    }
-    let causes = [
-        ("not saved: the file was changed since plenka read it", tr!("not saved: the file was changed since plenka read it")),
-        ("not a little-endian TIFF", tr!("not a TIFF file plenka reads")),
-        ("truncated pixel data", tr!("the file is cut short")),
-        ("truncated", tr!("the file is cut short")),
-        ("not a folder", tr!("not a folder")),
-        ("neither a JPEG nor a TIFF", tr!("neither a JPEG nor a TIFF")),
-        ("a JPEG cut short", tr!("the file is cut short")),
-        ("a CMYK JPEG, for a press: save it as RGB first", tr!("a CMYK JPEG, for a press: save it as RGB first")),
-        ("a big-endian TIFF: save it again as an ordinary (Intel) one", tr!("a big-endian TIFF: save it again as an ordinary (Intel) one")),
-        ("its name makes it a scan of this roll already; put the originals in a folder of their own", tr!("its name makes it a scan of this roll already; put the originals in a folder of their own")),
-        ("a color picture, and the roll's scans are gray: import it into another folder", tr!("a color picture, and the roll's scans are gray: import it into another roll")),
-        ("No such file or directory (os error 2)", tr!("no such file or folder")),
-        ("Permission denied (os error 13)", tr!("no right to read or write there")),
-        ("No space left on device (os error 28)", tr!("the disk is full")),
-    ];
-    for (cause, said) in causes {
-        if let Some(what) = line.strip_suffix(cause) {
-            return format!("{what}{said}");
-        }
-    }
-    line.to_string()
 }
 
 /// Where the screen's slow filters run, in words.

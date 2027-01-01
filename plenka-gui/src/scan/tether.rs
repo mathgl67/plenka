@@ -210,6 +210,8 @@ impl ScanScreen {
                 let verdict = levels.verdict(0.0);
                 if !test {
                     t.last.verdict = Some(verdict);
+                    // A picture since: how the search ended is no longer how things are.
+                    t.aimed = None;
                 }
                 // Never folded by a dial: its buttons would go away under the pointer.
                 match &mut t.aiming {

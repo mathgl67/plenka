@@ -28,8 +28,8 @@ Until a roll is open, the other steps wait. In the middle of the window:
 - **Open a folder of scans…** opens one already there.
 - **Recent** lists the rolls opened before, with their frames, film and date.
 
-A folder dropped on the window opens too; so does the roll's menu at the top
-left. Once a roll is open, this step shows the scans' names and the frame this
+A folder dropped on the window opens too, and pictures dropped there are
+[imported](importing.md); the roll's menu, at the top left, opens one as well. Once a roll is open, this step shows the scans' names and the frame this
 batch starts at.
 
 ## 2. Film
