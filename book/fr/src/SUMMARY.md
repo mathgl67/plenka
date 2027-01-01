@@ -67,4 +67,5 @@
 - [Dépannage](troubleshooting.md)
 - [Tester votre scanner](testing.md)
 - [Faire prendre en charge votre scanner](new-scanner.md)
+- [Tester votre appareil photo](new-camera.md)
 - [Licence](license.md)

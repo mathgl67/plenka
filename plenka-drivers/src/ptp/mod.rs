@@ -1,32 +1,41 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's and Fujifilm's, whose
-//! own operations and settings release the shutter and give the pictures from the camera's
-//! memory, so that no card is needed and the one there is never written nor erased.
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS
+//! and Sony's Alpha, whose own operations and settings release the shutter and give the
+//! pictures from the camera's memory, so that no card is needed and the one there is never written nor erased.
 //!
 //! Written from the standard and from what a D750 and an X-T3 answer; the numbers of Nikon's
-//! operations are facts libgphoto2 (LGPL-2.1) records too.
+//! operations are facts libgphoto2 (LGPL-2.1) records too, and all that is known here of
+//! Canon's and Sony's comes from it.
 
 use std::time::Duration;
 
+mod canon_eos;
 mod data;
 mod fuji;
 mod nikon;
+mod record;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
 pub mod simulator;
+mod sony;
 mod usb;
 
+pub use canon_eos::CanonEos;
 pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
+pub use record::{Log, Recorder};
+pub use sony::Sony;
 pub use usb::{Bus, UsbBus};
 use data::Reader;
 
 /// The makers' USB vendor IDs.
 pub const NIKON_VID: u16 = 0x04b0;
 pub const FUJIFILM_VID: u16 = 0x04cb;
+pub const CANON_VID: u16 = 0x04a9;
+pub const SONY_VID: u16 = 0x054c;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -40,6 +49,12 @@ pub enum Error {
     InUse,
     #[error("the camera's answer makes no sense: {0}")]
     Protocol(String),
+    /// Its maker and its model.
+    #[error("{0}: plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in")]
+    NoDriver(String),
+    /// The same, of a Sony, whose USB mode may be another.
+    #[error("{0}: it takes no order from the computer: set its USB connection to PC Remote or, if it has no such choice, import its pictures")]
+    NotRemote(String),
     #[error("{what}: the camera refused, {}", reason(*.code))]
     Refused { what: &'static str, code: u16 },
 }
@@ -53,6 +68,9 @@ impl Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Not a camera's answer: an old EOS whose lens is on AF.
+const WOULD_FOCUS: u16 = 0xFF01;
+
 /// A response's code in words.
 fn reason(code: u16) -> String {
     let words = match code {
@@ -65,17 +83,64 @@ fn reason(code: u16) -> String {
         0xA005 => "wrong setting for this mode",
         0xA00B => "live view is off",
         0xA00E => "too small a move for this lens",
+        0xA101 => "its battery is low",
+        0xA102 => "it is not ready",
+        WOULD_FOCUS => "put its lens on MF: this model focuses before it releases",
         0xA004 => "not in its present state (a menu open, live view, no lens?)",
         _ => return format!("code {code:#06x}"),
     };
     format!("{words} ({code:#06x})")
 }
 
-/// The cameras of Nikon and Fujifilm on the bus that speak PTP.
+/// Whether the maker `vendor_id` has a driver here.
+pub fn has_driver(vendor_id: u16) -> bool {
+    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID].contains(&vendor_id)
+}
+
+/// What speaks PTP on the bus: cameras of any make, and phones.
 pub fn find_cameras() -> Result<Vec<nusb::DeviceInfo>> {
     use nusb::MaybeFuture;
     let ptp = |d: &nusb::DeviceInfo| d.interfaces().any(|i| usb::is_ptp(i.class(), i.subclass(), i.protocol()));
-    Ok(nusb::list_devices().wait()?.filter(|d| [NIKON_VID, FUJIFILM_VID].contains(&d.vendor_id()) && ptp(d)).collect())
+    Ok(nusb::list_devices().wait()?.filter(ptp).collect())
+}
+
+/// What a camera driven has, beyond its settings and its release.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Abilities {
+    pub live_view: bool,
+    pub magnifier: bool,
+    /// How the lens is moved from here; none: by hand only.
+    pub focus: Option<Steps>,
+}
+
+/// The moves that suit a lens' motor, in the steps of [`Tethered::move_focus`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Steps {
+    /// Of a search: near the sharpest place, and on the way to it.
+    pub fine: i32,
+    pub coarse: i32,
+    /// The first of a pass through the whole focus.
+    pub pass: i32,
+    /// The play of the motor when it changes its way, at most.
+    pub play: i32,
+    /// For the eye, the longest first.
+    pub by_hand: [i32; 3],
+}
+
+impl Steps {
+    /// Measured on a D750 with a 60 mm; they suit an X-T3 too.
+    pub const SMALL: Steps = Steps { fine: 15, coarse: 40, pass: 100, play: 200, by_hand: [1000, 150, 20] };
+
+    /// Of a lens moved by three sizes of moves, [`Steps::sizes`]. How many small ones make a large
+    /// one depends on the lens: a guess, not measured.
+    pub const SIZES: Steps = Steps { fine: 3, coarse: 10, pass: 30, play: 20, by_hand: [100, 10, 1] };
+
+    /// The moves that make `steps`, whatever their way, the largest first: 0 is the small size, of
+    /// one step, 1 the middle one, of 10, 2 the large one, of 100.
+    fn sizes(steps: i32) -> impl Iterator<Item = usize> {
+        let n = steps.unsigned_abs().min(10_000) as usize;
+        [(2, n / 100), (1, n / 10 % 10), (0, n % 10)].into_iter().flat_map(|(size, times)| std::iter::repeat_n(size, times))
+    }
 }
 
 /// A camera driven from here, whatever its make; what was changed is put back when it is
@@ -85,6 +150,8 @@ pub trait Tethered {
 
     /// Whether it has the operations that [`Tethered::shoot`] and [`Tethered::arrived`] take.
     fn can_shoot(&self) -> bool;
+
+    fn abilities(&self) -> Abilities;
 
     /// The settings that matter to photograph a film; those it does not have are left out.
     fn settings(&mut self) -> Result<Vec<Setting>>;
@@ -145,7 +212,7 @@ pub trait Tethered {
     fn fetch(&mut self, number: u32) -> Result<Picture>;
 
     /// The picture `number` is safe on the computer, written and read again: its place may be
-    /// freed. A Nikon has done it already; a Fujifilm keeps it, and only one released from
+    /// freed. A Nikon and a Sony have done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
     /// here, in its own memory, is then deleted. Whether its place is free.
     fn saved(&mut self, number: u32) -> Result<bool>;
 
@@ -153,15 +220,53 @@ pub trait Tethered {
     fn close(&mut self) -> Result<()>;
 }
 
+/// Who made a camera: the same numbers are other operations for another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Maker {
+    Nikon,
+    Fujifilm,
+    Canon,
+    Sony,
+    Other,
+}
+
+impl Maker {
+    fn of(info: &DeviceInfo) -> Maker {
+        let name = info.maker.to_uppercase();
+        let known = [("NIKON", Maker::Nikon), ("FUJI", Maker::Fujifilm), ("CANON", Maker::Canon), ("SONY", Maker::Sony)];
+        known.into_iter().find(|(begins, _)| name.starts_with(begins)).map_or(Maker::Other, |k| k.1)
+    }
+}
+
 /// Open a session with the camera on `bus`; no setting is changed.
 pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
     let (ptp, info) = present(bus)?;
-    Ok(if info.maker.to_uppercase().starts_with("FUJI") { Box::new(Fuji::start(ptp, info)?) } else { Box::new(Nikon::start(ptp, info)?) })
+    let name = || format!("{} {}", info.maker, info.model).trim().to_string();
+    Ok(match Maker::of(&info) {
+        Maker::Fujifilm => Box::new(Fuji::start(ptp, info)?),
+        Maker::Canon if CanonEos::<B>::is(&info) => Box::new(CanonEos::start(ptp, info)?),
+        Maker::Nikon => Box::new(Nikon::start(ptp, info)?),
+        Maker::Sony if Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
+        Maker::Sony => return Err(Error::NotRemote(name())),
+        Maker::Canon | Maker::Other => return Err(Error::NoDriver(name())),
+    })
+}
+
+/// What a camera without a driver says of itself: its settings in words, by their numbers.
+/// Nothing is written there.
+pub fn describe<B: Bus>(bus: B) -> Result<(DeviceInfo, Vec<(u16, String)>)> {
+    let (mut ptp, info) = present(bus)?;
+    ptp.start()?;
+    let all = info.properties.iter().map(|&p| Ok((p, ptp.raw(p)?))).collect::<Result<_>>();
+    let closed = ptp.ask("ending the session", CLOSE_SESSION, &[], None);
+    let all = all?;
+    closed?;
+    Ok((info, all))
 }
 
 /// What the camera on `bus` is, before any session.
 fn present<B: Bus>(bus: B) -> Result<(Ptp<B>, DeviceInfo)> {
-    let mut ptp = Ptp { bus, transaction: 0 };
+    let mut ptp = Ptp { bus, transaction: 0, replied: Vec::new() };
     let info = DeviceInfo::parse(&ptp.ask("its description", GET_DEVICE_INFO, &[], None)?)?;
     Ok((ptp, info))
 }
@@ -195,6 +300,9 @@ fn mode(v: u16) -> String {
     }
 }
 
+/// Between two tries.
+const PAUSE: Duration = Duration::from_millis(20);
+
 const OK: u16 = 0x2001;
 const BUSY: u16 = 0x2019;
 const SESSION_OPEN: u16 = 0x201E;
@@ -222,9 +330,30 @@ impl Before {
         }
     }
 
+    /// The same, `sent` being how its change went: without an answer, it may be made all the same.
+    fn keep_unless_refused<T>(&mut self, property: u16, was: Vec<u8>, sent: &Result<T>) {
+        if !matches!(sent, Err(Error::Refused { .. })) {
+            self.keep(property, was);
+        }
+    }
+
     /// The last changed first: a mode after what it allowed to set.
     fn take(&mut self) -> impl Iterator<Item = (u16, Vec<u8>)> + use<> {
         std::mem::take(&mut self.0).into_iter().rev()
+    }
+}
+
+/// What is done at the end goes on after a refusal, the first kept in `refused`; anything else,
+/// as a silence, stops there.
+fn go_on(refused: &mut Result<()>, done: Result<()>) -> Result<()> {
+    match done {
+        Err(e @ Error::Refused { .. }) => {
+            if refused.is_ok() {
+                *refused = Err(e);
+            }
+            Ok(())
+        }
+        other => other,
     }
 }
 
@@ -232,6 +361,8 @@ impl Before {
 struct Ptp<B: Bus> {
     bus: B,
     transaction: u32,
+    /// The parameters of the last response.
+    replied: Vec<u8>,
 }
 
 impl<B: Bus> Ptp<B> {
@@ -252,7 +383,10 @@ impl<B: Bus> Ptp<B> {
             match kind {
                 _ if of != id => {}
                 DATA => data = body,
-                RESPONSE => return Ok((answer, data)),
+                RESPONSE => {
+                    self.replied = body;
+                    return Ok((answer, data));
+                }
                 _ => return Err(Error::Protocol(format!("container of kind {kind}"))),
             }
         }
@@ -264,6 +398,21 @@ impl<B: Bus> Ptp<B> {
         match self.run(code, params, sent)? {
             (OK, data) => Ok(data),
             (code, _) => Err(Error::Refused { what, code }),
+        }
+    }
+
+    /// [`Ptp::ask`], again while the camera is busy, `limit` at most.
+    fn patiently(&mut self, what: &'static str, code: u16, params: &[u32], sent: Option<&[u8]>, limit: Duration) -> Result<Vec<u8>> {
+        let mut waited = Duration::ZERO;
+        loop {
+            match self.run(code, params, sent)? {
+                (OK, data) => return Ok(data),
+                (BUSY, _) if waited < limit => {
+                    self.bus.sleep(PAUSE);
+                    waited += PAUSE;
+                }
+                (code, _) => return Err(Error::Refused { what, code }),
+            }
         }
     }
 
@@ -287,7 +436,8 @@ impl<B: Bus> Ptp<B> {
         Choices::parse(&self.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
     }
 
-    /// A setting whatever its kind: its description, else its bytes.
+    /// A setting whatever its kind: its description, else its bytes. A text may be the owner's
+    /// name or a serial number: only its length is told.
     fn raw(&mut self, property: u16) -> Result<String> {
         let data = match self.run(GET_DESCRIPTION, &[property.into()], None)? {
             (OK, data) => data,
@@ -299,10 +449,11 @@ impl<B: Bus> Ptp<B> {
             return Ok(format!("{} ({}) of [{}]", signed(&c.now), if c.free { "free" } else { "read only" }, all.join(", ")));
         }
         Ok(match self.run(GET_VALUE, &[property.into()], None)? {
-            (OK, data) => match Reader(&data).text() {
+            (OK, data) if record::value_shown(property, &data) => match Reader(&data).text() {
                 Ok(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_graphic() || c == ' ') => format!("\"{t}\""),
                 _ => data.iter().take(64).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
             },
+            (OK, data) => format!("{} bytes, not shown", data.len()),
             (code, _) => reason(code),
         })
     }

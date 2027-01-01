@@ -369,7 +369,7 @@ fn the_focus_of_a_lens_is_found() {
         camera.take_control().unwrap();
         camera.live_view(true).unwrap();
         let (mut views, mut last) = (0, 0.0);
-        let found = find_focus(&mut *camera, None, &mut Print::new(false), &|| stopped, &mut |t| if let Told::Seen(s) = t { (views, last) = (views + 1, s.sharpness) }).unwrap();
+        let found = find_focus(&mut *camera, false, None, &mut Print::new(false), &|| stopped, &mut |t| if let Told::Seen(s) = t { (views, last) = (views + 1, s.sharpness) }).unwrap();
         let whole = camera.seen().unwrap().unwrap();
         assert_eq!(whole.shown, whole.whole);
         camera.close().unwrap();
@@ -381,6 +381,72 @@ fn the_focus_of_a_lens_is_found() {
     assert!(views > 100 && last > 0.8 * sharpest, "{views} views, {last} of {sharpest}");
     assert_eq!(search(|_| stripes(0), false).0, Found::Nothing);
     assert_eq!(search(stripes, true).0, Found::Stopped);
+}
+
+/// A Nikon far from the film's place focuses first by itself; then no more, the lens being near.
+#[test]
+fn the_camera_focuses_first_once() {
+    use plenka_drivers::ptp::simulator::Camera;
+    fn near(place: i32) -> Vec<u8> {
+        stripes(900 + (place - 560) as i16 / 2)
+    }
+    let tried = |asked: &[Do], set: fn(&mut Camera)| {
+        let mut bus = Camera::with(|c| (c.seen_from, c.focuses_at) = (Some(near as fn(i32) -> Vec<u8>), Some(600)));
+        set(&mut bus);
+        let d = crate::testutil::tmp_dir("camera-first");
+        let (ask, todo) = std::sync::mpsc::channel();
+        asked.iter().for_each(|w| ask.send(w.clone()).unwrap());
+        drop(ask);
+        let mut found = Vec::new();
+        drive(&mut bus, &d, &todo, false, &Quiet(false.into()), &mut |t| if let Told::Searched(f) = t { found.push(f) }).unwrap();
+        (found, bus.focused)
+    };
+    assert_eq!(tried(&[Do::Search, Do::Search, Do::Compare], |_| ()), (vec![Found::Sharp; 3], 1));
+    // Brought near by hand: never taken away from there.
+    assert_eq!(tried(&[Do::Focus(500), Do::Search], |_| ()), (vec![Found::Sharp], 0));
+    // It cannot, its lens on manual: searched from where it is.
+    assert_eq!(tried(&[Do::Search], |c| (c.focus, c.refuse) = (600, Some((0x90C1, 0xA002)))), (vec![Found::Sharp], 0));
+    // It hunts for longer than it is waited for: the session goes on all the same.
+    assert_eq!(tried(&[Do::Search], |c| c.occupied = vec![(0x90C8, 3, 210)]), (vec![Found::Sharp], 1));
+}
+
+/// Lenses that move by three sizes of steps, and do not say where their travel ends.
+#[test]
+fn the_focus_of_an_eos_and_of_a_sony_is_found() {
+    use plenka_drivers::ptp::simulator::{EosCamera, SonyCamera};
+    /// Sharpest at 560, the lens at 500 first.
+    fn near(place: i32) -> Vec<u8> {
+        stripes(900 + (place - 560) as i16 * 2)
+    }
+    fn tried<B: Bus>(name: &str, bus: B, model: &str, battery: &str, was: &str) {
+        let d = crate::testutil::tmp_dir(name);
+        let (ask, asked) = std::sync::mpsc::channel();
+        for what in [Do::Search, Do::Compare, Do::Test, Do::Shoot] {
+            ask.send(what).unwrap();
+        }
+        let r = Quiet(false.into());
+        let (mut found, mut last, mut sharp) = (Vec::new(), State::default(), 0.0);
+        drive(bus, &d, &asked, false, &r, &mut |t| match t {
+            Told::Searched(f) => found.push(f),
+            Told::Seen(s) => sharp = s.sharpness,
+            Told::State(s) => last = s,
+            // The test, then the picture kept, asked too soon: once again.
+            Told::Shooting(false) if r.cancelled() => {}
+            Told::Shooting(false) => {
+                ask.send(Do::Shoot).unwrap();
+            }
+            Told::Taken(_) => r.0.store(true, std::sync::atomic::Ordering::Relaxed),
+            Told::Trouble(e) => assert!(e.contains("cannot be measured"), "{e}"),
+            _ => {}
+        }).unwrap();
+        assert_eq!(found, [Found::Sharp; 2]);
+        assert!(sharp > 0.0);
+        assert_eq!((last.model.as_str(), last.battery.as_str(), last.mode.as_str(), last.was.as_str(), last.auto_iso), (model, battery, "M", was, false));
+        assert_eq!(left_there(&d).len(), 1);
+    }
+    let view = Some(near as fn(i32) -> Vec<u8>);
+    tried("camera-eos", EosCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "Canon EOS R8", "75%", "Av");
+    tried("camera-sony", SonyCamera::with(|c| (c.view, c.file) = (view, b"raw".to_vec())), "ILCE-7M4", "80%", "A");
 }
 
 /// A live view that shows nothing any more: told, the session goes on.

@@ -53,8 +53,8 @@ sudo udevadm control --reload
 Après `cargo install`, qui ne la donne pas, prenez-la d'abord dans
 [les sources](https://raw.githubusercontent.com/mathgl67/plenka/main/udev/60-plenka.rules).
 
-La règle vaut aussi pour les appareils Nikon et Fujifilm
-[pilotés par USB](scan-screen.md#par-usb--un-nikon-ou-un-fujifilm-piloté-par-plenka). Installée
+La règle vaut aussi pour les appareils photo
+[pilotés par USB](scan-screen.md#par-usb--un-appareil-piloté-par-plenka). Installée
 avant la version 0.6.0, elle ne les a pas : installez-la à nouveau.
 
 Pour avoir plenka dans les menus de votre bureau, avec son icône (sous

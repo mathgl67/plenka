@@ -16,6 +16,11 @@ impl Reader<'_> {
         Ok(*v)
     }
 
+    pub fn skip(&mut self, n: usize) -> Result<()> {
+        self.0 = self.0.get(n..).ok_or_else(|| Error::Protocol("cut short".into()))?;
+        Ok(())
+    }
+
     pub fn u8(&mut self) -> Result<u8> {
         Ok(self.take::<1>()?[0])
     }
@@ -207,6 +212,17 @@ pub struct View {
 }
 
 impl View {
+    /// Of a camera that tells neither the size of its pictures, taken to be this wide, nor what it
+    /// shows of them: their middle, magnified by so many tenths. Only the share matters.
+    pub(super) const WIDE: u32 = 6000;
+
+    pub(super) fn of_middle(jpeg: Vec<u8>, tenths: u32) -> View {
+        let (w, h) = jpeg_size(&jpeg).unwrap_or((3, 2));
+        let whole = (View::WIDE, (u64::from(View::WIDE) * u64::from(h) / u64::from(w)) as u32);
+        let part = |of: u32| (u64::from(of) * 10 / u64::from(tenths.max(10))) as u32;
+        View { jpeg, whole, shown: (part(whole.0), part(whole.1)), center: (whole.0 / 2, whole.1 / 2) }
+    }
+
     /// Nikon's header, whose size depends on the model, then the JPEG. Its numbers are the
     /// other way round from all the rest of PTP. None: a header alone, as while the shutter
     /// is open.
@@ -219,6 +235,21 @@ impl View {
         let (whole, shown, center) = (pair(12)?, pair(16)?, pair(20)?);
         data.drain(..at);
         Ok(Some(View { jpeg: data, whole, shown, center }))
+    }
+}
+
+/// The width and the height of a JPEG, as its frame says.
+pub(super) fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    loop {
+        let &[0xFF, marker, a, b] = jpeg.get(at..at + 4)? else { return None };
+        // A frame, whatever its coding; the others of these numbers are tables.
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let &[h1, h2, w1, w2] = jpeg.get(at + 5..at + 9)? else { return None };
+            let size = (u16::from_be_bytes([w1, w2]).into(), u16::from_be_bytes([h1, h2]).into());
+            return Some(size).filter(|s| s.0 > 0 && s.1 > 0);
+        }
+        at += 2 + usize::from(u16::from_be_bytes([a, b]));
     }
 }
 
@@ -236,6 +267,14 @@ fn shutter(over: u32, under: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_size_of_a_jpeg() {
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC0, 0, 17, 8, 0x02, 0x80, 0x03, 0xC0, 3];
+        assert_eq!(jpeg_size(&jpeg), Some((960, 640)));
+        assert!((0..jpeg.len() - 1).all(|n| jpeg_size(&jpeg[..n]).is_none()));
+        assert_eq!(jpeg_size(&[0xFF; 40]), None);
+    }
 
     #[test]
     fn exposure_times() {

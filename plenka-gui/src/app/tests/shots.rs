@@ -791,6 +791,13 @@ fn pictures_of_the_camera() {
     h.state_mut().scan.camera_told(Told::Searched(Found::Lost));
     h.state_mut().scan.camera_told(Told::AtTheEnd);
     shoot(&mut h, &out, "camera-troubles");
+    // One whose lens is not moved from here, then one without live view.
+    use plenka_drivers::ptp::Abilities;
+    for (live_view, name) in [(true, "camera-no-focus"), (false, "camera-no-view")] {
+        let can = Abilities { live_view, ..Abilities::default() };
+        h.state_mut().scan.camera_told(Told::State(plenka_roll::camera::State { model: "ILCE-6000".into(), battery: "67%".into(), mode: "M".into(), was: "M".into(), can, ..Default::default() }));
+        shoot(&mut h, &out, name);
+    }
     h.state_mut().scan.stop();
     wait(&mut h, "the end", |a| !a.scan.watching());
     h.state_mut().scan.camera.driven = false;

@@ -6,8 +6,8 @@
 //! sharpest does not: the lens goes through the focus, the whole picture seen, and the
 //! places where its sides are sharpest are compared.
 
-use super::focus::PLAY;
 use anyhow::Result;
+use plenka_drivers::ptp::Steps;
 
 /// How sharp each part of the picture is: three rows of three, from the top left.
 pub type Parts = [f32; 9];
@@ -38,9 +38,8 @@ pub enum Compared {
     Stopped,
 }
 
-/// The moves of a pass, their first length, and the most passes.
+/// The moves of a pass, and the most passes.
 const MOVES: usize = 20;
-const STEP: i32 = 100;
 const PASSES: usize = 3;
 /// The least a part's best is over its worst, of it.
 const RISE: f32 = 0.1;
@@ -84,7 +83,7 @@ fn peak(seen: &[f32]) -> Peak {
 /// Compare the sides with `go`, which moves the lens by so many steps, away from the camera if
 /// positive, and gives how sharp each part is there and whether the lens was stopped by the
 /// end of its travel; None: stopped. The lens is left near where the picture is sharpest.
-pub fn compare(go: &mut dyn FnMut(i32) -> Result<Option<(Parts, bool)>>) -> Result<Compared> {
+pub fn compare(by: &Steps, go: &mut dyn FnMut(i32) -> Result<Option<(Parts, bool)>>) -> Result<Compared> {
     macro_rules! go {
         ($steps:expr) => {
             match go($steps)? {
@@ -93,12 +92,12 @@ pub fn compare(go: &mut dyn FnMut(i32) -> Result<Option<(Parts, bool)>>) -> Resu
             }
         };
     }
-    let (mut step, mut back) = (STEP, STEP * MOVES as i32 / 2);
+    let (mut step, mut back) = (by.pass, by.pass * MOVES as i32 / 2);
     let mut pass = 1;
     loop {
         // Its motor's play taken up: each move then counts.
-        go!(-(back + PLAY));
-        let mut seen = vec![go!(PLAY).0];
+        go!(-(back + by.play));
+        let mut seen = vec![go!(by.play).0];
         while seen.len() <= MOVES {
             let (parts, end) = go!(step);
             if end {
@@ -113,11 +112,11 @@ pub fn compare(go: &mut dyn FnMut(i32) -> Result<Option<(Parts, bool)>>) -> Resu
         back = step * (seen.len() - 1 - best) as i32;
         let wider = peaks.contains(&Peak::Cut) || peaks.iter().all(|p| *p == Peak::Flat);
         if pass == PASSES || !wider && !peaks.contains(&Peak::Narrow) {
-            go!(-(back + PLAY));
-            go!(PLAY);
+            go!(-(back + by.play));
+            go!(by.play);
             return Ok(sides(&peaks));
         }
-        step = if wider { step * 2 } else { step / 2 };
+        step = if wider { step * 2 } else { (step / 2).max(1) };
         back += step * MOVES as i32 / 2;
         pass += 1;
     }
@@ -177,7 +176,7 @@ mod tests {
     }
 
     fn tilt(l: &mut Lens) -> Tilt {
-        match compare(&mut |s| Ok(Some(l.go(s)))).unwrap() {
+        match compare(&Steps::SMALL, &mut |s| Ok(Some(l.go(s)))).unwrap() {
             Compared::Sides(t) => t,
             other => panic!("{other:?}"),
         }
@@ -212,16 +211,16 @@ mod tests {
         let t = tilt(&mut l);
         assert!(t.across.is_none() && t.down.unwrap().abs() < 0.5 && !t.parallel());
         l.height = [0.0; 9];
-        assert_eq!(compare(&mut |s| Ok(Some(l.go(s)))).unwrap(), Compared::Nothing);
+        assert_eq!(compare(&Steps::SMALL, &mut |s| Ok(Some(l.go(s)))).unwrap(), Compared::Nothing);
     }
 
     #[test]
     fn stopped_or_at_the_end_of_the_travel() {
-        assert_eq!(compare(&mut |_| Ok(None)).unwrap(), Compared::Stopped);
+        assert_eq!(compare(&Steps::SMALL, &mut |_| Ok(None)).unwrap(), Compared::Stopped);
         // Its sharpest place just before the end: never beyond it, nor a side made up.
         let mut l = film(0, 0, 0, 420.0);
         l.best = [5900; 9];
         (l.motor, l.at) = (5900, 5710);
-        assert_eq!(compare(&mut |s| Ok(Some(l.go(s)))).unwrap(), Compared::Nothing);
+        assert_eq!(compare(&Steps::SMALL, &mut |s| Ok(Some(l.go(s)))).unwrap(), Compared::Nothing);
     }
 }

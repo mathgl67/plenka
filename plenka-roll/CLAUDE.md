@@ -228,12 +228,14 @@ a library (the GUI is to use it too).
   pictures go to `waiting_room` (`.plenka/camera`, refused when a link: they are removed once
   imported) until they are scans, those of a session cut short being imported by the next
   (`left_there`). `camera/view.rs`: `Print`, the live view as a positive. `camera/trial.rs`:
-  `plenka dev camera` (`--probe`: whether the live view and the meter follow the exposure).
+  `plenka dev camera` (`--probe`: whether the live view and the meter follow the exposure; `--record`;
+  a camera without a driver is described, then refused).
   `camera/exposure.rs`: `step`, a dial's next value by stops of light; `Levels`, a picture's raw values (`raw::levels`, on a thread of its
   own), its `verdict`, and that of the settings changed since (`shift`); `Do::Test` measures a
   picture without keeping it. `camera/aim.rs`: `Search`, the speed searched by such pictures
   (`Do::Expose`, `Aiming`): 5 at most, one of them brighter to tell the bare light from the film. `camera/focus.rs`: `search`, the lens moved to both sides of the
-  sharpest place, ending always by the same way (its motor has play). `camera/tilt.rs`: `compare`
+  sharpest place, ending always by the same way (its motor has play); the camera's own autofocus comes
+  first, once in a session (`Session::near`), then only if nothing is sharp. `camera/tilt.rs`: `compare`
   (`Do::Compare`), whether the film is parallel to the sensor: the lens goes through the focus, and the places
   where facing sides are sharpest are compared, never how sharp they are, which depends on the picture.
 - **`renumber.rs`:** the frames' numbers changed (`plenka renumber`, the GUI's

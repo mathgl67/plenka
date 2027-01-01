@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! A camera connected by USB (Nikon's or Fujifilm's, `plenka_drivers::ptp`): its pictures written to a
+//! A camera connected by USB (`plenka_drivers::ptp`): its pictures written to a
 //! folder as they come. `trial` is `plenka dev camera`; `drive`, what the interface's Scan
 //! screen has: live view, focus, exposure, release.
 
 use crate::atomic::{write_with, Durable};
 use crate::progress::Report;
 use anyhow::{bail, ensure, Context, Result};
-use plenka_drivers::ptp::{self, find_cameras, Bus, Choices, Dial, Error, ObjectInfo, Picture, Tethered, UsbBus};
+use plenka_drivers::ptp::{self, find_cameras, Abilities, Bus, Choices, Dial, Error, ObjectInfo, Picture, Steps, Tethered, UsbBus};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::Write;
@@ -31,7 +31,7 @@ pub use trial::{parse_time, trial, Trial};
 pub use view::Seen;
 use view::Print;
 
-const NOT_DRIVEN: &str = "this camera cannot be driven: it is not one of the Nikon or Fujifilm ones that can, or its USB mode is another (a Fujifilm: USB tether shooting)";
+const NOT_DRIVEN: &str = "this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)";
 
 /// The longest a picture takes to come once the shutter is released.
 const COMES: Duration = Duration::from_secs(15);
@@ -71,6 +71,8 @@ pub struct State {
     /// It changes the ISO by itself, and could not be kept from it.
     pub auto_iso: bool,
     pub dials: Vec<(Dial, Choices)>,
+    /// What it lets do from here.
+    pub can: Abilities,
 }
 
 /// What a camera driven tells.
@@ -118,12 +120,13 @@ pub fn left_there(room: &Path) -> Vec<PathBuf> {
     all
 }
 
-/// The camera connected.
+/// The camera connected; one with a driver first, a phone may be charging beside it.
 pub fn connect() -> Result<Box<dyn Bus + Send>> {
     let found = find_cameras()?;
-    match &found[..] {
-        [] => bail!("no Nikon or Fujifilm camera found: is it on, and its USB cable in?"),
-        [info] => Ok(Box::new(UsbBus::open(info)?)),
+    let (ours, others): (Vec<_>, Vec<_>) = found.iter().partition(|d| ptp::has_driver(d.vendor_id()));
+    match (&ours[..], &others[..]) {
+        ([], []) => bail!("no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?"),
+        ([info], _) | ([], [info]) => Ok(Box::new(UsbBus::open(info)?)),
         _ => bail!("several cameras are connected: leave one"),
     }
 }
@@ -153,10 +156,10 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     let was = setting(&camera.settings()?, "mode");
     camera.take_control()?;
     let (measured, levels) = std::sync::mpsc::channel();
-    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), asked, later: Default::default(), measured, tests: 0, shutter: None, aiming: None };
+    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, near: false, changed: true, since: None, waiting: VecDeque::new(), asked, later: Default::default(), measured, tests: 0, shutter: None, aiming: None };
     s.state()?;
     // Without live view (its battery low, too warm), it still takes pictures.
-    s.live = refused(s.camera.live_view(true), s.tell)?.is_some();
+    s.live = s.camera.abilities().live_view && refused(s.camera.live_view(true), s.tell)?.is_some();
     let _awake = crate::awake::keep();
     let (mut told, mut looked) = (Instant::now(), Instant::now());
     // Stopped, it waits for the picture just taken.
@@ -230,6 +233,9 @@ struct Session<'a> {
     /// What is magnified.
     wide: Option<u32>,
     live: bool,
+    /// The focus was searched, or set by hand: the camera's own, which may take the lens away,
+    /// no longer comes first.
+    near: bool,
     /// Its state is to be told.
     changed: bool,
     /// When the shutter was released from here, for a test or not: its picture is to come.
@@ -280,13 +286,17 @@ impl Session<'_> {
                 self.changed = true;
             }
             Do::Focus(steps) => {
+                self.near = true;
                 if refused(self.camera.move_focus(steps), self.tell)? == Some(false) {
                     (self.tell)(Told::AtTheEnd);
                 }
             }
             Do::Search => {
                 (self.tell)(Told::Searching);
-                let found = refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?;
+                let near = self.near;
+                let found = refused(find_focus(self.camera, near, self.wide, &mut self.print, &stop, self.tell), self.tell)?;
+                // Stopped, the camera may not have had the time to focus.
+                self.near = near || found != Some(Found::Stopped);
                 (self.tell)(Told::Searched(found.unwrap_or(Found::Lost)));
             }
             Do::Compare => {
@@ -295,7 +305,7 @@ impl Session<'_> {
                 (self.tell)(Told::Compared(compared.unwrap_or(Compared::Stopped)));
                 // Refused, the search would be too.
                 let found = match compared {
-                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?.unwrap_or(Found::Lost),
+                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, true, self.wide, &mut self.print, &stop, self.tell), self.tell)?.unwrap_or(Found::Lost),
                     _ => {
                         refused(self.camera.magnify(self.wide), self.tell)?;
                         Found::Stopped
@@ -552,9 +562,12 @@ fn look(camera: &mut dyn Tethered, steps: i32, whole: bool, print: &mut Print, s
 /// Compare the film's sides on the whole picture, the live view shown meanwhile. The lens is
 /// left near its best, the whole picture shown.
 fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Compared, Error> {
-    camera.magnify(None)?;
+    let steps = steps(camera)?;
+    if camera.abilities().magnifier {
+        camera.magnify(None)?;
+    }
     let mut failed = None;
-    let compared = tilt::compare(&mut |steps| match look(camera, steps, true, print, stop, tell) {
+    let compared = tilt::compare(&steps, &mut |steps| match look(camera, steps, true, print, stop, tell) {
         Ok(v) => Ok(v.map(|(_, parts, end)| (parts, end))),
         Err(e) => {
             failed = Some(e);
@@ -564,11 +577,20 @@ fn compare_sides(camera: &mut dyn Tethered, print: &mut Print, stop: &dyn Fn() -
     compared.map_err(|e| failed.unwrap_or_else(|| Error::Protocol(e.to_string())))
 }
 
+/// The moves that suit its lens; refused without a motor driven from here.
+fn steps(camera: &dyn Tethered) -> std::result::Result<Steps, Error> {
+    camera.abilities().focus.ok_or(Error::Refused { what: "focusing", code: UNKNOWN })
+}
+
 /// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
-/// is magnified again.
-fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+/// is magnified again. The camera focuses first by itself, if it can, unless the lens is `near`
+/// already: then only if nothing is sharp there.
+fn find_focus(camera: &mut dyn Tethered, near: bool, wide: Option<u32>, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
     const PIXELS: u32 = 640;
-    camera.magnify(Some(PIXELS))?;
+    let (steps, magnifier) = (steps(camera)?, camera.abilities().magnifier);
+    if magnifier {
+        camera.magnify(Some(PIXELS))?;
+    }
     let mut failed = None;
     let at_the_end = std::cell::Cell::new(false);
     let mut go = |camera: &mut dyn Tethered, steps: i32| -> std::result::Result<Option<f32>, Error> {
@@ -581,20 +603,22 @@ fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, s
         failed = Some(e);
         anyhow::anyhow!("the search failed")
     });
-    let mut found = focus::search(&mut |steps| go(camera, steps));
-    if matches!(found, Ok(Found::Nothing | Found::Lost)) {
+    // It could not, hunted too long or has no such thing: the search tells.
+    let brought = !near && camera.autofocus().is_ok();
+    let mut found = focus::search(&steps, &mut |steps| go(camera, steps));
+    if !brought && matches!(found, Ok(Found::Nothing | Found::Lost)) {
         // Far from it: the camera's own brings it near; without one, all the lens' travel is seen.
         found = match camera.autofocus() {
-            Ok(()) => focus::search(&mut |steps| go(camera, steps)),
-            Err(Error::Refused { code: UNKNOWN, .. }) => match focus::sweep(&mut |steps| go(camera, steps), &at_the_end) {
-                Ok(None) => focus::search(&mut |steps| go(camera, steps)),
+            Ok(()) => focus::search(&steps, &mut |steps| go(camera, steps)),
+            Err(Error::Refused { code: UNKNOWN, .. }) => match focus::sweep(&steps, &mut |steps| go(camera, steps), &at_the_end) {
+                Ok(None) => focus::search(&steps, &mut |steps| go(camera, steps)),
                 Ok(Some(f)) => Ok(f),
                 Err(e) => Err(e),
             },
             Err(_) => found,
         };
     }
-    let back = camera.magnify(wide);
+    let back = if magnifier { camera.magnify(wide) } else { Ok(()) };
     match (found, failed) {
         (Ok(found), _) => back.map(|()| found),
         (Err(_), Some(e)) => Err(e),
@@ -624,7 +648,8 @@ fn state(camera: &mut dyn Tethered) -> std::result::Result<State, Error> {
     let all = camera.settings()?;
     let (battery, mode) = (setting(&all, "battery"), setting(&all, "mode"));
     let auto_iso = setting(&all, ptp::AUTO_ISO_NAME) == "on";
-    Ok(State { model: camera.info().model.clone(), battery, was: mode.clone(), mode, auto_iso, dials })
+    let can = camera.abilities();
+    Ok(State { can, model: camera.info().model.clone(), battery, was: mode.clone(), mode, auto_iso, dials })
 }
 
 /// The setting `name` in words; empty: the camera does not tell it.

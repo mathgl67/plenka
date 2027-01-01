@@ -43,7 +43,7 @@ It comes as two programs that share everything:
   the flatbed, in 8 or 16 bits, linear or gamma 1.8, tested up to 3200 dpi.
 - **Imports** pictures already scanned, by a lab or another program, and film
   [photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera),
-  some Nikon and Fujifilm being driven by USB.
+  some being driven by USB (Nikon, Fujifilm; Canon and Sony to be tried).
 - **Finds the frames** on a 100 dpi preview of the holder and scans each
   one; touching frames are split, blank ones kept so the numbering
   follows the film.

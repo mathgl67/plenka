@@ -195,7 +195,7 @@ impl ScanScreen {
             return;
         }
         let of = [
-            Segment::new(true, tr!("By USB")).hover(tr!("A Nikon or a Fujifilm driven from here: its live view, its focus, its exposure")),
+            Segment::new(true, tr!("By USB")).hover(tr!("A camera driven from here: its live view, its focus, its exposure")),
             Segment::new(false, tr!("By its folder")).hover(tr!("Any camera, driven by its own program")),
         ];
         let still = !self.busy();

@@ -452,12 +452,14 @@ fn a_camera_driven_says_if_it_is_well_exposed_and_sharp() {
 /// What would spoil a roll in silence is told: the camera's own mode, its automatic ISO.
 #[test]
 fn a_camera_that_exposes_by_itself_is_told() {
+    use plenka_drivers::ptp::{Abilities, Steps};
     use plenka_roll::camera::{Found, State, Told};
     let d = plenka_roll::testutil::tmp_dir("gui-own-exposure");
     let mut h = driving(&d);
     until(&mut h, "Mode M, set by plenka (the camera is on A)");
     // Its next state comes after two seconds.
-    let state = |mode: &str, was: &str, auto_iso| Told::State(State { model: "D750".into(), mode: mode.into(), was: was.into(), auto_iso, ..State::default() });
+    let can = Abilities { live_view: true, magnifier: true, focus: Some(Steps::SMALL) };
+    let state = |mode: &str, was: &str, auto_iso| Told::State(State { model: "D750".into(), mode: mode.into(), was: was.into(), auto_iso, can, ..State::default() });
     h.state_mut().scan.camera_told(state("A", "A", true));
     h.step();
     h.get_by_label_contains("The camera is on A, no longer on M");
@@ -479,6 +481,27 @@ fn a_camera_that_exposes_by_itself_is_told() {
     until(&mut h, "Shutter, less light");
     h.get_by_label("Shutter, less light").click();
     until(&mut h, "It was overexposed: test the new settings");
+    click(&mut h, "Disconnect");
+    wait(&mut h, "the end", |a| !a.scan.watching());
+}
+
+/// What a camera does not have is not offered.
+#[test]
+fn a_camera_offers_what_it_has() {
+    use plenka_drivers::ptp::Abilities;
+    use plenka_roll::camera::{State, Told};
+    let d = plenka_roll::testutil::tmp_dir("gui-abilities");
+    let mut h = driving(&d);
+    h.get_by_label("Check the parallelism");
+    h.get_by_label("1:1");
+    let mut told = |can| {
+        h.state_mut().scan.camera_told(Told::State(State { model: "X".into(), can, ..State::default() }));
+        h.step();
+        ["Check the parallelism", "1:1", "As a positive", "Test without changing anything", "Focus: By the lens' ring"].map(|l| h.query_by_label(l).is_some())
+    };
+    assert_eq!(told(Abilities { live_view: true, ..Abilities::default() }), [false, false, true, true, true]);
+    assert_eq!(told(Abilities::default()), [false, false, false, true, false]);
+    h.get_by_label_contains("This camera shows no live view here");
     click(&mut h, "Disconnect");
     wait(&mut h, "the end", |a| !a.scan.watching());
 }

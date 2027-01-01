@@ -22,6 +22,7 @@ enable = true
 
 # Sections moved to another page: links to them still work.
 [output.html.redirect]
+"/scan-screen.html#by-usb-a-nikon-or-a-fujifilm-driven-by-plenka" = "scan-screen.html#by-usb-a-camera-driven-by-plenka"
 "/introduction.html#scanners" = "scanners.html"
 "/install.html#the-perfection-v600s-firmware" = "scanners.html#the-perfection-v600"
 "/quick-start.html#with-the-command-line" = "first-roll-cli.html"

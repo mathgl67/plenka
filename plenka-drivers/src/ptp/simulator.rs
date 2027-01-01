@@ -5,8 +5,16 @@
 
 use super::*;
 
+mod canon_eos;
 mod fuji;
+mod replay;
+mod sony;
+mod undriven;
+pub use canon_eos::{EosCamera, CR3};
 pub use fuji::{FujiCamera, RAF};
+pub use replay::Replay;
+pub use sony::{SonyCamera, ARW};
+pub use undriven::Undriven;
 use std::collections::{BTreeMap, VecDeque};
 
 /// The size of its raw files, unless told otherwise: with their header, whole packets.
@@ -20,14 +28,19 @@ pub struct Wire {
     /// The transfers to come, and the command whose data are awaited.
     out: VecDeque<Vec<u8>>,
     awaiting: Option<(u32, u32)>,
+    /// The operation those data are of.
+    writing: u16,
 }
 
 /// What it is asked, the transaction second.
 enum Asked {
     Operation(u16, u32, Vec<u32>),
-    /// A setting's value.
+    /// A setting's value, and its number if it is not with it.
     Write(u32, u32, Vec<u8>),
 }
+
+/// An EOS': the setting's number is in the data.
+const EOS_WRITE: u16 = 0x9110;
 
 impl Wire {
     const PACKET: usize = 512;
@@ -38,8 +51,9 @@ impl Wire {
         let (kind, code, id) = (long(4) as u16, (long(4) >> 16) as u16, long(8));
         assert_eq!(long(0) as usize, c.len());
         match (kind, self.awaiting.take()) {
-            (COMMAND, None) if code == SET_VALUE => {
-                self.awaiting = Some((id, long(12)));
+            (COMMAND, None) if [SET_VALUE, EOS_WRITE, 0x9205, 0x9207].contains(&code) && !(code == 0x9207 && c.len() > HEADER + 4) => {
+                self.writing = code;
+                self.awaiting = Some((id, if c.len() > HEADER { long(12) } else { 0 }));
                 None
             }
             (COMMAND, None) => Some(Asked::Operation(code, id, (12..c.len()).step_by(4).map(long).collect())),
@@ -94,6 +108,11 @@ pub struct Camera {
     pub live: bool,
     /// Where the lens is, 0 to 1000.
     pub focus: i32,
+    /// Turns the lens' place into its live view's JPEG, instead of `view`.
+    pub seen_from: Option<fn(i32) -> Vec<u8>>,
+    /// Where its autofocus brings the lens, and how many times it was asked to.
+    pub focuses_at: Option<i32>,
+    pub focused: u32,
     /// Whether a setting was ever written.
     pub changed: bool,
     /// Settings it does not let write.
@@ -188,7 +207,7 @@ impl Camera {
                 let mut d = vec![100, 0, 10, 0, 0, 0, 100, 0];
                 d.extend(text("microsoft.com: 1.0"));
                 d.extend([0, 0]);
-                d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207]));
+                d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207, 0x90C1, 0x9201, 0x9202, 0x9203, 0x9204]));
                 d.extend(codes(&[0x4002]));
                 d.extend(codes(&[0x5001, 0x5004, 0x5007, 0x500A, 0x500E, 0x500F]));
                 d.extend([codes(&[]), codes(&[0x3801])].concat());
@@ -244,7 +263,11 @@ impl Camera {
                 self.controlled = first == 1;
                 OK
             }
-            0x90C1 => OK,
+            0x90C1 => {
+                self.focused += 1;
+                self.focus = self.focuses_at.unwrap_or(self.focus);
+                OK
+            }
             0x9201 => {
                 self.live = true;
                 self.busy = 2;
@@ -258,7 +281,12 @@ impl Camera {
             0x9203 => {
                 let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
                 let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
-                data = Some([&[0; 8][..], &numbers, &[0; 360], if self.view.is_empty() { &[0xFF, 0xD8, 0xFF, 0xE0] } else { &self.view[..] }].concat());
+                let jpeg = match self.seen_from {
+                    Some(seen) => seen(self.focus),
+                    None if self.view.is_empty() => vec![0xFF, 0xD8, 0xFF, 0xE0],
+                    None => self.view.clone(),
+                };
+                data = Some([&[0; 8][..], &numbers, &[0; 360], &jpeg].concat());
                 OK
             }
             0x9204 => {
@@ -268,7 +296,7 @@ impl Camera {
                 if self.focus == to { OK } else { 0xA00C }
             }
             0x90CA => {
-                data = Some(codes(&[0xD100, 0xD10B, 0xD054, 0xD1A5, 0xD1B1]));
+                data = Some(codes(&[0xD100, 0xD10B, 0xD054, 0xD1A3, 0xD1A5, 0xD1B1]));
                 OK
             }
             0x90C7 => {
