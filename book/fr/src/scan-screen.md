@@ -30,8 +30,9 @@ fenêtre :
 - **Récents** liste les rouleaux déjà ouverts, avec leurs vues, leur film et
   leur date.
 
-Un dossier déposé sur la fenêtre s'ouvre aussi, comme par le menu du rouleau en
-haut à gauche. Une fois un rouleau ouvert, cette étape montre le nom des scans et
+Un dossier déposé sur la fenêtre s'ouvre aussi, et des images déposées sont
+[importées](importing.md) ; le menu du rouleau, en haut à gauche, en ouvre un de
+même. Une fois un rouleau ouvert, cette étape montre le nom des scans et
 la vue par laquelle ce lot commence.
 
 ## 2. Film

@@ -76,8 +76,8 @@ repository's `CLAUDE.md`.
   changes that cannot be saved, asked),
   `notice.rs` (`error`, `warning`: a tinted box with a "!" mark, for
   every error or warning shown in a panel); `App::fail` (mod.rs) for an
-  error the report alone would hide: logged and shown (`in_words`: the common
-  ones translated) in the banner under
+  error the report alone would hide: logged and shown (`in_words.rs`: the common
+  ones translated, a device's too: one met often goes in `causes`, as it is written in its crate) in the banner under
   the bar until **Dismiss**; the report (`App::log`) is a window
   (`report_window`), opened from the "?" menu, the banner or a failed
   export's link;
@@ -347,6 +347,7 @@ repository's `CLAUDE.md`.
   the roll (an open roll takes the keys in memory, not reopened), the
   others join it (`App::add_frame`, measured alone), so previews are
   converted while the scan goes on (`frames_join_the_roll_as_they_are_scanned`).
+  `scan/preview.rs`: the holder's preview, seen turned, its frames edited (`preview_ui`).
 - **`look.rs`:** the colors and sizes of both themes (`set`): grays for what is
   chosen, amber (`accent`, `own`) only for the main action, the active frame and
   a frame's own settings; `over`: the colors laid on pictures; `TIGHT`, `GAP`,

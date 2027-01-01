@@ -674,3 +674,22 @@ filled first (it takes the first background's place). 135 frames of 9.3 Mpx, 20 
 
 The time of the whole roll (4.2 s) does not change measurably. What is left is mostly
 the box means, held back by the memory: 583 ms on one thread, before.
+
+## The FS4000US, and since 0.5.0, 2027-01-01 (byte-identical)
+
+On 20 threads, an image of 4000 dpi; the same bytes at any number of threads:
+
+| | before | after |
+|---|---:|---:|
+| FS4000US, a picture turned and put together (`turned`) | 420 ms | 40 ms |
+| its infrared, lamp evened out | 180 ms | 37 ms |
+| infrared laid over the picture (`laid_over`) | 290 ms | 15 ms |
+| panorama of three pieces: placed (`pieces::Place`, a lookup per column) | 1.95 s | 0.42 s |
+| and joined (`join::summed`, eight lanes) | 1.6 s | 0.47 s |
+
+`convert`, v0.5.0 against this (`--frame-exposure 0`, the same files):
+Portra 160, 135, 4 frames: 5.2 to 5.5 s with both. HP5, 6x6, 2 frames: 1.6 s, then 2.1 s.
+The difference is all in the measuring, in the deskew (160 ms a frame, then 570 ms): where no edge
+is near, it searches further (`FURTHER_MM`), and grain gives each band of the wider window some
+170 edges to fit lines through. Left so: searching only the part further in saves a quarter of
+that time, but took a line of the picture for its edge in 2 of 444 searches on the sample rolls.

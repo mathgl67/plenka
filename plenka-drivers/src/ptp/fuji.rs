@@ -682,6 +682,26 @@ mod tests {
         assert_eq!(c.ptp.bus.pictures.len(), 1);
     }
 
+    /// Busy a moment, it is asked again; busy for good, the picture stays where it is.
+    #[test]
+    fn a_busy_camera_is_waited_for() {
+        let mut c = Fuji::open(FujiCamera::default()).unwrap();
+        c.shoot().unwrap();
+        c.ptp.bus.busy = 3;
+        assert_eq!(c.arrived().unwrap(), [1]);
+        c.ptp.bus.busy = 3;
+        assert_eq!(c.fetch(1).unwrap().data.len(), RAF);
+        c.ptp.bus.busy = u32::MAX;
+        assert!(c.saved(1).unwrap_err().is_busy());
+        assert_eq!(c.ptp.bus.pictures.len(), 1);
+        c.ptp.bus.busy = 2;
+        assert!(c.saved(1).unwrap() && c.ptp.bus.pictures.is_empty());
+        c.live_view(true).unwrap();
+        c.ptp.bus.busy = 1;
+        assert!(c.seen().unwrap().is_none(), "no picture yet, no error");
+        assert!(c.seen().unwrap().is_some());
+    }
+
     #[test]
     fn not_focused_it_lets_go() {
         let mut c = Fuji::open(FujiCamera::with(|c| c.blurred = true)).unwrap();

@@ -77,6 +77,7 @@ impl Joined {
         }
         let seams: Vec<f64> = (1..images.len()).map(|i| (self.tops[i] + self.tops[i - 1] + images[i - 1].height as usize) as f64 / 2.0).collect();
         let blend = BLEND * dpi;
+        let across: Vec<Vec<Place>> = self.lays.iter().map(|l| (0..w).map(|x| Place::of(l, x, w)).collect()).collect();
         let mut data = vec![0u8; w * height * n * 2];
         data.par_chunks_mut(w * n * 2).enumerate().for_each(|(line, out)| {
             let y = (from + line) as f64;
@@ -87,8 +88,7 @@ impl Joined {
                 let mut v = [0.0f32; 3];
                 for (k, share) in [(i, 1.0 - part), (i + 1, part)] {
                     if share > 0.0 {
-                        let (px, py) = self.lays[k].at(x as f64, y - self.tops[k] as f64);
-                        let read = at(&images[k], n, px, py);
+                        let read = across[k][x].read(&images[k], n, (from + line) as isize - self.tops[k] as isize);
                         (0..n).for_each(|c| v[c] += share * read[c] * lights[k][c]);
                     }
                 }
@@ -111,27 +111,51 @@ fn ratio(a: &[f32], b: &[f32]) -> f32 {
     of.select_nth_unstable_by(middle, f32::total_cmp).1.clamp(LIGHTS.0, LIGHTS.1)
 }
 
-/// The `n` samples of `i` at (x, y), between its pixels; its edges go on.
-fn at(i: &Image, n: usize, x: f64, y: f64) -> [f32; 3] {
-    let (w, h) = (i.width as isize, i.height as isize);
-    let sample = |x: isize, y: isize, c: usize| {
-        let o = 2 * ((y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize * n + c);
-        u16::from_le_bytes([i.data[o], i.data[o + 1]]) as f32
-    };
-    let (x0, y0) = (x.floor(), y.floor());
-    let (tx, ty) = (x - x0, y - y0);
-    let (x0, y0) = (x0 as isize, y0 as isize);
-    // As it was scanned where nothing moved.
-    if tx == 0.0 && ty == 0.0 {
-        return std::array::from_fn(|c| if c < n { sample(x0, y0, c) } else { 0.0 });
+/// Where a column of the whole is read in a piece, between its pixels: the same on
+/// every line, but for the line itself.
+struct Place {
+    /// The six columns around, the image's edges going on, and their weights.
+    columns: [usize; 6],
+    kx: [f32; 6],
+    /// The first of the six lines around, from the line asked, and their weights.
+    line: isize,
+    ky: [f32; 6],
+    /// On a pixel: as it was scanned.
+    still: bool,
+}
+
+impl Place {
+    fn of(lay: &Lay, x: usize, w: usize) -> Place {
+        let (px, py) = lay.at(x as f64, 0.0);
+        let (x0, y0) = (px.floor(), py.floor());
+        let (tx, ty) = (px - x0, py - y0);
+        let columns = std::array::from_fn(|k| (x0 as isize + k as isize - 2).clamp(0, w as isize - 1) as usize);
+        Place { columns, kx: weights(tx), line: y0 as isize - 2, ky: weights(ty), still: tx == 0.0 && ty == 0.0 }
     }
-    let (kx, ky) = (weights(tx), weights(ty));
-    std::array::from_fn(|c| {
-        if c >= n {
-            return 0.0;
+
+    /// The `n` samples of `i` at the line `y`; its edges go on.
+    fn read(&self, i: &Image, n: usize, y: isize) -> [f32; 3] {
+        let stride = i.width as usize * n * 2;
+        let row = |j: usize| &i.data[(y + self.line + j as isize).clamp(0, i.height as isize - 1) as usize * stride..][..stride];
+        let sample = |row: &[u8], k: usize, c: usize| {
+            let o = 2 * (self.columns[k] * n + c);
+            u16::from_le_bytes([row[o], row[o + 1]]) as f32
+        };
+        let mut v = [0.0; 3];
+        if self.still {
+            let row = row(2);
+            (0..n).for_each(|c| v[c] = sample(row, 2, c));
+            return v;
         }
-        (0..6).map(|j| ky[j] * (0..6).map(|k| kx[k] * sample(x0 + k as isize - 2, y0 + j as isize - 2, c)).sum::<f32>()).sum()
-    })
+        for (j, ky) in self.ky.iter().enumerate() {
+            let (row, mut across) = (row(j), [0.0f32; 3]);
+            for (k, kx) in self.kx.iter().enumerate() {
+                (0..n).for_each(|c| across[c] += kx * sample(row, k, c));
+            }
+            (0..n).for_each(|c| v[c] += ky * across[c]);
+        }
+        v
+    }
 }
 
 #[cfg(test)]

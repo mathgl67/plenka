@@ -71,18 +71,29 @@ struct Match {
     dy: f64,
 }
 
+/// The sum of `f` over two patches, in eight parts that the compiler computes together.
+fn summed(a: &[f32], f: impl Fn(f32, f32) -> f32, b: &[f32]) -> f32 {
+    let ((a, a_rest), (b, b_rest)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let mut sums = [0.0f32; 8];
+    for (a, b) in a.iter().zip(b) {
+        (0..8).for_each(|i| sums[i] += f(a[i], b[i]));
+    }
+    sums.iter().sum::<f32>() + a_rest.iter().zip(b_rest).map(|(&a, &b)| f(a, b)).sum::<f32>()
+}
+
 /// Where the patch of `a` at `(x, y)` is found in `b`.
 fn matched(a: &[f32], b: &[f32], w: usize, (x, y): (usize, usize), size: usize, reach: usize) -> Option<Match> {
     // On all of its pixels up to 40 a side.
     let step = size.div_ceil(40);
-    let patch = |v: &[f32], x: usize, y: usize| -> Vec<f32> {
-        let mut p: Vec<f32> = (y..y + size).step_by(step).flat_map(|y| (x..x + size).step_by(step).map(move |x| y * w + x)).map(|i| v[i]).collect();
-        let mean = p.iter().sum::<f32>() / p.len() as f32;
+    let patch = |v: &[f32], x: usize, y: usize, p: &mut Vec<f32>| {
+        p.clear();
+        (y..y + size).step_by(step).for_each(|y| p.extend(v[y * w + x..][..size].iter().step_by(step)));
+        let mean = summed(p, |v, _| v, p) / p.len() as f32;
         p.iter_mut().for_each(|v| *v -= mean);
-        p
     };
-    let strength = |p: &[f32]| p.iter().map(|v| v * v).sum::<f32>().sqrt();
-    let of = patch(a, x, y);
+    let strength = |p: &[f32]| summed(p, |v, _| v * v, p).sqrt();
+    let (mut of, mut p) = (Vec::new(), Vec::new());
+    patch(a, x, y, &mut of);
     let norm = strength(&of);
     if norm < 1e-3 {
         return None;
@@ -90,8 +101,8 @@ fn matched(a: &[f32], b: &[f32], w: usize, (x, y): (usize, usize), size: usize, 
     let n = 2 * reach + 1;
     let alike: Vec<f32> = (0..n * n)
         .map(|i| {
-            let p = patch(b, x + i % n - reach, y + i / n - reach);
-            p.iter().zip(&of).map(|(p, q)| p * q).sum::<f32>() / (norm * strength(&p)).max(1e-12)
+            patch(b, x + i % n - reach, y + i / n - reach, &mut p);
+            summed(&p, |p, q| p * q, &of) / (norm * strength(&p)).max(1e-12)
         })
         .collect();
     let (best, &most) = alike.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))?;
