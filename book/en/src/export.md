@@ -32,8 +32,8 @@ border, on the sheet and large, as the export will write them.
 
 **Where** shows the files: each recipe's first file and the
 contact sheet. After an export, the panel says how many files were written and in how
-long, with a button to open each folder; the report lists the files and the dusty
-frames, and a version of the settings is kept in the
+long, with a button to open each folder and one for the contact sheet; the report
+lists the files and the dusty frames, and a version of the settings is kept in the
 [history](history.md#earlier-versions).
 
 An export of the whole roll replaces the files it writes, and only them: those of

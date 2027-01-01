@@ -169,6 +169,8 @@ struct Export {
 struct Made {
     files: usize,
     folders: BTreeSet<PathBuf>,
+    /// The contact sheet, at the roll's root: in none of `folders`.
+    contact: Option<PathBuf>,
     began: Option<Instant>,
     took: Duration,
 }
@@ -543,9 +545,11 @@ impl App {
         }
         let written = frames.iter().filter(|f| !f.outputs.is_empty()).count();
         let paths = || frames.iter().flat_map(|f| &f.outputs).map(|o| &o.path);
+        let contact = roll.contact.clone().filter(|_| roll.contact_sheet);
         let made = Made {
-            files: paths().count() + usize::from(roll.contact_sheet && roll.contact.is_some()),
+            files: paths().count() + usize::from(contact.is_some()),
             folders: paths().filter_map(|p| p.parent()).map(Path::to_path_buf).collect(),
+            contact,
             began: Some(Instant::now()),
             took: Duration::ZERO,
         };

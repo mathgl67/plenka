@@ -245,6 +245,12 @@ pub(super) fn start_statistics(keep: bool) {
 /// Show `dir` in the system's file manager.
 pub(super) fn open_folder(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    open_path(dir)
+}
+
+/// Open `path`, which is there, with the system's program for it.
+pub(super) fn open_path(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::metadata(path)?;
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -252,7 +258,7 @@ pub(super) fn open_folder(dir: &std::path::Path) -> std::io::Result<()> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(program).arg(dir).spawn().map(|_| ())
+    std::process::Command::new(program).arg(path).spawn().map(|_| ())
 }
 
 /// The latest jobs, newest first: a bar each, as long as the job took on

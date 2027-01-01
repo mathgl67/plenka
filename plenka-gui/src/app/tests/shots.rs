@@ -382,6 +382,15 @@ fn shots() {
     h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::Fr);
     shot(&mut h, "export-french");
     h.state_mut().info.file.set_lang(plenka_roll::roll::Lang::En);
+    // Exported: what opens the folders and the sheet.
+    let dir = h.state().dir.clone().unwrap();
+    let scans = h.state().frames.iter().map(|f| f.path.clone()).collect();
+    let made = Made { files: 7, folders: ["jpeg", "tiff"].map(|n| dir.join(n)).into(), contact: Some(dir.join("2026-06-contact.pdf")), began: None, took: std::time::Duration::from_secs(12) };
+    h.state_mut().export = Some(Export { cancel: Default::default(), scans, pass: Pass::Render, at: 3, count: 3, made, done: Some(Ok(())) });
+    h.run_steps(2);
+    shot(&mut h, "exported");
+    h.state_mut().export = None;
+    h.run_steps(2);
     h.state_mut().set(None, "contact-sheet", None);
     h.state_mut().resolve();
     // The light theme, on the sheet.

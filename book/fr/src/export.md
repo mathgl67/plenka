@@ -34,8 +34,8 @@ leur bordure, sur la planche et en grand, telles que l'export les
 
 **Où** montre les fichiers : le premier fichier de chaque
 recette et la planche contact. Après un export, le panneau dit combien de fichiers
-ont été écrits et en combien de temps, avec un bouton pour ouvrir chaque dossier ; le rapport liste les
-fichiers et les vues poussiéreuses, et une version des réglages est gardée
+ont été écrits et en combien de temps, avec un bouton pour ouvrir
+chaque dossier et un pour la planche contact ; le rapport liste les fichiers et les vues poussiéreuses, et une version des réglages est gardée
 dans l'[historique](history.md#les-versions-précédentes).
 
 Un export du rouleau entier remplace les fichiers qu'il écrit, et eux seuls :

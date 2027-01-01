@@ -72,6 +72,8 @@
   shadows and the highlights. Off by default.
 - **Notify when a scan or an export ends** (in the preferences, off by default): a
   notification of the desktop, when another window is in front. Linux and macOS.
+- After an export, a button opens the **contact sheet**: it is at the roll's root, and only the
+  positives' folders could be opened.
 - In **Print**, Up makes the picture lighter and Down darker, as everywhere else.
 - The curve's graph is as wide as the panel, and seen whole.
 - French texts reread, in the interface and the guide: clumsy or ambiguous phrases put right.

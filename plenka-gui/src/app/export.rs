@@ -776,13 +776,20 @@ impl App {
                 ui.scope(|ui| {
                     // A long name does not widen the panel.
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    for dir in &made.folders {
-                        let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
-                        if ui.button(tr!("Open {}", format!("{name}{}", std::path::MAIN_SEPARATOR))).on_hover_text(dir.display().to_string()).clicked()
-                            && let Err(e) = super::perf::open_folder(dir)
+                    let mut button = |path: &std::path::Path, end: &str, open: fn(&std::path::Path) -> std::io::Result<()>| {
+                        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+                        if ui.button(tr!("Open {}", format!("{name}{end}"))).on_hover_text(path.display().to_string()).clicked()
+                            && let Err(e) = open(path)
                         {
-                            failed = Some(format!("{}: {e}", dir.display()));
+                            failed = Some(format!("{}: {e}", path.display()));
                         }
+                    };
+                    for dir in &made.folders {
+                        button(dir, std::path::MAIN_SEPARATOR_STR, super::perf::open_folder);
+                    }
+                    // The contact sheet is beside these folders, not in them.
+                    if let Some(sheet) = &made.contact {
+                        button(sheet, "", super::perf::open_path);
                     }
                 });
                 if let Some(e) = failed {

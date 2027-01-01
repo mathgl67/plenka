@@ -943,6 +943,12 @@ fn export_by_recipes_with_a_contact_sheet() {
     h.get_by_label_contains("7 files written in ");
     h.get_by_label(&sep("Open tiff/"));
     h.get_by_label(&sep("Open recipe-web/"));
+    // The contact sheet, in none of them; gone since, told.
+    std::fs::rename(d.join("2026-06-contact.pdf"), d.join("moved.pdf")).unwrap();
+    h.get_by_label("Open 2026-06-contact.pdf").click();
+    h.run_steps(2);
+    h.get_by_label_contains("2026-06-contact.pdf: ");
+    std::fs::rename(d.join("moved.pdf"), d.join("2026-06-contact.pdf")).unwrap();
     // Exported again: nothing asked, its own files replaced, the other kept.
     std::fs::write(d.join("tiff/old.tiff"), b"x").unwrap();
     std::fs::write(d.join("tiff/2026-06_01.tiff"), b"x").unwrap();
@@ -1055,10 +1061,13 @@ fn the_selection_exported() {
     h.state_mut().select(1);
     h.run_steps(2);
     h.get_by_label_contains(&sep(&format!("tiff/{name}-02.tiff…")));
-    assert!(h.query_by_label_contains("-contact.pdf").is_none());
+    // Not among the files to write; the last export's, to open.
+    assert!(h.query_by_label_contains(&format!("…\n{name}-contact.pdf")).is_none());
+    h.get_by_label(&format!("Open {name}-contact.pdf"));
     h.get_by_label(&keys("Export frame 2: tiff (Ctrl+E)")).click();
     h.run_steps(1);
     done(&mut h);
+    assert!(h.query_by_label_contains("-contact.pdf").is_none());
     let marked = |p: &std::path::Path| std::fs::read(p).unwrap() == b"x";
     assert_eq!(std::fs::read(file(2)).unwrap(), whole);
     assert!(marked(&file(1)) && marked(&file(3)) && marked(&sheet) && marked(&d.join("tiff/other.tiff")));

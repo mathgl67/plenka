@@ -13,7 +13,8 @@ ranger avec les négatifs.
    planche, et la note d'une vue sous la vue.
 2. À l'étape **Exporter**, cochez **Planche contact (PDF)**. **Libellés**,
    dessous, est la langue imprimée sur la planche : d'abord celle de l'interface, puis celle que vous choisissez.
-3. Exportez. La planche est écrite à la racine du dossier du rouleau.
+3. Exportez. La planche est écrite à la racine du dossier du rouleau, pas avec
+   les positifs ; un bouton sous celui de l'export l'ouvre.
 
 ## En ligne de commande
 

@@ -13,7 +13,8 @@ the negatives.
    frame's note under the frame.
 2. At the **Export** step, tick **Contact sheet (PDF)**. **Labels**, under it, is
    the language printed on the sheet: the interface's at first, then the one you choose.
-3. Export. The sheet is written at the root of the roll's folder.
+3. Export. The sheet is written at the root of the roll's folder, not with the
+   positives; a button under the export's opens it.
 
 ## At the command line
 
