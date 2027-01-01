@@ -31,6 +31,7 @@ Each folder has a README with:
 | [tests/2026-12-13_vuescan-settings](tests/2026-12-13_vuescan-settings/) | same area scanned with each setting VueScan sends | the ×3.6 gamma-table gain is digital |
 | [tests/2026-12-13_samples](tests/2026-12-13_samples/) | 1 vs 2 samples per line, each scanned twice | scanner noise measurement |
 | [tests/2026-12-13_ir-depth](tests/2026-12-13_ir-depth/) | infrared pass in 8 vs 16 bits | why `--ir-depth` defaults to 8 |
+| [tests/2026-12-31_fs4000](tests/2026-12-31_fs4000/) | trials of the Canon FS4000US: a strip scanned twice, a panoramic picture in pieces, empty holders | its infrared, a holder that slips, joining pieces |
 | [dumps](dumps/) | USB captures: Epson Scan 1 and 2 on the V850, Epson Scan and VueScan on a Perfection V600 | protocol, V600 driver |
 | [vuescan](vuescan/) | VueScan 9.8.60 scans of the Ektar and Portra strips (raw and final), USB capture of VueScan | comparison, protocol |
 
@@ -92,7 +93,8 @@ The file tables in the READMEs are filled by `python3 -I filetable.py`
 (sizes and image headers); the descriptions are in each README.
 
 `SHA256SUMS` holds the checksums of every data file as of 2026-12-13,
-of the HP5 roll of 2026-12-14 and of `dumps/`.
+of the HP5 roll of 2026-12-14, of `dumps/` and of
+`tests/2026-12-31_fs4000/`.
 Check with `sha256sum -c SHA256SUMS` after a copy or a restore.
 
 On 2026-12-19 the uncompressed TIFFs (434 files, those plenka wrote and
