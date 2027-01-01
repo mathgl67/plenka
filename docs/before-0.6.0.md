@@ -17,6 +17,8 @@ With the D750, then the X-T3 (its aperture ring on A).
 - [ ] **Set the exposure** (Régler l'exposition), begun far too dark (about 1/1000 s), then far
       too bright (about 2 s): the same speed both times, within 2/3 of a stop.
 - [ ] **Stop** (Arrêter) during that search: the speed of before is back.
+- [ ] On the D750, the lens far from the film's place: the first **Focus** (Mise au point) has the camera
+      focus by itself, then searches; the second only searches.
 - [ ] **Focus** (Mise au point): when it says **Sharp**, the middle is sharp at 1:1 in the
       frame taken. Frame 4 of the first trial (2026-12-31) was soft there.
 - [ ] A film photographed over its whole width, perforations included: the automatic crop

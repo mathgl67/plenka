@@ -108,6 +108,11 @@ pub struct Camera {
     pub live: bool,
     /// Where the lens is, 0 to 1000.
     pub focus: i32,
+    /// Turns the lens' place into its live view's JPEG, instead of `view`.
+    pub seen_from: Option<fn(i32) -> Vec<u8>>,
+    /// Where its autofocus brings the lens, and how many times it was asked to.
+    pub focuses_at: Option<i32>,
+    pub focused: u32,
     /// Whether a setting was ever written.
     pub changed: bool,
     /// Settings it does not let write.
@@ -258,7 +263,11 @@ impl Camera {
                 self.controlled = first == 1;
                 OK
             }
-            0x90C1 => OK,
+            0x90C1 => {
+                self.focused += 1;
+                self.focus = self.focuses_at.unwrap_or(self.focus);
+                OK
+            }
             0x9201 => {
                 self.live = true;
                 self.busy = 2;
@@ -272,7 +281,12 @@ impl Camera {
             0x9203 => {
                 let (w, h) = if self.settings.get(&0xD1A3).is_some_and(|z| z[0] == 6) { (640u16, 480u16) } else { (6016, 4016) };
                 let numbers: Vec<u8> = [640, 424, 6016, 4016, w, h, 3008, 2008].iter().flat_map(|v: &u16| v.to_be_bytes()).collect();
-                data = Some([&[0; 8][..], &numbers, &[0; 360], if self.view.is_empty() { &[0xFF, 0xD8, 0xFF, 0xE0] } else { &self.view[..] }].concat());
+                let jpeg = match self.seen_from {
+                    Some(seen) => seen(self.focus),
+                    None if self.view.is_empty() => vec![0xFF, 0xD8, 0xFF, 0xE0],
+                    None => self.view.clone(),
+                };
+                data = Some([&[0; 8][..], &numbers, &[0; 360], &jpeg].concat());
                 OK
             }
             0x9204 => {

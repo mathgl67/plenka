@@ -153,9 +153,9 @@ their title opens them again.
 
 1. **Focus** moves the lens to both sides of the sharpest place, on the grain in the middle of
    the picture, and leaves it there: **Sharp** is then said, about 20 seconds later. Do not
-   touch the stand meanwhile. When nothing is sharp nearby, a Nikon or a Canon focuses first by
-   itself; with a Fujifilm, plenka goes through the lens' whole travel, some 10 seconds more; with
-   a Sony, bring the focus near by hand.
+   touch the stand meanwhile. The first time, a Nikon or a Canon starts by focusing itself.
+   When nothing is sharp nearby, they focus again; with a Fujifilm, plenka goes through the lens'
+   whole travel, some 10 seconds more; with a Sony, bring the focus near by hand.
    **By hand** has arrows that move the lens, nearer or further, and the **sharpness** bar,
    highest where it is sharpest; a click on it begins again.
 

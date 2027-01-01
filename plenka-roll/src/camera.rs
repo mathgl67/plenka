@@ -156,7 +156,7 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
     let was = setting(&camera.settings()?, "mode");
     camera.take_control()?;
     let (measured, levels) = std::sync::mpsc::channel();
-    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, changed: true, since: None, waiting: VecDeque::new(), asked, later: Default::default(), measured, tests: 0, shutter: None, aiming: None };
+    let mut s = Session { camera, to, r, tell, was, print: Print::new(positive), wide: None, live: false, near: false, changed: true, since: None, waiting: VecDeque::new(), asked, later: Default::default(), measured, tests: 0, shutter: None, aiming: None };
     s.state()?;
     // Without live view (its battery low, too warm), it still takes pictures.
     s.live = s.camera.abilities().live_view && refused(s.camera.live_view(true), s.tell)?.is_some();
@@ -233,6 +233,9 @@ struct Session<'a> {
     /// What is magnified.
     wide: Option<u32>,
     live: bool,
+    /// The focus was searched, or set by hand: the camera's own, which may take the lens away,
+    /// no longer comes first.
+    near: bool,
     /// Its state is to be told.
     changed: bool,
     /// When the shutter was released from here, for a test or not: its picture is to come.
@@ -283,13 +286,17 @@ impl Session<'_> {
                 self.changed = true;
             }
             Do::Focus(steps) => {
+                self.near = true;
                 if refused(self.camera.move_focus(steps), self.tell)? == Some(false) {
                     (self.tell)(Told::AtTheEnd);
                 }
             }
             Do::Search => {
                 (self.tell)(Told::Searching);
-                let found = refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?;
+                let near = self.near;
+                let found = refused(find_focus(self.camera, near, self.wide, &mut self.print, &stop, self.tell), self.tell)?;
+                // Stopped, the camera may not have had the time to focus.
+                self.near = near || found != Some(Found::Stopped);
                 (self.tell)(Told::Searched(found.unwrap_or(Found::Lost)));
             }
             Do::Compare => {
@@ -298,7 +305,7 @@ impl Session<'_> {
                 (self.tell)(Told::Compared(compared.unwrap_or(Compared::Stopped)));
                 // Refused, the search would be too.
                 let found = match compared {
-                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, self.wide, &mut self.print, &stop, self.tell), self.tell)?.unwrap_or(Found::Lost),
+                    Some(Compared::Sides(_) | Compared::Nothing) => refused(find_focus(self.camera, true, self.wide, &mut self.print, &stop, self.tell), self.tell)?.unwrap_or(Found::Lost),
                     _ => {
                         refused(self.camera.magnify(self.wide), self.tell)?;
                         Found::Stopped
@@ -576,8 +583,9 @@ fn steps(camera: &dyn Tethered) -> std::result::Result<Steps, Error> {
 }
 
 /// Search the focus on the grain of the middle, the live view shown meanwhile; then `wide`
-/// is magnified again.
-fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
+/// is magnified again. The camera focuses first by itself, if it can, unless the lens is `near`
+/// already: then only if nothing is sharp there.
+fn find_focus(camera: &mut dyn Tethered, near: bool, wide: Option<u32>, print: &mut Print, stop: &dyn Fn() -> bool, tell: &mut dyn FnMut(Told)) -> std::result::Result<Found, Error> {
     const PIXELS: u32 = 640;
     let (steps, magnifier) = (steps(camera)?, camera.abilities().magnifier);
     if magnifier {
@@ -595,8 +603,14 @@ fn find_focus(camera: &mut dyn Tethered, wide: Option<u32>, print: &mut Print, s
         failed = Some(e);
         anyhow::anyhow!("the search failed")
     });
+    // It could not, or has no such thing: the search tells.
+    let brought = !near && match camera.autofocus() {
+        Ok(()) => true,
+        Err(Error::Refused { .. }) => false,
+        Err(e) => return Err(e),
+    };
     let mut found = focus::search(&steps, &mut |steps| go(camera, steps));
-    if matches!(found, Ok(Found::Nothing | Found::Lost)) {
+    if !brought && matches!(found, Ok(Found::Nothing | Found::Lost)) {
         // Far from it: the camera's own brings it near; without one, all the lens' travel is seen.
         found = match camera.autofocus() {
             Ok(()) => focus::search(&steps, &mut |steps| go(camera, steps)),

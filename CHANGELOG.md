@@ -31,8 +31,8 @@
 - **A Nikon or a Fujifilm driven by USB** (tried on a D750 and an X-T3): live view, as a positive and magnified, focus,
   aperture, shutter speed, ISO and release from the Scan screen, without a memory card.
   **Set the exposure** searches the shutter speed by a few test pictures (not tried on a real
-  film yet); the dials go by a third of a stop or a stop; the focus is searched on the film's
-  grain, and said sharp or not.
+  film yet); the dials go by a third of a stop or a stop; the camera focuses by itself if it
+  can, then the focus is searched on the film's grain, and said sharp or not.
   **Check the parallelism** says which side of the film is further from the camera, to set a
   stand up (tried on simulated cameras only).
 - **Canon EOS and Sony Alpha** (in PC Remote) driven by USB as well, experimental: made from what

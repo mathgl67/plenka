@@ -165,10 +165,11 @@ un clic sur leur titre les rouvre.
 
 1. **Mise au point** fait passer l'objectif des deux côtés de l'endroit le plus net, sur le
    grain au milieu de l'image, et l'y laisse : **Net** s'affiche alors, au bout d'une vingtaine
-   de secondes. Ne touchez pas au banc de reproduction pendant ce temps. Quand rien n'est net à proximité, un
-   Nikon ou un Canon fait d'abord le point lui-même ; avec un Fujifilm, plenka parcourt toute la
-   course de l'objectif, une dizaine de secondes de plus ; avec un Sony, approchez-vous du point à
-   la main. **À la main** a des flèches qui déplacent
+   de secondes. Ne touchez pas au banc de reproduction pendant ce temps. La première fois, un
+   Nikon ou un Canon commence par faire le point lui-même. Quand rien n'est net à proximité, il
+   le refait ; avec un Fujifilm, plenka parcourt toute la course de l'objectif, une dizaine de
+   secondes de plus ; avec un Sony, approchez-vous du point à la main.
+   **À la main** a des flèches qui déplacent
    l'objectif, plus près ou plus loin, et la barre de **netteté**, au plus haut là où c'est le
    plus net ; un clic dessus recommence.
 
