@@ -341,3 +341,41 @@ fn a_scan_traced() {
     w.borrow_mut().busy = usize::MAX;
     assert!(Canon::new(crate::transport::Trace(Sim(w))).is_err());
 }
+
+/// An image of another size than asked is refused before anything is allocated for it; what
+/// was exchanged is told in the log, the image by its length.
+#[test]
+fn an_image_of_another_size_is_refused() {
+    /// The scanner, which tells images `.1` bytes a line longer and `.2` lines longer.
+    struct Bent(Sim, u32, u32);
+    impl Wire for Bent {
+        fn send(&mut self, op: u8, data: &[u8]) -> Result<()> {
+            self.0.send(op, data)
+        }
+        fn ask(&mut self, op: u8, page: u8, len: usize) -> Result<Vec<u8>> {
+            let mut d = self.0.ask(op, page, len)?;
+            if op == op::DATA_STATUS {
+                for (at, more) in [(12, self.1), (16, self.2)] {
+                    let told = u32::from_be_bytes(d[at..at + 4].try_into().unwrap());
+                    d[at..at + 4].copy_from_slice(&told.saturating_add(more).to_be_bytes());
+                }
+            }
+            Ok(d)
+        }
+        fn read(&mut self, len: usize, into: &mut Vec<u8>) -> Result<()> {
+            self.0.read(len, into)
+        }
+    }
+    let log = crate::transport::log::ExchangeLog::default();
+    let scan = |line, lines| {
+        let mut s = Canon::new(log.record("FS4000US", Bent(Sim(World::new(gray)), line, lines))).unwrap();
+        s.prepare().unwrap();
+        s.scan_image(&request(500, Some((0.0, 0.0, 0.2, 0.2))), &mut |_, _| true)
+    };
+    for (line, lines) in [(1, 0), (6 * 200, 0), (u32::MAX, 0), (0, 1), (0, u32::MAX)] {
+        assert!(matches!(scan(line, lines), Err(Error::Protocol(e)) if e.contains("bytes for")), "{line} {lines}");
+    }
+    assert!(scan(0, 0).unwrap().is_some());
+    let text = log.text();
+    assert!(text.contains("-- FS4000US") && text.contains("< 63840 bytes") && text.lines().all(|l| l.len() < 500), "{text}");
+}

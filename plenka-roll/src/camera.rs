@@ -181,7 +181,8 @@ fn session(camera: &mut dyn Tethered, to: &Path, asked: &Receiver<Do>, positive:
             match l {
                 Ok(levels) => {
                     (s.tell)(Told::Levels { levels: levels.clone(), test });
-                    if last {
+                    // Stopped, no other picture is taken for it.
+                    if last && !r.cancelled() {
                         s.aim(&levels)?;
                     }
                 }

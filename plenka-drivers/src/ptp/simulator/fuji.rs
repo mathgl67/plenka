@@ -18,6 +18,8 @@ pub struct FujiCamera {
     pub live: bool,
     /// No picture in the live view.
     pub none: bool,
+    /// So many of the next requests are answered by "busy", once the session is open.
+    pub busy: u32,
     /// Its focus fails.
     pub blurred: bool,
     /// The apertures of its lens, as it tells them.
@@ -64,6 +66,7 @@ impl Default for FujiCamera {
             written: Vec::new(),
             live: false,
             none: false,
+            busy: 0,
             blurred: false,
             lens: None,
             half: false,
@@ -124,6 +127,10 @@ impl FujiCamera {
                 OK
             }
             _ if !self.session => 0x2003,
+            _ if self.busy > 0 => {
+                self.busy -= 1;
+                0x2019
+            }
             0x1003 => {
                 self.session = false;
                 OK

@@ -75,7 +75,7 @@ repository's `CLAUDE.md`.
 - **`canon`:** the CanoScan FS4000US (`docs/fs4000.md`), from VueScan's captures,
   tried on a scanner. `usb` (`Wire`: SCSI commands in control transfers; the
   port reset at the opening), `holder` (`Window`: the carriage's position and
-  the window for an area; six pictures, one seen at a time), `image` (black,
+  the window for an area; six pictures, one seen at a time), `image` (on every core; black,
   colors put together, half a turn; the infrared's lamp evened out, `laid_over`
   the picture), `mod` (`Canon`: `prepare`, `eject`, the
   passes; the status of a read is asked after its image, never before; `warm_up`, its

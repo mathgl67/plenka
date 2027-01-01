@@ -5,6 +5,7 @@
 //! that see no light (the black), then R, G, B by pixel on 14 bits.
 
 use super::holder::COLOR_LINES;
+use rayon::prelude::*;
 
 /// What the scanner sent.
 pub struct Raw<'a> {
@@ -49,16 +50,17 @@ impl Raw<'_> {
     pub fn turned(&self, gain: f64, colors: &[usize]) -> Vec<u8> {
         let black = self.black();
         let late = (COLOR_LINES / self.step) as usize;
-        let mut out = Vec::with_capacity(self.lines() * self.width * colors.len() * 2);
-        for y in (0..self.lines()).rev() {
-            for x in (0..self.width).rev() {
-                for &c in colors {
+        let (lines, pixel) = (self.lines(), 2 * colors.len());
+        let mut out = vec![0; lines * self.width * pixel];
+        out.par_chunks_mut((self.width * pixel).max(1)).enumerate().for_each(|(i, line)| {
+            let y = lines - 1 - i;
+            for (px, x) in line.chunks_exact_mut(pixel).zip((0..self.width).rev()) {
+                for (o, &c) in px.as_chunks_mut::<2>().0.iter_mut().zip(colors) {
                     let v = self.at((y + c * late) * self.stride() + 3 * (self.dark + x) + c) as f64;
-                    let v = ((v - black[c]) * 4.0 * gain).round().clamp(0.0, 65535.0) as u16;
-                    out.extend_from_slice(&v.to_le_bytes());
+                    *o = (((v - black[c]) * 4.0 * gain).round().clamp(0.0, 65535.0) as u16).to_le_bytes();
                 }
             }
-        }
+        });
         out
     }
 }
@@ -98,9 +100,9 @@ pub fn even_out(data: &mut [u8], width: usize, dpi: u32) {
     if lines == 0 {
         return;
     }
-    let mut column = Vec::with_capacity(lines);
     let medians: Vec<f32> = (0..width)
-        .map(|x| {
+        .into_par_iter()
+        .map_init(|| Vec::with_capacity(lines), |column, x| {
             column.clear();
             column.extend((0..lines).map(|y| u16::from_le_bytes([data[2 * (y * width + x)], data[2 * (y * width + x) + 1]])));
             *column.select_nth_unstable(lines / 2).1 as f32
@@ -119,11 +121,11 @@ pub fn even_out(data: &mut [u8], width: usize, dpi: u32) {
             best / *near.select_nth_unstable_by(k, f32::total_cmp).1
         })
         .collect();
-    for line in data.chunks_exact_mut(2 * width) {
+    data.par_chunks_exact_mut(2 * width).for_each(|line| {
         for (v, gain) in line.as_chunks_mut::<2>().0.iter_mut().zip(&gains) {
             *v = ((u16::from_le_bytes(*v) as f32 * gain).round().min(65535.0) as u16).to_le_bytes();
         }
-    }
+    });
 }
 
 /// How much smaller across the infrared image is, the lens' doing, about this
@@ -148,15 +150,15 @@ pub fn laid_over(data: &[u8], width: usize, step: u32, left: u32) -> Vec<u8> {
     };
     let about = (ABOUT - left as f64) / step as f64;
     let across: Vec<_> = (0..width).map(|x| between((x as f64 + SMALLER * about) / (1.0 + SMALLER), width)).collect();
-    let mut out = Vec::with_capacity(data.len());
-    for y in 0..lines {
+    let mut out = vec![0; data.len()];
+    out.par_chunks_mut(2 * width).enumerate().for_each(|(y, line)| {
         let (y0, y1, down) = between(y as f64 - BEFORE / step as f64, lines);
-        for &(x0, x1, right) in &across {
+        for (o, &(x0, x1, right)) in line.as_chunks_mut::<2>().0.iter_mut().zip(&across) {
             let at = |x: usize, y: usize| u16::from_le_bytes([data[2 * (y * width + x)], data[2 * (y * width + x) + 1]]) as f32;
             let row = |y: usize| at(x0, y) * (1.0 - right) + at(x1, y) * right;
-            out.extend_from_slice(&((row(y0) * (1.0 - down) + row(y1) * down).round() as u16).to_le_bytes());
+            *o = ((row(y0) * (1.0 - down) + row(y1) * down).round() as u16).to_le_bytes();
         }
-    }
+    });
     out
 }
 
