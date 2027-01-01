@@ -128,7 +128,7 @@ is seen while the film is still there. How to expose, and which side of the film
 photograph: see
 [Film photographed with a digital camera](importing.md#film-photographed-with-a-digital-camera).
 
-### By USB: a Nikon or a Fujifilm driven by plenka
+### By USB: a camera driven by plenka
 
 Turn the camera on and plug its USB cable in. Choose the film and its
 **format**, then **Connect the camera**. No memory card is needed: the pictures go through the
@@ -138,6 +138,11 @@ A **Fujifilm** needs two more things: in its menu, the connection mode **USB tet
 auto**, and its automatic power off disabled. It keeps in its own memory each picture sent:
 plenka deletes there those it took itself, once they are written on the computer and read
 again, never another one, never on the card.
+
+A **Sony** has to be on **PC Remote** in its menu (USB connection). plenka drives the **Alpha** that have it,
+and a **Canon**, the **EOS** but for the EOS M: neither has been tried yet, see the end of this part.
+On Canon's oldest (40D, 450D, 1000D), put the lens' switch on MF. On the other Canons, leave it
+on AF, or plenka cannot move the focus: it does not focus at the release.
 
 plenka puts the camera on **M** and turns its automatic ISO off for the session, and says so; if
 it cannot, it warns you. On a Fujifilm, put the lens' aperture ring on **A**, so that plenka
@@ -149,7 +154,7 @@ their title opens them again.
 1. **Focus** moves the lens to both sides of the sharpest place, on the grain in the middle of
    the picture, and leaves it there: **Sharp** is then said, about 20 seconds later. Do not
    touch the stand meanwhile. When nothing is sharp nearby, a Nikon focuses first by itself;
-   with a Fujifilm, plenka goes through the lens' whole travel, some 10 seconds more.
+   with the others, plenka goes through the lens' whole travel, some 10 seconds more.
    **By hand** has arrows that move the lens, nearer or further, and the **sharpness** bar,
    highest where it is sharpest; a click on it begins again.
 
@@ -191,8 +196,8 @@ manager; eject it there.
 > [!NOTE]
 > Tried on a Nikon D750 and a Fujifilm X-T3 only, on Linux, and not with a film yet. Other
 > Fujifilm cameras with tether shooting (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2, X-Pro3, GFX)
-> are driven by the same commands, but have not been tried. With another camera, or another
-> make, see [Test your camera](new-camera.md).
+> are driven by the same commands, but have not been tried. **Canon EOS** and **Sony Alpha** are
+> experimental: no one has tried them with plenka. With any of them, or another make, see [Test your camera](new-camera.md).
 
 ### By its folder: any camera
 

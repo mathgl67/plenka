@@ -30,6 +30,7 @@ fn causes() -> Vec<(&'static str, &'static str)> {
         ("the scanner stopped sending the image", tr!("the scanner stopped sending the image")),
         ("no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?", tr!("no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?")),
         ("plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in", tr!("plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in")),
+        ("it takes no order from the computer: set its USB connection to PC Remote or, if it has no such choice, import its pictures", tr!("it takes no order from the computer: set its USB connection to PC Remote or, if it has no such choice, import its pictures")),
         ("several cameras are connected: leave one", tr!("several cameras are connected: leave one")),
         ("this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)", tr!("this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)")),
         ("the camera did not answer in time", tr!("the camera did not answer in time")),

@@ -31,8 +31,8 @@ The guide's page "Test your camera", its commands one after the other.
 - [ ] The **D750**: steps 2 and 3; its settings are as before, and the files `camera-….txt` hold neither
       its serial number nor a name.
 - [ ] The **X-T3**: the same.
-- [ ] The **RX100**, its USB setting on MTP: step 2 tells its name, then that plenka does not drive
-      it; on **Scan**, **Camera**, **By USB**, **Connect the camera** says so too.
+- [ ] The **RX100**, its USB setting on MTP: step 2 tells its name, then that it takes no order from
+      the computer; on **Scan**, **Camera**, **By USB**, **Connect the camera** says so too.
 
 ## On the scanner
 

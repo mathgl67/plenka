@@ -90,7 +90,7 @@ fn on<B: Bus>(mut bus: B, t: &Trial, r: &dyn Report) -> Result<()> {
             result?;
             return Ok(closed?);
         }
-        Err(e @ Error::NoDriver(_)) => e,
+        Err(e @ (Error::NoDriver(_) | Error::NotRemote(_))) => e,
         Err(e) => return Err(e.into()),
     };
     // What a driver would be made from.
@@ -257,7 +257,7 @@ fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option
 mod tests {
     use super::*;
     use crate::testutil::{tmp_dir, Lines};
-    use plenka_drivers::ptp::simulator::{Camera, EosCamera, FujiCamera, Undriven};
+    use plenka_drivers::ptp::simulator::{Camera, EosCamera, FujiCamera, SonyCamera, Undriven};
 
     #[test]
     fn times_are_read() {
@@ -284,7 +284,7 @@ mod tests {
     fn one_without_a_driver_tells_what_it_is_then_is_refused() {
         let (d, r) = (tmp_dir("trial-undriven"), Lines::default());
         let e = recorded(Undriven::default(), &d.join("sony.txt"), &Trial { shoot: 1, output: d.join("out"), ..Trial::default() }, &r).unwrap_err().to_string();
-        assert!(e.starts_with("Sony Corporation DSC-RX100: plenka does not drive"), "{e}");
+        assert!(e.starts_with("Sony Corporation DSC-RX100: it takes no order from the computer"), "{e}");
         let told = r.text();
         assert!(told.contains("0x9801") && told.contains("0x5001: 80") && !told.contains(Undriven::OWNER), "{told}");
         let text = std::fs::read_to_string(d.join("sony.txt")).unwrap();
@@ -331,6 +331,22 @@ mod tests {
         }
         // Their raw files and their JPEGs.
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn a_sony_tried() {
+        let (d, r) = (tmp_dir("trial-sony"), Lines::default());
+        let t = Trial { aperture: Some(8.0), shutter: Some(0.5), iso: Some(200.0), focus: Some(25), seen: Some(d.join("seen.jpg")), probe: true, shoot: 2, output: d.join("out"), ..Trial::default() };
+        on(SonyCamera::with(|c| c.file = b"raw".to_vec()), &t, &r).unwrap();
+        let told = r.text();
+        for text in ["Sony Corporation ILCE-7M4", "Aperture: f/5.6 -> f/8", "Shutter: 1/60 s -> 0.5 s", "Iso: ", "focus moved by 25 steps\n"] {
+            assert!(told.contains(text), "no {text} in {told}");
+        }
+        assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 4);
+        // Not in PC Remote: what it is, then what to do.
+        let r = Lines::default();
+        let e = on(SonyCamera::with(|c| c.bare = true), &Trial::default(), &r).unwrap_err();
+        assert!(r.text().contains("operations: 0x1001") && e.to_string().contains("PC Remote"));
     }
 
     #[test]

@@ -27,7 +27,8 @@ step, how to do each thing, and every option.
 - Scans film in the holders or on the glass, and documents on the flatbed;
   finds the frames on a preview and scans each one.
 - Imports a lab's pictures, and film photographed with a digital camera
-  (experimental); drives some Nikon and Fujifilm cameras by USB.
+  (experimental); drives some Nikon and Fujifilm cameras by USB,
+  and Canon EOS and Sony Alpha ones, not tried yet.
 - Removes dust and scratches: Digital ICE (infrared) on color film, a dust
   filter on black and white.
 - Converts color and black and white negatives, and slides, with one

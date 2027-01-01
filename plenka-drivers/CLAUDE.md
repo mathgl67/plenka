@@ -86,7 +86,7 @@ repository's `CLAUDE.md`.
   warns of an infrared that slipped (`Scanner::take_warnings`).
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
-- **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750), Canon's EOS (`docs/canon-eos.md`, never tried) and Fujifilm's (`docs/fuji.md`, an
+- **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750), Canon's EOS (`docs/canon-eos.md`, never tried), Sony's Alpha (`docs/sony.md`, never tried) and Fujifilm's (`docs/fuji.md`, an
   X-T3). `mod.rs`: `Tethered`, what a camera driven does, `open` the driver by the maker (another: `Error::NoDriver`, `describe` reads what it says),
   `Abilities` what it has (the interface hides the rest) and its lens' `Steps`; `Ptp`,
   the transactions (lengths checked) and what the standard has for both (a session, a setting read,
@@ -102,8 +102,11 @@ repository's `CLAUDE.md`.
   RAM: never anything else, never on a card (the user's rule, 2026-12-29). Never its autofocus.
   `canon_eos.rs`: `CanonEos`: its settings come by its events (`news`), none is asked for; `saved`
   tells it that the picture is here, which frees it: never before. Its codes are in tables.
+  `sony.rs`: `Sony`: all its settings at once (`news`); before its version 300 they move by steps
+  (`step_to`). A picture is read only once `IN_MEMORY` says it is there, else the camera crashes, and
+  reading frees it there: `held` keeps it until `saved`.
   `record.rs`: `Recorder`, a `Bus` that writes down what goes through another (`--record`): what may name the owner or the
-  camera, and an operation not known there, by its length only. A new driver adds its operations to `shown`, never a list that holds texts.
-  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, on the same `Wire`; `Undriven`, an RX100;
+  camera, and an operation not known there, by its length only. A new driver adds its operations to `shown`, never a list that holds texts (`without_names` leaves them out of Canon's and Sony's).
+  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, `canon_eos.rs`, `sony.rs`, on the same `Wire`; `Undriven`, an RX100;
   `Replay`, which answers from a recording: an owner's becomes a test. `plenka-roll`'s `camera.rs` writes the pictures to a
   folder (`plenka dev camera`).

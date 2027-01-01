@@ -53,7 +53,7 @@ After `cargo install`, which leaves it out, take it from
 [the sources](https://raw.githubusercontent.com/mathgl67/plenka/main/udev/60-plenka.rules) first.
 
 The rule is also for the cameras
-[driven by USB](scan-screen.md#by-usb-a-nikon-or-a-fujifilm-driven-by-plenka). One installed
+[driven by USB](scan-screen.md#by-usb-a-camera-driven-by-plenka). One installed
 before version 0.6.0 does not have them: install it again.
 
 To have plenka in the menus of your desktop, with its icon (on Wayland the

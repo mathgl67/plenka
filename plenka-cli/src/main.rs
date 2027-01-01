@@ -203,7 +203,7 @@ enum DevCommand {
         #[arg(long, requires = "frame")]
         ice: bool,
     },
-    /// What a camera connected by USB says and, for a Nikon or a Fujifilm, its driver's first
+    /// What a camera connected by USB says and, for one plenka drives, its driver's first
     /// pictures. They go through its memory: no card is needed, the one there is not touched
     Camera {
         /// The f-number, the nearest the lens has; what is changed is put back at the end

@@ -76,11 +76,6 @@ const COMES: Duration = Duration::from_secs(15);
 /// The width its pictures are taken to have: it does not tell it, and only the share shown matters.
 const WIDE: u32 = 6000;
 
-/// The lens' moves: one of each of its three sizes, in the steps of [`Tethered::move_focus`].
-/// How many small ones make a large one depends on the lens: these are not measured.
-const MOVES: [(i32, u32); 3] = [(100, 3), (10, 2), (1, 1)];
-const STEPS: Steps = Steps { fine: 3, coarse: 10, pass: 30, play: 20, by_hand: [100, 10, 1] };
-
 /// Those that no longer answer once their session is closed: it is left open, and taken up.
 const LEFT_OPEN: [&str; 8] = ["Canon EOS 5D Mark IV", "Canon EOS 80D", "Canon EOS 5DS", "Canon EOS 5DS R", "Canon EOS R", "Canon EOS 2000D", "Canon EOS 1500D", "Canon EOS RP"];
 
@@ -322,25 +317,16 @@ impl<B: Bus> CanonEos<B> {
     /// All put back; what it refuses is told at the end, a silence stops there.
     fn put_back(&mut self) -> Result<()> {
         let mut refused = Ok(());
-        let mut go_on = |r: Result<()>| match r {
-            Err(e @ Error::Refused { .. }) => {
-                if refused.is_ok() {
-                    refused = Err(e);
-                }
-                Ok(())
-            }
-            other => other,
-        };
-        go_on(self.live_view(false))?;
+        go_on(&mut refused, self.live_view(false))?;
         for (property, was) in self.before.take() {
-            go_on(self.write("putting its settings back", property, &was))?;
+            go_on(&mut refused, self.write("putting its settings back", property, &was))?;
         }
         // Off, then on: its screen comes back.
         for (operation, mode) in [(REMOTE_MODE, 0), (REMOTE_MODE, 1), (EVENT_MODE, 0)] {
-            go_on(self.ptp.patiently("giving its settings back", operation, &[mode], None, SOON).map(drop))?;
+            go_on(&mut refused, self.ptp.patiently("giving its settings back", operation, &[mode], None, SOON).map(drop))?;
         }
         if !LEFT_OPEN.contains(&self.info.model.as_str()) {
-            go_on(self.ptp.ask("ending the session", CLOSE_SESSION, &[], None).map(drop))?;
+            go_on(&mut refused, self.ptp.ask("ending the session", CLOSE_SESSION, &[], None).map(drop))?;
         }
         refused
     }
@@ -440,7 +426,7 @@ impl<B: Bus> Tethered for CanonEos<B> {
         let live_view = self.has(GET_LIVE_VIEW) && self.now.contains_key(&VIEW_TO);
         // The old ones want the lens on AF to move it, and on MF not to focus at the release.
         let focus = live_view && self.has(MOVE_FOCUS) && self.has(PRESS);
-        Abilities { live_view, magnifier: live_view && self.has(ZOOM), focus: focus.then_some(STEPS) }
+        Abilities { live_view, magnifier: live_view && self.has(ZOOM), focus: focus.then_some(Steps::SIZES) }
     }
 
     fn settings(&mut self) -> Result<Vec<Setting>> {
@@ -646,13 +632,10 @@ impl<B: Bus> Tethered for CanonEos<B> {
         if self.live.is_none() {
             return Err(Error::Refused { what: WHAT, code: LIVE_VIEW_OFF });
         }
-        let mut left = steps.unsigned_abs().min(10_000);
-        for (size, code) in MOVES {
-            while left >= size as u32 {
-                left -= size as u32;
-                self.ptp.patiently(WHAT, MOVE_FOCUS, &[if steps > 0 { code | FURTHER } else { code }], None, SOON)?;
-                self.ptp.bus.sleep(PAUSE);
-            }
+        for size in Steps::sizes(steps) {
+            let code = size as u32 + 1;
+            self.ptp.patiently(WHAT, MOVE_FOCUS, &[if steps > 0 { code | FURTHER } else { code }], None, SOON)?;
+            self.ptp.bus.sleep(PAUSE);
         }
         self.news()?;
         Ok(true)
@@ -752,7 +735,7 @@ mod tests {
         let mut c = CanonEos::open(EosCamera::default()).unwrap();
         assert_eq!((c.info().maker.as_str(), c.info().model.as_str()), ("Canon.Inc", "Canon EOS R8"));
         assert!(c.can_shoot());
-        assert_eq!(c.abilities(), Abilities { live_view: true, magnifier: true, focus: Some(STEPS) });
+        assert_eq!(c.abilities(), Abilities { live_view: true, magnifier: true, focus: Some(Steps::SIZES) });
         assert_eq!(told(&mut c), ["battery 75%", "mode Av", "shutter 1/60 s", "aperture f/5.6", "ISO automatic", "automatic ISO on", "focus One-Shot", "pictures go to the card"]);
         assert!(c.ptp.bus.written.is_empty(), "nothing was changed to know it");
         assert_eq!(c.raw(VIEW_TO).unwrap(), "1 of [0, 1, 2, 3]");

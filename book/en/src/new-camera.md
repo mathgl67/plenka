@@ -5,8 +5,9 @@ were tried, a Nikon D750 and a Fujifilm X-T3. Its author does not own the others
 your camera, plugged in for ten minutes, tells whether plenka can drive it, or
 what is missing. You take no picture of anything private, and you need no film.
 
-Any make is welcome. Nikon and Fujifilm have a driver already; Canon and Sony
-come next, then Olympus (OM System) and Panasonic.
+Any make is welcome. Nikon and Fujifilm have a driver already; so have Canon's EOS and
+Sony's Alpha, which **no one has tried yet**: they need you most. Olympus (OM System) and
+Panasonic come next.
 
 > [!NOTE]
 > This page uses the command line. Linux is the simplest: on Windows and macOS, the
@@ -33,12 +34,14 @@ plenka dev camera --record camera-1.txt
 ```
 
 **You should see** its name, then a list. A camera without a driver ends with "plenka
-does not drive this camera by USB": that is expected, and the file is what we need.
+does not drive this camera by USB", or a Sony that is not in PC Remote with "it takes no order from the
+computer": that is expected, and the file is what we need.
 If no camera is found, try its other USB settings.
 
 ## 3. If plenka has a driver for it
 
-Put the lens on manual focus if it has a switch, the dial on **M**, and point it at
+Put the lens on manual focus if it has a switch (on a Canon, leave it on AF: the focus cannot be
+moved otherwise), the dial on **M**, and point it at
 anything well lit. Then, one after the other:
 
 ```sh

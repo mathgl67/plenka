@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's and Canon's EOS, whose
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS and Sony's
+//! Alpha, whose
 //! own operations and settings release the shutter and give the pictures from the camera's
 //! memory, so that no card is needed and the one there is never written nor erased.
 //!
@@ -18,6 +19,7 @@ mod record;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
 pub mod simulator;
+mod sony;
 mod usb;
 
 pub use canon_eos::CanonEos;
@@ -25,6 +27,7 @@ pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
 pub use record::{Log, Recorder};
+pub use sony::Sony;
 pub use usb::{Bus, UsbBus};
 use data::{jpeg_size, Reader};
 
@@ -32,6 +35,7 @@ use data::{jpeg_size, Reader};
 pub const NIKON_VID: u16 = 0x04b0;
 pub const FUJIFILM_VID: u16 = 0x04cb;
 pub const CANON_VID: u16 = 0x04a9;
+pub const SONY_VID: u16 = 0x054c;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -48,6 +52,9 @@ pub enum Error {
     /// Its maker and its model.
     #[error("{0}: plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in")]
     NoDriver(String),
+    /// The same, of a Sony, whose USB mode may be another.
+    #[error("{0}: it takes no order from the computer: set its USB connection to PC Remote or, if it has no such choice, import its pictures")]
+    NotRemote(String),
     #[error("{what}: the camera refused, {}", reason(*.code))]
     Refused { what: &'static str, code: u16 },
 }
@@ -87,7 +94,7 @@ fn reason(code: u16) -> String {
 
 /// Whether the maker `vendor_id` has a driver here.
 pub fn has_driver(vendor_id: u16) -> bool {
-    [NIKON_VID, FUJIFILM_VID, CANON_VID].contains(&vendor_id)
+    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID].contains(&vendor_id)
 }
 
 /// What speaks PTP on the bus: cameras of any make, and phones.
@@ -123,6 +130,17 @@ pub struct Steps {
 impl Steps {
     /// Measured on a D750 with a 60 mm; they suit an X-T3 too.
     pub const SMALL: Steps = Steps { fine: 15, coarse: 40, pass: 100, play: 200, by_hand: [1000, 150, 20] };
+
+    /// Of a lens moved by three sizes of moves, [`Steps::sizes`]. How many small ones make a large
+    /// one depends on the lens: a guess, not measured.
+    pub const SIZES: Steps = Steps { fine: 3, coarse: 10, pass: 30, play: 20, by_hand: [100, 10, 1] };
+
+    /// The moves that make `steps`, whatever their way, the largest first: 0 is the small size, of
+    /// one step, 1 the middle one, of 10, 2 the large one, of 100.
+    fn sizes(steps: i32) -> impl Iterator<Item = usize> {
+        let n = steps.unsigned_abs().min(10_000) as usize;
+        [(2, n / 100), (1, n / 10 % 10), (0, n % 10)].into_iter().flat_map(|(size, times)| std::iter::repeat_n(size, times))
+    }
 }
 
 /// A camera driven from here, whatever its make; what was changed is put back when it is
@@ -206,11 +224,14 @@ pub trait Tethered {
 pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
     let (ptp, info) = present(bus)?;
     let maker = info.maker.to_uppercase();
+    let name = || format!("{} {}", info.maker, info.model).trim().to_string();
     Ok(match () {
         () if maker.starts_with("FUJI") => Box::new(Fuji::start(ptp, info)?),
         () if maker.starts_with("CANON") && CanonEos::<B>::is(&info) => Box::new(CanonEos::start(ptp, info)?),
         () if maker.starts_with("NIKON") => Box::new(Nikon::start(ptp, info)?),
-        () => return Err(Error::NoDriver(format!("{} {}", info.maker, info.model).trim().into())),
+        () if maker.starts_with("SONY") && Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
+        () if maker.starts_with("SONY") => return Err(Error::NotRemote(name())),
+        () => return Err(Error::NoDriver(name())),
     })
 }
 
@@ -295,6 +316,20 @@ impl Before {
     /// The last changed first: a mode after what it allowed to set.
     fn take(&mut self) -> impl Iterator<Item = (u16, Vec<u8>)> + use<> {
         std::mem::take(&mut self.0).into_iter().rev()
+    }
+}
+
+/// What is done at the end goes on after a refusal, the first kept in `refused`; anything else,
+/// as a silence, stops there.
+fn go_on(refused: &mut Result<()>, done: Result<()>) -> Result<()> {
+    match done {
+        Err(e @ Error::Refused { .. }) => {
+            if refused.is_ok() {
+                *refused = Err(e);
+            }
+            Ok(())
+        }
+        other => other,
     }
 }
 

@@ -5,8 +5,9 @@ déclenchement. Deux ont été essayés, un Nikon D750 et un Fujifilm X-T3. Son 
 les autres : votre appareil, branché dix minutes, dit si plenka peut le piloter, ou
 ce qui manque. Vous ne photographiez rien de personnel, et aucun film n'est nécessaire.
 
-Toutes les marques sont les bienvenues. Nikon et Fujifilm ont déjà un pilote ; Canon et Sony
-viennent ensuite, puis Olympus (OM System) et Panasonic.
+Toutes les marques sont les bienvenues. Nikon et Fujifilm ont déjà un pilote ; les
+Canon EOS et les Sony Alpha aussi, mais **personne ne les a encore essayés** : c'est pour eux que votre aide
+compte le plus. Olympus (OM System) et Panasonic viennent ensuite.
 
 > [!NOTE]
 > Cette page se sert de la ligne de commande. Linux est le plus simple : sous Windows et
@@ -34,12 +35,14 @@ plenka dev camera --record camera-1.txt
 ```
 
 **Vous devez voir** son nom, puis une liste. Un appareil sans pilote finit par « plenka
-does not drive this camera by USB » : c'est attendu, et le fichier est ce qu'il nous faut.
+does not drive this camera by USB », ou un Sony qui n'est pas en PC Remote par « it takes no order from
+the computer » : c'est attendu, et le fichier est ce qu'il nous faut.
 Si aucun appareil n'est trouvé, essayez ses autres réglages USB.
 
 ## 3. Si plenka a un pilote pour lui
 
-Mettez l'objectif en mise au point manuelle s'il a un commutateur, la molette sur **M**, et
+Mettez l'objectif en mise au point manuelle s'il a un commutateur (sur un Canon, laissez-le sur AF :
+sans cela, la mise au point ne peut pas être déplacée), la molette sur **M**, et
 visez n'importe quoi de bien éclairé. Puis, l'une après l'autre :
 
 ```sh

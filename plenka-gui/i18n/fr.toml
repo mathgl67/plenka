@@ -1583,6 +1583,7 @@
 "no camera found: is it on, its USB cable in, and its USB mode not that of a card reader?" = "aucun appareil photo trouvé : est-il allumé, son câble USB branché, et son mode USB un autre que lecteur de carte ?"
 "plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in" = "plenka ne pilote pas cet appareil par USB : importez ses images, ou surveillez le dossier où son propre programme les enregistre"
 "several cameras are connected: leave one" = "plusieurs appareils sont connectés : n'en laissez qu'un"
+"it takes no order from the computer: set its USB connection to PC Remote or, if it has no such choice, import its pictures" = "il ne reçoit pas d'ordres de l'ordinateur : réglez sa connexion USB sur PC à distance (PC Remote) ou, s'il n'a pas ce choix, importez ses images"
 "this camera cannot be driven: its model has not what plenka needs, or its USB mode is another (a Fujifilm: USB tether shooting; a Sony: PC Remote)" = "cet appareil ne peut pas être piloté : son modèle n'a pas ce qu'il faut à plenka, ou son mode USB est un autre (un Fujifilm : prise de vue connectée USB ; un Sony : PC à distance)"
 "the camera did not answer in time" = "l'appareil n'a pas répondu à temps"
 "the camera is in use by another program (gphoto2, or the desktop's file manager: eject it there)" = "l'appareil est utilisé par un autre programme (gphoto2, ou le gestionnaire de fichiers du bureau : éjectez-le là)"

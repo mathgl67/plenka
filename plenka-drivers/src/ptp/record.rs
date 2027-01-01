@@ -46,6 +46,7 @@ pub struct Recorder<B: Bus> {
 enum Maker {
     Nikon,
     Canon,
+    Sony,
     Other,
 }
 
@@ -73,8 +74,13 @@ impl<B: Bus> Recorder<B> {
 
     fn data(&self, way: char, id: u32, len: usize, head: &[u8]) {
         // Of another transaction, it is not known what it holds.
-        let events = (self.maker == Maker::Canon && self.asked.0 == canon_eos::GET_EVENTS).then(|| canon_eos::without_names(head));
-        let head = events.as_deref().unwrap_or(head);
+        // The settings all at once, the owner's texts among them.
+        let masked = match (self.maker, self.asked.0) {
+            (Maker::Canon, canon_eos::GET_EVENTS) => Some(canon_eos::without_names(head)),
+            (Maker::Sony, sony::GET_ALL) => Some(sony::without_names(head)),
+            _ => None,
+        };
+        let head = masked.as_deref().unwrap_or(head);
         let shown = if id == self.asked.1 { shown(self.asked.0, self.asked.2, self.maker, head).min(head.len()) } else { 0 };
         let hex: String = head[..shown].iter().map(|b| format!("{b:02x}")).collect();
         self.line(format!("{way} data {len} {hex}").trim_end());
@@ -120,7 +126,7 @@ impl<B: Bus> Recorder<B> {
         c.head.truncate(c.len);
         if self.asked.0 == GET_DEVICE_INFO && let Ok(i) = DeviceInfo::parse(&c.head) {
             let maker = i.maker.to_uppercase();
-            self.maker = if maker.starts_with("NIKON") { Maker::Nikon } else if maker.starts_with("CANON") { Maker::Canon } else { Maker::Other };
+            self.maker = if maker.starts_with("NIKON") { Maker::Nikon } else if maker.starts_with("CANON") { Maker::Canon } else if maker.starts_with("SONY") { Maker::Sony } else { Maker::Other };
         }
         self.data('<', c.id, c.len, &c.head);
     }
@@ -167,6 +173,7 @@ fn shown(code: u16, of: u32, maker: Maker, data: &[u8]) -> usize {
             r.skip(52)?;
             (0..2).try_for_each(|_| r.text().map(drop))
         }),
+        GET_OBJECT if maker == Maker::Sony && of == sony::LIVE => sony::picture_at(data).map_or(0, |at| (at + 3).min(data.len())),
         GET_OBJECT | 0x101B => data.len().min(PICTURE),
         // Its number, its kind, whether it is free; beyond, a text or a list may be a name.
         GET_DESCRIPTION => match data.get(2..4) {
@@ -176,6 +183,7 @@ fn shown(code: u16, of: u32, maker: Maker, data: &[u8]) -> usize {
         GET_VALUE | SET_VALUE if u16::try_from(of).is_ok_and(|p| value_shown(p, data)) => data.len(),
         // What may name someone is zeros there already; only numbers are written.
         canon_eos::GET_EVENTS | canon_eos::WRITE if maker == Maker::Canon => data.len(),
+        sony::GET_ALL | sony::GET_OWN | sony::WRITE | sony::CONTROL if maker == Maker::Sony => data.len(),
         // Up to the picture, what comes after it is left out.
         canon_eos::GET_LIVE_VIEW if maker == Maker::Canon => canon_eos::picture(data).map_or(0, |p| p.as_ptr() as usize - data.as_ptr() as usize + 3),
         _ if maker == Maker::Nikon && NIKON.contains(&code) => data.len(),
@@ -219,7 +227,7 @@ impl<B: Bus> Bus for Recorder<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::simulator::{Camera, EosCamera, FujiCamera, Replay, Undriven};
+    use super::super::simulator::{Camera, EosCamera, FujiCamera, Replay, SonyCamera, Undriven};
     use super::*;
 
     /// A picture taken, the exposure and the focus set, by the driver on `bus`.
@@ -248,7 +256,8 @@ mod tests {
         let nikon = || Camera::with(|c| c.files = vec![("NEF", FILE.to_vec())]);
         let fuji = || FujiCamera::with(|c| c.file = FILE.to_vec());
         let eos = || EosCamera::with(|c| c.file = FILE.to_vec());
-        for (told, (played, log)) in [(session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
+        let sony = || SonyCamera::with(|c| c.file = FILE.to_vec());
+        for (told, (played, log)) in [(session(sony()), recorded(sony())), (session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
             assert_eq!(told, played);
             assert!(told.iter().any(|t| t.ends_with(" 3000")), "{told:?}");
             assert_eq!(told, session(Replay::of(&log)), "{log}");

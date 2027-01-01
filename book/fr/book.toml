@@ -27,6 +27,7 @@ enable = true
 # Sections déplacées dans une autre page : leurs liens marchent encore. Les
 # accents sont encodés, comme le navigateur les donne à la page.
 [output.html.redirect]
+"/scan-screen.html#par-usb--un-nikon-ou-un-fujifilm-pilot%C3%A9-par-plenka" = "scan-screen.html#par-usb--un-appareil-piloté-par-plenka"
 "/introduction.html#scanners" = "scanners.html"
 "/install.html#le-micrologiciel-du-perfection-v600" = "scanners.html#le-perfection-v600"
 "/quick-start.html#avec-la-ligne-de-commande" = "first-roll-cli.html"
