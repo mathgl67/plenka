@@ -4,9 +4,10 @@
 //! `plenka dev camera`: what a camera says, and each thing a session does, tried apart.
 
 use super::{connect, free_name, keep, nearest, COMES, NOT_DRIVEN};
+use crate::atomic;
 use crate::progress::{Cancelled, Report};
 use anyhow::{bail, Context, Result};
-use plenka_drivers::ptp::{self, Bus, Dial, Tethered};
+use plenka_drivers::ptp::{self, Bus, Dial, Error, Recorder, Tethered};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,9 @@ pub struct Trial {
     pub shoot: u32,
     /// How long those taken with the camera's button are waited for.
     pub wait: Duration,
+    /// What goes through the cable, written to this file, without the pictures nor anything
+    /// that names the owner or the camera.
+    pub record: Option<PathBuf>,
     /// Where the pictures go.
     pub output: PathBuf,
 }
@@ -53,17 +57,50 @@ pub fn parse_time(s: &str) -> std::result::Result<f64, String> {
 
 /// `plenka dev camera`.
 pub fn trial(t: &Trial, r: &dyn Report) -> Result<()> {
-    on(connect()?, t, r)
+    let bus = connect()?;
+    match &t.record {
+        Some(path) => recorded(bus, path, t, r),
+        None => on(bus, t, r),
+    }
+}
+
+/// [`on`], what goes through the cable written to `path`, a failure's too.
+fn recorded<B: Bus>(bus: B, path: &Path, t: &Trial, r: &dyn Report) -> Result<()> {
+    let (bus, log) = Recorder::new(bus);
+    let result = on(bus, t, r);
+    let log = log.lock().unwrap_or_else(|e| e.into_inner());
+    let end = match &result {
+        Ok(()) => String::new(),
+        Err(e) => format!("# {e:#}\n"),
+    };
+    let written = atomic::write(path, format!("# plenka camera recording 1\n# plenka {}, {} {}\n{log}{end}", crate::VERSION, std::env::consts::OS, std::env::consts::ARCH));
+    if written.is_ok() {
+        r.line(format!("  {}: what went through the cable, without the pictures, the texts nor the serial number", path.display()));
+    }
+    result.and(written)
 }
 
 /// [`trial`] of the camera on `bus`.
-fn on<B: Bus>(bus: B, t: &Trial, r: &dyn Report) -> Result<()> {
-    let mut camera = ptp::open(bus)?;
-    let result = run(&mut *camera, t, r);
-    // Put back what was changed, whatever happened.
-    let closed = camera.close();
-    result?;
-    Ok(closed?)
+fn on<B: Bus>(mut bus: B, t: &Trial, r: &dyn Report) -> Result<()> {
+    let why = match ptp::open(&mut bus) {
+        Ok(mut camera) => {
+            let result = run(&mut *camera, t, r);
+            // Put back what was changed, whatever happened.
+            let closed = camera.close();
+            result?;
+            return Ok(closed?);
+        }
+        Err(e @ Error::NoDriver(_)) => e,
+        Err(e) => return Err(e.into()),
+    };
+    // What a driver would be made from.
+    let (i, all) = ptp::describe(&mut bus)?;
+    r.line(format!("{} {}, firmware {}", i.maker, i.model, i.version));
+    r.line(format!("  operations: {}", i.operations.iter().map(|o| format!("{o:#06x}")).collect::<Vec<_>>().join(" ")));
+    for (property, value) in all {
+        r.line(format!("  {property:#06x}: {value}"));
+    }
+    Err(why.into())
 }
 
 fn run(camera: &mut dyn Tethered, t: &Trial, r: &dyn Report) -> Result<()> {
@@ -220,7 +257,7 @@ fn receive(camera: &mut dyn Tethered, dir: &Path, limit: Duration, quiet: Option
 mod tests {
     use super::*;
     use crate::testutil::{tmp_dir, Lines};
-    use plenka_drivers::ptp::simulator::{Camera, FujiCamera};
+    use plenka_drivers::ptp::simulator::{Camera, FujiCamera, Undriven};
 
     #[test]
     fn times_are_read() {
@@ -241,6 +278,18 @@ mod tests {
         assert!(d.join("seen.before.jpg").exists() && d.join("seen.jpg").exists());
         // The raw file and its JPEG: all that a release gives is waited for.
         assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn one_without_a_driver_tells_what_it_is_then_is_refused() {
+        let (d, r) = (tmp_dir("trial-undriven"), Lines::default());
+        let e = recorded(Undriven::default(), &d.join("sony.txt"), &Trial { shoot: 1, output: d.join("out"), ..Trial::default() }, &r).unwrap_err().to_string();
+        assert!(e.starts_with("Sony Corporation DSC-RX100: plenka does not drive"), "{e}");
+        let told = r.text();
+        assert!(told.contains("0x9801") && told.contains("0x5001: 80") && !told.contains(Undriven::OWNER), "{told}");
+        let text = std::fs::read_to_string(d.join("sony.txt")).unwrap();
+        assert!(text.starts_with("# plenka camera recording 1\n") && text.contains("> 0x1001") && text.contains("# Sony Corporation DSC-RX100"), "{text}");
+        assert!(!d.join("out").exists());
     }
 
     #[test]

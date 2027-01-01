@@ -6,7 +6,11 @@
 use super::*;
 
 mod fuji;
+mod replay;
+mod undriven;
 pub use fuji::{FujiCamera, RAF};
+pub use replay::Replay;
+pub use undriven::Undriven;
 use std::collections::{BTreeMap, VecDeque};
 
 /// The size of its raw files, unless told otherwise: with their header, whole packets.
@@ -188,7 +192,7 @@ impl Camera {
                 let mut d = vec![100, 0, 10, 0, 0, 0, 100, 0];
                 d.extend(text("microsoft.com: 1.0"));
                 d.extend([0, 0]);
-                d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207]));
+                d.extend(codes(&[0x1001, 0x1002, 0x1003, 0x90CA, 0x90C7, 0x90C8, 0x9207, 0x90C1, 0x9201, 0x9202, 0x9203, 0x9204]));
                 d.extend(codes(&[0x4002]));
                 d.extend(codes(&[0x5001, 0x5004, 0x5007, 0x500A, 0x500E, 0x500F]));
                 d.extend([codes(&[]), codes(&[0x3801])].concat());
@@ -268,7 +272,7 @@ impl Camera {
                 if self.focus == to { OK } else { 0xA00C }
             }
             0x90CA => {
-                data = Some(codes(&[0xD100, 0xD10B, 0xD054, 0xD1A5, 0xD1B1]));
+                data = Some(codes(&[0xD100, 0xD10B, 0xD054, 0xD1A3, 0xD1A5, 0xD1B1]));
                 OK
             }
             0x90C7 => {

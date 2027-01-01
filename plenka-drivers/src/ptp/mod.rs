@@ -13,6 +13,7 @@ use std::time::Duration;
 mod data;
 mod fuji;
 mod nikon;
+mod record;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
 pub mod simulator;
@@ -21,6 +22,7 @@ mod usb;
 pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
+pub use record::{Log, Recorder};
 pub use usb::{Bus, UsbBus};
 use data::Reader;
 
@@ -40,6 +42,9 @@ pub enum Error {
     InUse,
     #[error("the camera's answer makes no sense: {0}")]
     Protocol(String),
+    /// Its maker and its model.
+    #[error("{0}: plenka does not drive this camera by USB: import its pictures, or watch the folder its own program saves them in")]
+    NoDriver(String),
     #[error("{what}: the camera refused, {}", reason(*.code))]
     Refused { what: &'static str, code: u16 },
 }
@@ -71,11 +76,44 @@ fn reason(code: u16) -> String {
     format!("{words} ({code:#06x})")
 }
 
-/// The cameras of Nikon and Fujifilm on the bus that speak PTP.
+/// Whether the maker `vendor_id` has a driver here.
+pub fn has_driver(vendor_id: u16) -> bool {
+    [NIKON_VID, FUJIFILM_VID].contains(&vendor_id)
+}
+
+/// What speaks PTP on the bus: cameras of any make, and phones.
 pub fn find_cameras() -> Result<Vec<nusb::DeviceInfo>> {
     use nusb::MaybeFuture;
     let ptp = |d: &nusb::DeviceInfo| d.interfaces().any(|i| usb::is_ptp(i.class(), i.subclass(), i.protocol()));
-    Ok(nusb::list_devices().wait()?.filter(|d| [NIKON_VID, FUJIFILM_VID].contains(&d.vendor_id()) && ptp(d)).collect())
+    Ok(nusb::list_devices().wait()?.filter(ptp).collect())
+}
+
+/// What a camera driven has, beyond its settings and its release.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Abilities {
+    pub live_view: bool,
+    pub magnifier: bool,
+    /// How the lens is moved from here; none: by hand only.
+    pub focus: Option<Steps>,
+}
+
+/// The moves that suit a lens' motor, in the steps of [`Tethered::move_focus`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Steps {
+    /// Of a search: near the sharpest place, and on the way to it.
+    pub fine: i32,
+    pub coarse: i32,
+    /// The first of a pass through the whole focus.
+    pub pass: i32,
+    /// The play of the motor when it changes its way, at most.
+    pub play: i32,
+    /// For the eye, the longest first.
+    pub by_hand: [i32; 3],
+}
+
+impl Steps {
+    /// Measured on a D750 with a 60 mm; they suit an X-T3 too.
+    pub const SMALL: Steps = Steps { fine: 15, coarse: 40, pass: 100, play: 200, by_hand: [1000, 150, 20] };
 }
 
 /// A camera driven from here, whatever its make; what was changed is put back when it is
@@ -85,6 +123,8 @@ pub trait Tethered {
 
     /// Whether it has the operations that [`Tethered::shoot`] and [`Tethered::arrived`] take.
     fn can_shoot(&self) -> bool;
+
+    fn abilities(&self) -> Abilities;
 
     /// The settings that matter to photograph a film; those it does not have are left out.
     fn settings(&mut self) -> Result<Vec<Setting>>;
@@ -156,7 +196,24 @@ pub trait Tethered {
 /// Open a session with the camera on `bus`; no setting is changed.
 pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
     let (ptp, info) = present(bus)?;
-    Ok(if info.maker.to_uppercase().starts_with("FUJI") { Box::new(Fuji::start(ptp, info)?) } else { Box::new(Nikon::start(ptp, info)?) })
+    let maker = info.maker.to_uppercase();
+    Ok(match () {
+        () if maker.starts_with("FUJI") => Box::new(Fuji::start(ptp, info)?),
+        () if maker.starts_with("NIKON") => Box::new(Nikon::start(ptp, info)?),
+        () => return Err(Error::NoDriver(format!("{} {}", info.maker, info.model).trim().into())),
+    })
+}
+
+/// What a camera without a driver says of itself: its settings in words, by their numbers.
+/// Nothing is written there.
+pub fn describe<B: Bus>(bus: B) -> Result<(DeviceInfo, Vec<(u16, String)>)> {
+    let (mut ptp, info) = present(bus)?;
+    ptp.start()?;
+    let all = info.properties.iter().map(|&p| Ok((p, ptp.raw(p)?))).collect::<Result<_>>();
+    let closed = ptp.ask("ending the session", CLOSE_SESSION, &[], None);
+    let all = all?;
+    closed?;
+    Ok((info, all))
 }
 
 /// What the camera on `bus` is, before any session.
@@ -287,7 +344,8 @@ impl<B: Bus> Ptp<B> {
         Choices::parse(&self.ask("describing a setting", GET_DESCRIPTION, &[property.into()], None)?)
     }
 
-    /// A setting whatever its kind: its description, else its bytes.
+    /// A setting whatever its kind: its description, else its bytes. A text may be the owner's
+    /// name or a serial number: only its length is told.
     fn raw(&mut self, property: u16) -> Result<String> {
         let data = match self.run(GET_DESCRIPTION, &[property.into()], None)? {
             (OK, data) => data,
@@ -299,10 +357,11 @@ impl<B: Bus> Ptp<B> {
             return Ok(format!("{} ({}) of [{}]", signed(&c.now), if c.free { "free" } else { "read only" }, all.join(", ")));
         }
         Ok(match self.run(GET_VALUE, &[property.into()], None)? {
-            (OK, data) => match Reader(&data).text() {
+            (OK, data) if record::value_shown(property, &data) => match Reader(&data).text() {
                 Ok(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_graphic() || c == ' ') => format!("\"{t}\""),
                 _ => data.iter().take(64).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
             },
+            (OK, data) => format!("{} bytes, not shown", data.len()),
             (code, _) => reason(code),
         })
     }

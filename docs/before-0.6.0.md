@@ -24,6 +24,16 @@ With the D750, then the X-T3 (its aperture ring on A).
 - [ ] The camera's own button, with the Scan screen connected: the frame joins the roll.
 - [ ] A whole roll, one exposure for all: the frames look alike once inverted.
 
+## With each camera, without a film
+
+The guide's page "Test your camera", its commands one after the other.
+
+- [ ] The **D750**: steps 2 and 3; its settings are as before, and the files `camera-….txt` hold neither
+      its serial number nor a name.
+- [ ] The **X-T3**: the same.
+- [ ] The **RX100**, its USB setting on MTP: step 2 tells its name, then that plenka does not drive
+      it; on **Scan**, **Camera**, **By USB**, **Connect the camera** says so too.
+
 ## On the scanner
 
 - [ ] **Turn the preview** (R), then scan the frames: they are the ones outlined, numbered as

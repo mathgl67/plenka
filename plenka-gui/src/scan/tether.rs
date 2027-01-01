@@ -13,13 +13,11 @@ use crate::look;
 use crate::widgets::{self, segmented, Segment};
 use crate::work::Slot;
 use eframe::egui;
-use plenka_drivers::ptp::{Choices, Dial};
+use plenka_drivers::ptp::{Abilities, Choices, Dial};
 use plenka_roll::camera::{step, Compared, Do, Exposed, Found, Levels, State, Tilt, Told, Verdict, STOPS, WELL};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-/// The steps of the lens' motor the buttons move it by.
-const STEPS: [i32; 3] = [1000, 150, 20];
 /// The part magnified for a click on the live view: a pixel of the picture is one there.
 const ONE_TO_ONE: u32 = 640;
 /// What a press of a dial's buttons changes, stops.
@@ -120,6 +118,11 @@ impl Tether {
     /// Whether the camera has nothing else under way.
     fn free(&self) -> bool {
         self.state.is_some() && !self.shooting && self.focus != Focus::Searching && self.aiming.is_none()
+    }
+
+    /// What the camera lets do from here.
+    fn can(&self) -> Abilities {
+        self.state.as_ref().map(|s| s.can).unwrap_or_default()
     }
 
     fn magnify(&mut self, wide: Option<u32>) {
@@ -272,7 +275,8 @@ impl ScanScreen {
             crate::app::notice::warning(ui, tr!("Its automatic ISO is on: turn it off on the camera, or each frame is exposed differently"));
         }
         let (told, mark) = focused(t);
-        if part(ui, 1, tr!("Focus"), told, mark, &mut t.open[0]) {
+        // Without live view nothing is known of it here.
+        if state.can.live_view && part(ui, 1, tr!("Focus"), told, mark, &mut t.open[0]) {
             focus(ui, t);
         }
         let (told, mark) = exposed(t, &state);
@@ -356,9 +360,14 @@ impl ScanScreen {
     pub(super) fn tether_ui(&mut self, ui: &mut egui::Ui) {
         let Some(t) = &mut self.camera.tether else { return };
         t.follow(ui.ctx());
-        if t.state.is_some() {
+        if t.can().live_view {
             view_bar(ui, t);
             ui.add_space(look::TIGHT);
+        }
+        let can = t.can();
+        if t.state.is_some() && !can.live_view {
+            ui.centered_and_justified(|ui| ui.label(tr!("This camera shows no live view here: frame and focus on its own screen.")));
+            return;
         }
         let Some(texture) = &t.texture else {
             ui.centered_and_justified(|ui| ui.spinner());
@@ -367,7 +376,8 @@ impl ScanScreen {
         let (room, size) = (ui.available_rect_before_wrap(), texture.resolution_vec2());
         let scale = (room.width() / size.x).min(room.height() / size.y);
         let at = egui::Rect::from_center_size(room.center(), size * scale);
-        let shown = ui.put(at, egui::Image::new((texture.id(), at.size())).sense(egui::Sense::click())).on_hover_text(tr!("Click: its middle magnified, or the whole picture"));
+        let shown = ui.put(at, egui::Image::new((texture.id(), at.size())).sense(if can.magnifier { egui::Sense::click() } else { egui::Sense::hover() }));
+        let shown = if can.magnifier { shown.on_hover_text(tr!("Click: its middle magnified, or the whole picture")) } else { shown };
         if t.shooting {
             ui.put(egui::Rect::from_center_size(at.center(), egui::Vec2::splat(48.0)), egui::Spinner::new().size(48.0));
         }
@@ -387,10 +397,12 @@ fn view_bar(ui: &mut egui::Ui, t: &mut Tether) {
             Segment::new(Some(960), "6x"),
             Segment::new(Some(ONE_TO_ONE), "1:1").hover(tr!("A pixel of the picture is one of the live view: focus on the film's grain")),
         ];
-        if segmented(ui, &mut wide, &of, false) {
-            t.magnify(wide);
+        if t.can().magnifier {
+            if segmented(ui, &mut wide, &of, false) {
+                t.magnify(wide);
+            }
+            ui.add_space(look::GAP);
         }
-        ui.add_space(look::GAP);
         widgets::checkbox(ui, &mut t.positive, tr!("As a positive")).on_hover_text(tr!("The film's picture inverted, to frame it: its colors are not those of the scan"))
             .changed().then(|| t.ask(Do::Positive(t.positive)));
     });
@@ -470,6 +482,11 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
         t.ask(Do::Enough);
     }
     let free = t.free();
+    let Some(steps) = t.can().focus else {
+        ui.label(egui::RichText::new(tr!("The focus of this camera is not set from here: turn the lens' ring.")).weak());
+        sharpness(ui, t);
+        return;
+    };
     if wide(ui, free, tr!("Focus")).on_hover_text(tr!("The lens is moved to both sides of the sharpest place, then left there: on the film's grain, in the middle of the picture. About 20 seconds")).clicked() {
         (t.focus, t.compared) = (Focus::Searching, None);
         t.ask(Do::Search);
@@ -484,8 +501,8 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
     egui::CollapsingHeader::new(tr!("By hand")).id_salt("camera-by-hand").show(ui, |ui| {
         ui.add_enabled_ui(free, |ui| ui.horizontal(|ui| {
             ui.label(tr!("Nearer"));
-            let nearer = STEPS.iter().map(|s| -s).zip(["<<<", "<<", "<"]);
-            for (steps, text) in nearer.chain(STEPS.iter().rev().copied().zip([">", ">>", ">>>"])) {
+            let nearer = steps.by_hand.iter().map(|s| -s).zip(["<<<", "<<", "<"]);
+            for (steps, text) in nearer.chain(steps.by_hand.iter().rev().copied().zip([">", ">>", ">>>"])) {
                 let hover = if steps < 0 { tr!("Nearer, by {} steps of the lens' motor", -steps) } else { tr!("Further, by {} steps of the lens' motor", steps) };
                 if ui.button(text).on_hover_text(hover).clicked() {
                     t.focus = Focus::Unknown;
@@ -494,12 +511,17 @@ fn focus(ui: &mut egui::Ui, t: &mut Tether) {
             }
             ui.label(tr!("Further"));
         }));
-        let share = if t.best > 0.0 { t.sharp / t.best } else { 0.0 };
-        let bar = ui.add(egui::ProgressBar::new(share).text(tr!("sharpness: {} % of the best seen", (share * 100.0).round())));
-        if bar.interact(egui::Sense::click()).on_hover_text(tr!("To focus by hand, with the arrows or the lens' ring: go past the highest, then come back to it. Click: begin again")).clicked() {
-            (t.sharp, t.best) = (0.0, 0.0);
-        }
+        sharpness(ui, t);
     });
+}
+
+/// How sharp the live view is, to focus by hand.
+fn sharpness(ui: &mut egui::Ui, t: &mut Tether) {
+    let share = if t.best > 0.0 { t.sharp / t.best } else { 0.0 };
+    let bar = ui.add(egui::ProgressBar::new(share).text(tr!("sharpness: {} % of the best seen", (share * 100.0).round())));
+    if bar.interact(egui::Sense::click()).on_hover_text(tr!("To focus by hand, with the arrows or the lens' ring: go past the highest, then come back to it. Click: begin again")).clicked() {
+        (t.sharp, t.best) = (0.0, 0.0);
+    }
 }
 
 /// Whether a side is further than allowed.

@@ -16,6 +16,11 @@ impl Reader<'_> {
         Ok(*v)
     }
 
+    pub fn skip(&mut self, n: usize) -> Result<()> {
+        self.0 = self.0.get(n..).ok_or_else(|| Error::Protocol("cut short".into()))?;
+        Ok(())
+    }
+
     pub fn u8(&mut self) -> Result<u8> {
         Ok(self.take::<1>()?[0])
     }

@@ -31,6 +31,9 @@
   grain, and said sharp or not.
   **Check the parallelism** says which side of the film is further from the camera, to set a
   stand up (tried on simulated cameras only).
+- **Your camera can be tried**, whatever its make: `plenka dev camera --record` writes down what
+  goes through its cable, without the pictures, the serial number nor your name, for a
+  driver to be made from. One plenka does not drive says so. See "Test your camera" in the guide.
 - **Automatic crop**: the picture's edge is found beside perforations that let the bare light
   through, as on film photographed with a camera, and up to 6 mm in, for film photographed
   over its whole width. Black strips left on some scans are gone too.

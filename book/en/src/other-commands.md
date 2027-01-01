@@ -131,7 +131,8 @@ plenka takes the first one it knows (a V600 last), and names the others.
 `plenka dev` holds the protocol tools: `dev scan`, `dev focus`,
 `dev sharpness`, `dev probe` and `dev raw`; `dev v600`, for the
 [Perfection V600](scanners.md#the-perfection-v600) and its firmware, and `dev camera`,
-for a Nikon or a Fujifilm by USB. `dev perf [paths…]` sums up
+for a camera by USB: with `--record`, it writes down what goes through the cable, to
+[have a camera supported](new-camera.md). `dev perf [paths…]` sums up
 timing statistics (files or folders of `*.jsonl`; the interface's folder
 without a path), each path apart, to compare two runs.
 

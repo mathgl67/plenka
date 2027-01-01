@@ -139,7 +139,8 @@ Sans `-d`, plenka prend le premier qu'il connaît (un V600 en dernier), et nomme
 `plenka dev` regroupe les outils du protocole : `dev scan`, `dev focus`,
 `dev sharpness`, `dev probe` et `dev raw` ; `dev v600`, pour le
 [Perfection V600](scanners.md#le-perfection-v600) et son micrologiciel, et `dev camera`,
-pour un Nikon ou un Fujifilm en USB. `dev perf [chemins…]` résume
+pour un appareil photo en USB : avec `--record`, il note ce qui passe par le câble, pour
+[faire prendre en charge un appareil](new-camera.md). `dev perf [chemins…]` résume
 les statistiques de temps (fichiers ou dossiers de `*.jsonl` ; sans chemin,
 le dossier de l'interface), chaque chemin à part, pour comparer deux
 exécutions.

@@ -67,4 +67,5 @@
 - [Troubleshooting](troubleshooting.md)
 - [Test your scanner](testing.md)
 - [Getting your scanner supported](new-scanner.md)
+- [Test your camera](new-camera.md)
 - [License](license.md)

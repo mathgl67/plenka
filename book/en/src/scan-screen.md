@@ -191,8 +191,8 @@ manager; eject it there.
 > [!NOTE]
 > Tried on a Nikon D750 and a Fujifilm X-T3 only, on Linux, and not with a film yet. Other
 > Fujifilm cameras with tether shooting (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2, X-Pro3, GFX)
-> are driven by the same commands, but have not been tried. With another camera,
-> [tell us](https://github.com/mathgl67/plenka/issues) how it went.
+> are driven by the same commands, but have not been tried. With another camera, or another
+> make, see [Test your camera](new-camera.md).
 
 ### By its folder: any camera
 

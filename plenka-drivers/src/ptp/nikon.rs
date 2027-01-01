@@ -118,6 +118,12 @@ impl<B: Bus> Tethered for Nikon<B> {
         [GET_EVENTS, DEVICE_READY, CAPTURE].iter().all(|o| self.info.operations.contains(o)) && self.info.properties.contains(&RECORDING_MEDIA)
     }
 
+    fn abilities(&self) -> Abilities {
+        let has = |all: &[u16]| all.iter().all(|o| self.info.operations.contains(o));
+        let live_view = has(&[START_LIVE_VIEW, END_LIVE_VIEW, GET_LIVE_VIEW]);
+        Abilities { live_view, magnifier: live_view && self.info.properties.contains(&MAGNIFIER), focus: (live_view && has(&[MOVE_FOCUS])).then_some(Steps::SMALL) }
+    }
+
     fn settings(&mut self) -> Result<Vec<Setting>> {
         type Told = fn(&mut Reader) -> Result<String>;
         let known: [(u16, &'static str, Told); 8] = [

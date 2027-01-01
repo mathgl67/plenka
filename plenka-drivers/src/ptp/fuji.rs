@@ -22,7 +22,7 @@ const FOCUS_MODE: u16 = 0x500A;
 const QUALITY: u16 = 0xD018;
 const MAGNIFIER: u16 = 0xD01B;
 /// The apertures of the lens mounted, a text: `200,220,250`.
-const LENS_APERTURES: u16 = 0xD38D;
+pub(super) const LENS_APERTURES: u16 = 0xD38D;
 /// The live view as bright as the picture: 1, as an X-T3 has it.
 const EXPOSURE_PREVIEW: u16 = 0xD359;
 const FOCUS_PLACE: u16 = 0xD171;
@@ -307,6 +307,12 @@ impl<B: Bus> Tethered for Fuji<B> {
 
     fn can_shoot(&self) -> bool {
         self.info.operations.contains(&CAPTURE) && [PRIORITY, ACTION].iter().all(|p| self.info.properties.contains(p))
+    }
+
+    fn abilities(&self) -> Abilities {
+        // Not all it has is in its list of settings.
+        let live_view = self.info.operations.contains(&START_LIVE_VIEW);
+        Abilities { live_view, magnifier: live_view, focus: live_view.then_some(Steps::SMALL) }
     }
 
     fn settings(&mut self) -> Result<Vec<Setting>> {

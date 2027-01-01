@@ -87,7 +87,8 @@ repository's `CLAUDE.md`.
 - **`esci2`:** ESC/I-2, ported for newer models. **The V850 does not
   speak it** (it NAKs FS X/FS Y).
 - **`ptp`:** cameras by USB, Nikon's (`docs/nikon.md`, a D750) and Fujifilm's (`docs/fuji.md`, an
-  X-T3). `mod.rs`: `Tethered`, what a camera driven does, `open` the driver by the maker; `Ptp`,
+  X-T3). `mod.rs`: `Tethered`, what a camera driven does, `open` the driver by the maker (another: `Error::NoDriver`, `describe` reads what it says),
+  `Abilities` what it has (the interface hides the rest) and its lens' `Steps`; `Ptp`,
   the transactions (lengths checked) and what the standard has for both (a session, a setting read,
   described, `Before` it was changed); `usb.rs`: `Bus`,
   `UsbBus` (never taken from another program; the read posted before the command, else an X-T3's
@@ -99,5 +100,8 @@ repository's `CLAUDE.md`.
   `fuji.rs`: `Fuji`: the apertures are the lens' (`lens_apertures`), not the camera's list; a live view's picture is deleted for the next one to come; `saved` deletes a
   picture there only if released from here (`ours`), safe on the computer, and in a store of fixed
   RAM: never anything else, never on a card (the user's rule, 2026-12-29). Never its autofocus.
-  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, on the same `Wire`. `plenka-roll`'s `camera.rs` writes the pictures to a
+  `record.rs`: `Recorder`, a `Bus` that writes down what goes through another (`--record`): what may name the owner or the
+  camera, and an operation not known there, by its length only. A new driver adds its operations to `shown`, never a list that holds texts.
+  Tests: `simulator.rs`, a D750, and `simulator/fuji.rs`, `FujiCamera`, on the same `Wire`; `Undriven`, an RX100;
+  `Replay`, which answers from a recording: an owner's becomes a test. `plenka-roll`'s `camera.rs` writes the pictures to a
   folder (`plenka dev camera`).

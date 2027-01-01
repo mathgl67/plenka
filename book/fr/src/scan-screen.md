@@ -206,7 +206,7 @@ fichiers du bureau ; éjectez-le là.
 > Essayé sur un Nikon D750 et un Fujifilm X-T3 seulement, sous Linux, et pas encore avec un
 > film. Les autres Fujifilm à prise de vue connectée (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2,
 > X-Pro3, GFX) se pilotent par les mêmes commandes, mais n'ont pas été essayés. Avec un autre
-> appareil, [dites-nous](https://github.com/mathgl67/plenka/issues) comment cela s'est passé.
+> appareil, ou une autre marque, voir [Tester votre appareil photo](new-camera.md).
 
 ### Par son dossier : n'importe quel appareil
 

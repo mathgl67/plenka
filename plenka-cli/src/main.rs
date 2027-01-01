@@ -203,8 +203,8 @@ enum DevCommand {
         #[arg(long, requires = "frame")]
         ice: bool,
     },
-    /// What a Nikon or Fujifilm camera connected by USB says, and its driver's first pictures. They
-    /// go through its memory: no card is needed, the one there is not touched
+    /// What a camera connected by USB says and, for a Nikon or a Fujifilm, its driver's first
+    /// pictures. They go through its memory: no card is needed, the one there is not touched
     Camera {
         /// The f-number, the nearest the lens has; what is changed is put back at the end
         #[arg(long, value_parser = plenka_roll::settings::positive_f64)]
@@ -236,6 +236,10 @@ enum DevCommand {
         /// Then wait this many seconds for those taken with the camera's button
         #[arg(long, value_name = "SECONDS", default_value_t = 0)]
         wait: u32,
+        /// Write what goes through the cable to this text file, to have a camera supported:
+        /// neither the pictures, nor the owner's name, nor the serial number
+        #[arg(long, value_name = "FILE")]
+        record: Option<PathBuf>,
         /// The folder they are written to
         #[arg(short, long, value_name = "FOLDER", default_value = ".")]
         output: PathBuf,
@@ -465,7 +469,7 @@ fn run() -> Result<()> {
                 print!("{}", printable(&device::v600_command(device.get(), firmware.as_deref(), &trial, r)?));
                 Ok(())
             }
-            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait: std::time::Duration::from_secs(wait.into()), output }, r),
+            DevCommand::Camera { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait, record, output } => camera::trial(&camera::Trial { aperture, shutter, iso, autofocus, focus, seen, magnify, probe, shoot, wait: std::time::Duration::from_secs(wait.into()), record, output }, r),
             DevCommand::Sharpness { files } => dev::sharpness_files(files, &mut std::io::stdout()),
             DevCommand::Perf { paths } => dev::perf(paths, &mut std::io::stdout()),
             DevCommand::Probe { device } => dev::probe(device.get(), r),
