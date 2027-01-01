@@ -17,6 +17,7 @@ holders.
 | Plustek OpticFilm 135 | `07b3:1422` | experimental, never tried by plenka on a scanner: see [the OpticFilm scanners](#the-plustek-opticfilm-scanners); no infrared |
 | Plustek OpticFilm 135i | `07b3:1436` | the same; with infrared |
 | Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | the same; with infrared, one frame at a time |
+| Plustek OpticFilm 8300i | `07b3:181f` | the same; with infrared, one frame at a time |
 | Canon CanoScan FS4000US | `04a9:3042` | experimental: negatives scanned by USB, in color with their infrared and in black and white: see [its particulars](#the-canon-canoscan-fs4000us) |
 
 Other Epson models are known to the code (`plenka models`) but untested.
@@ -64,7 +65,7 @@ Take the document mat out of the lid.
 
 ## The Plustek OpticFilm scanners
 
-The commands of these three scanners come from
+The commands of these four scanners come from
 [OptiScan 135](https://github.com/sasha-nordiclab/optiscan135). plenka was
 checked against its recordings and against a simulated scanner, not on a
 real one yet.
@@ -76,8 +77,9 @@ real one yet.
 | | Resolutions read | Infrared |
 |---|---|---|
 | OpticFilm 135 | 300, 3600 dpi | none: use [`--dust`](dust.md) |
-| OpticFilm 135i | 600, 1200, 3600 dpi | read at 3600 dpi |
+| OpticFilm 135i | 600, 1200, 3600, 7200 dpi | read at 3600 dpi |
 | OpticFilm 8200i | 600, 1200, 2400, 3600, 7200 dpi | read at 600, 1200 or 3600 dpi |
+| OpticFilm 8300i | 1200, 3600 dpi | read at 1200 or 3600 dpi |
 
 Any other resolution is read at one of these and reduced.
 
@@ -86,14 +88,22 @@ it: put it at the slot, or push it in, as the message says. The scanner
 draws it in and keeps it. The whole holder is scanned in one pass, and the
 frames are cut from it: the first frame takes long, the next ones come at
 once. The pass is kept in memory, about 1.1 GB at 3600 dpi, more with
-infrared. When you are done, **Eject the holder** on the Scan screen, or
+infrared.
+At 7200 dpi the 135i takes about 9 minutes and 4.6 GB of memory: on Linux,
+plenka refuses if there is not enough. When you are done, **Eject the holder** on the Scan screen, or
 `plenka eject`, gives it back. On the 135, **Infrared cleaning** is grayed.
 
-**OpticFilm 8200i.** Push the holder by hand to the frame you want, then
+**OpticFilm 8200i and 8300i.** Push the holder by hand to the frame you want, then
 preview and scan that frame; move the holder and preview again for the
 next one.
 
-The OpticFilm 8300i is not supported.
+Above 600 dpi, the 8200i exposes a dense frame longer, up to almost 7 times,
+for less noise in its dark parts. plenka chooses how long from the preview, and
+brings the frame back to the level of the others; the scan takes that much
+longer.
+
+If plenka says that the carriage of an 8300i is not at home, switch the scanner
+off, wait 30 seconds and switch it on again.
 
 ## The Canon CanoScan FS4000US
 

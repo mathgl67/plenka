@@ -66,9 +66,17 @@ fn across(ir: &Plane, color: &Plane) -> Option<[(f64, f64); 2]> {
             if rows.len() < block / 2 {
                 return None;
             }
-            let profile = |at: &dyn Fn(usize) -> u16| -> Vec<f64> { (0..w).map(|x| rows.iter().map(|y| at(y * w + x) as u64).sum::<u64>() as f64).collect() };
-            // Red, the lightest through a negative.
-            let (i, c) = (window_edges(&profile(&|p| ir[p]), s)?, window_edges(&profile(&|p| color[3 * p]), s)?);
+            // `n` samples a pixel, the first of each: red, the lightest through
+            // a negative.
+            let profile = |lines: &[u16], n: usize| {
+                let mut sums = vec![0u64; w];
+                for y in &rows {
+                    let line = lines[y * w * n..][..w * n].iter().step_by(n);
+                    sums.iter_mut().zip(line).for_each(|(s, &v)| *s += v as u64);
+                }
+                sums.into_iter().map(|s| s as f64).collect::<Vec<_>>()
+            };
+            let (i, c) = (window_edges(&profile(ir, 1), s)?, window_edges(&profile(color, 3), s)?);
             let d = [c[0] - i[0], c[1] - i[1]];
             d.iter().all(|d| d.abs() <= REACH * s).then_some([i[0], d[0], i[1], d[1]])
         })
@@ -319,5 +327,22 @@ mod tests {
         assert_eq!(by_the_dust(&mut ir, &small), (0, 0));
         let mut coarse = plane(40, 40, 600, true, |_, _| 1.0);
         assert_eq!(by_the_dust(&mut coarse, &small), (0, 0));
+    }
+
+    /// Times on a whole holder of a 135i, and on a frame of an 8200i.
+    #[test]
+    #[ignore = "times, to run in release"]
+    fn speed() {
+        let time = |what: &str, f: &mut dyn FnMut()| {
+            let began = std::time::Instant::now();
+            f();
+            println!("{what}: {:.2?}", began.elapsed());
+        };
+        // The same edges, farther apart.
+        let holder = |x: f64| ((x - 980.0) / 3.0).min((4400.0 - x) / 3.0).clamp(0.02, 1.0);
+        let (color, mut ir) = (plane(5256, 36175, 3600, false, |x, _| holder(x) * 0.4), plane(5256, 36175, 3600, true, |x, _| holder(x + 1.0) * 0.9));
+        time("by the window", &mut || assert!(by_the_window(&mut ir, &color)));
+        let (color, mut ir) = (plane(4980, 3415, 3600, false, |x, y| (0.3 + 0.01 * grain(x, y)) * specks(x, y)), plane(4980, 3415, 3600, true, |x, y| (0.9 + 0.005 * grain(y, x)) * specks(x, y - 1.0)));
+        time("by the dust", &mut || assert_eq!(by_the_dust(&mut ir, &color), (1, 0)));
     }
 }

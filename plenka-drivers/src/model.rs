@@ -16,7 +16,7 @@ pub enum CommandSet {
     /// Low-level commands, the computer driving the motor and calibrating
     /// (model JSON value 3, Epson's closed interpreter): `docs/v600.md`.
     HostBase,
-    /// Plustek's OpticFilm 135, 135i and 8200i: the registers of their chip
+    /// Plustek's OpticFilm 135, 135i, 8200i and 8300i: the registers of their chip
     /// ([`crate::plustek`], `docs/plustek.md`).
     OpticFilm,
     /// Canon's CanoScan FS4000US: SCSI commands over USB

@@ -13,7 +13,7 @@ made.
 | [slide-colors.md](slide-colors.md) | the matrix for the colors of slides, how it was measured |
 | [v600.md](v600.md) | the Perfection V600, driven by the computer |
 | [v600-captures.md](v600-captures.md) | the V600 captures still needed |
-| [plustek.md](plustek.md) | Plustek's OpticFilm 135, 135i and 8200i, driven by the computer |
+| [plustek.md](plustek.md) | Plustek's OpticFilm 135, 135i, 8200i and 8300i, driven by the computer |
 | [fs4000.md](fs4000.md) | Canon's FS4000US, from captures of VueScan |
 | [nikon.md](nikon.md), [fuji.md](fuji.md) | the cameras driven by USB: a Nikon D750, a Fujifilm X-T3 |
 | [before-0.6.0.md](before-0.6.0.md) | what is to be tried by hand before the release |

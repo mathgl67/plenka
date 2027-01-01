@@ -17,6 +17,7 @@ porte-films.
 | Plustek OpticFilm 135 | `07b3:1422` | expérimental, jamais essayé par plenka sur un scanner : voir [les scanners OpticFilm](#les-scanners-opticfilm-de-plustek) ; sans infrarouge |
 | Plustek OpticFilm 135i | `07b3:1436` | de même ; avec infrarouge |
 | Plustek OpticFilm 8200i SE, 8200i Ai | `07b3:1825` | de même ; avec infrarouge, une vue à la fois |
+| Plustek OpticFilm 8300i | `07b3:181f` | de même ; avec infrarouge, une vue à la fois |
 | Canon CanoScan FS4000US | `04a9:3042` | expérimental : des négatifs numérisés en USB, en couleur avec leur infrarouge et en noir et blanc : voir [ses particularités](#le-canon-canoscan-fs4000us) |
 
 D'autres modèles Epson sont connus du code (`plenka models`) mais non
@@ -65,7 +66,7 @@ Retirez le fond blanc du couvercle.
 
 ## Les scanners OpticFilm de Plustek
 
-Les commandes de ces trois scanners viennent
+Les commandes de ces quatre scanners viennent
 d'[OptiScan 135](https://github.com/sasha-nordiclab/optiscan135). plenka a
 été vérifié avec ses enregistrements et avec un scanner simulé, pas encore
 sur un vrai.
@@ -77,8 +78,9 @@ sur un vrai.
 | | Résolutions lues | Infrarouge |
 |---|---|---|
 | OpticFilm 135 | 300, 3600 dpi | aucun : utilisez [`--dust`](dust.md) |
-| OpticFilm 135i | 600, 1200, 3600 dpi | lu à 3600 dpi |
+| OpticFilm 135i | 600, 1200, 3600, 7200 dpi | lu à 3600 dpi |
 | OpticFilm 8200i | 600, 1200, 2400, 3600, 7200 dpi | lu à 600, 1200 ou 3600 dpi |
+| OpticFilm 8300i | 1200, 3600 dpi | lu à 1200 ou 3600 dpi |
 
 Toute autre résolution est lue à l'une de celles-ci, puis réduite.
 
@@ -87,15 +89,23 @@ besoin : présentez-le à la fente, ou poussez-le, comme le dit le message.
 Le scanner l'entraîne et le garde. Tout le porte-film est numérisé en une
 passe, et les vues y sont découpées : la première est longue, les suivantes
 viennent aussitôt. La passe est gardée en mémoire, environ 1,1 Go à
-3600 dpi, plus avec l'infrarouge. À la fin, **Éjecter le porte-film** dans
+3600 dpi, plus avec l'infrarouge.
+À 7200 dpi, le 135i met environ 9 minutes et prend 4,6 Go de mémoire :
+sous Linux, plenka refuse si la place manque. À la fin, **Éjecter le porte-film** dans
 l'écran de numérisation, ou `plenka eject`, le rend. Sur le 135,
 **Nettoyage infrarouge** est grisé.
 
-**OpticFilm 8200i.** Poussez le porte-film à la main jusqu'à la vue voulue,
+**OpticFilm 8200i et 8300i.** Poussez le porte-film à la main jusqu'à la vue voulue,
 puis faites l'aperçu et numérisez cette vue ; déplacez le porte-film et
 refaites l'aperçu pour la suivante.
 
-L'OpticFilm 8300i n'est pas pris en charge.
+Au-dessus de 600 dpi, le 8200i expose plus longtemps une vue dense, jusqu'à
+près de 7 fois, pour moins de bruit dans ses parties sombres. plenka choisit
+la durée d'après l'aperçu, et ramène la vue au même niveau que les autres ; la
+numérisation dure d'autant plus longtemps.
+
+Si plenka dit que le chariot d'un 8300i n'est pas à sa place, éteignez le
+scanner, attendez 30 secondes et rallumez-le.
 
 ## Le Canon CanoScan FS4000US
 
