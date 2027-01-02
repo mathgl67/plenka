@@ -219,3 +219,188 @@ fn what_can_be_done_is_done() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Typed without its accents nor its capitals, done by Enter, as its key
+/// would; Escape does nothing else than close.
+#[test]
+fn the_palette_does_what_is_typed() {
+    let d = synthetic_roll("palette", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let ask = |h: &mut Harness<'_, App>, typed: &str| {
+        press(h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+        h.run_steps(2);
+        assert!(h.state().palette.open);
+        h.event(egui::Event::Text(typed.into()));
+        h.run_steps(2);
+        assert_eq!(h.state().palette.typed, typed);
+    };
+    h.state_mut().select(0);
+    h.run_steps(2);
+    ask(&mut h, "Cro");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!h.state().palette.open && h.state().selected == Some(0) && !h.state().view.open);
+    ask(&mut h, "cro");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(2);
+    assert!(!h.state().palette.open && h.state().view.has(Tool::Crop));
+    settle(&mut h);
+    // One without a key, of the tool in hand; then again by Enter alone.
+    ask(&mut h, "turn the out");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(2);
+    let picture = |h: &Harness<'_, App>| h.state().settings.frames.get(&1).and_then(|t| t.get("picture")).map(value_text);
+    let turned = picture(&h).expect("turned");
+    settle(&mut h);
+    ask(&mut h, "");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(2);
+    assert_ne!(picture(&h), Some(turned), "the last one, again");
+    settle(&mut h);
+    press(&mut h, Modifiers::NONE, Key::C);
+    settle(&mut h);
+    // Compare is not taken for a key held.
+    ask(&mut h, "compare");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(3);
+    assert!(h.state().view.has(Tool::Compare));
+    h.run_steps(3);
+    assert!(h.state().view.has(Tool::Compare));
+    // What cannot be done is said, and stays undone.
+    ask(&mut h, "eject the hol");
+    h.get_by_label("Eject the holder");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().palette.open);
+    // Its own key closes it; the arrows choose; a click does it.
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    assert!(!h.state().palette.open);
+    ask(&mut h, "interface");
+    press(&mut h, Modifiers::NONE, Key::ArrowDown);
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(2);
+    // The name that begins so first, then in the table's order.
+    assert_eq!(h.state().size, 110);
+    ask(&mut h, "interface at");
+    click(&mut h, "Interface at 100 %");
+    h.run_steps(2);
+    assert_eq!(h.state().size, 100);
+    // Not over a window.
+    press(&mut h, Modifiers::NONE, Key::F1);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    assert!(h.state().help && !h.state().palette.open);
+}
+
+/// The actions without a key, given one: each does what its button does, or
+/// says why not.
+#[test]
+fn actions_without_a_key_take_one() {
+    let d = synthetic_roll("more-actions", 3);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    let run = |h: &mut Harness<'_, App>, id: &str| {
+        // Each in turn on the same key.
+        let a = h.state_mut();
+        a.user_keys = Keys::default();
+        a.user_keys.set(id, vec!["Ctrl+J".into()]);
+        a.use_keys();
+        a.toast = None;
+        press(h, Modifiers::COMMAND, Key::J);
+    };
+    let said = |h: &Harness<'_, App>| h.state().toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    h.state_mut().select(0);
+    run(&mut h, "invert-selection");
+    assert_eq!(h.state().selection(), [1, 2]);
+    run(&mut h, "show-kept");
+    assert!(said(&h).contains("no frame is rejected"), "{}", said(&h));
+    press(&mut h, Modifiers::NONE, Key::X);
+    for (id, n) in [("show-kept", 1), ("show-rejected", 2), ("show-all", 3)] {
+        run(&mut h, id);
+        assert_eq!(h.state().frames_shown().len(), n, "{id}");
+    }
+    for (id, n) in [("select-rejected", 2), ("select-own", 2), ("select-dusty", 2), ("select-soft", 2), ("select-apart", 2)] {
+        run(&mut h, id);
+        assert_eq!(h.state().selection().len(), n, "{id}");
+    }
+    run(&mut h, "count-frames");
+    assert!(h.state().uncounted(1));
+    run(&mut h, "count-frames");
+    assert!(!h.state().uncounted(1));
+    settle(&mut h);
+    for id in ["keep-look", "keep-settings"] {
+        run(&mut h, id);
+        assert!(!said(&h).is_empty(), "{id}");
+    }
+    // The windows.
+    type Open = fn(&mut App) -> &mut bool;
+    let windows: [(&str, Open); 6] = [
+        ("recipes", |a| &mut a.reciping.window.open),
+        ("signatures", |a| &mut a.signing.window.open),
+        ("borders", |a| &mut a.bordering.open),
+        ("presets", |a| &mut a.presetting.window.open),
+        ("protect", |a| &mut a.protection.open),
+        ("report", |a| &mut a.report),
+    ];
+    for (id, open) in windows {
+        run(&mut h, id);
+        assert!(std::mem::take(open(h.state_mut())), "{id}");
+        h.run_steps(2);
+    }
+    run(&mut h, "save-preset");
+    assert!(h.state_mut().presetting.draft.take().is_some());
+    run(&mut h, "renumber");
+    assert!(h.state_mut().renumbering.take().is_some());
+    run(&mut h, "new-roll");
+    assert!(h.state_mut().new_roll.take().is_some());
+    run(&mut h, "import");
+    assert!(h.state_mut().importing.take().is_some());
+    h.run_steps(2);
+    run(&mut h, "user-guide");
+    // A version: named, kept by Enter.
+    run(&mut h, "keep-version");
+    h.run_steps(3);
+    assert_eq!(h.state().versioning.as_ref().map(|v| v.0.as_str()), Some("version 1"));
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().versioning.is_none());
+    assert!(plenka_roll::history::list(&d).iter().any(|v| v.named && v.label == "version 1"));
+    run(&mut h, "keep-version");
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().versioning.is_none());
+    run(&mut h, "recompute");
+    settle(&mut h);
+    // In the tools.
+    h.state_mut().select(0);
+    h.state_mut().open_view();
+    h.state_mut().view.tool = Tool::Crop;
+    settle(&mut h);
+    run(&mut h, "level-line");
+    assert!(h.state().view.crop.level);
+    run(&mut h, "turn-outline");
+    settle(&mut h);
+    assert!(h.state().settings.frames[&1].contains_key("picture"));
+    run(&mut h, "reset-crop");
+    assert!(!h.state().settings.frames.get(&1).is_some_and(|t| t.contains_key("picture")));
+    settle(&mut h);
+    for id in ["straighten", "verticals"] {
+        run(&mut h, id);
+        settle(&mut h);
+    }
+    h.state_mut().view.tool = Tool::Masks;
+    h.run_steps(2);
+    for id in ["new-circle", "new-gradient", "new-brush"] {
+        run(&mut h, id);
+        assert!(h.state().view.zones.busy(), "{id}");
+    }
+    h.state_mut().view.zones.take(None);
+    h.state_mut().view.tool = Tool::Print;
+    settle(&mut h);
+    run(&mut h, "strip-time");
+    assert!(h.state().view.print.testing().is_some());
+    run(&mut h, "strip-time");
+    assert!(h.state().view.print.testing().is_none());
+    run(&mut h, "strip-grade");
+    assert!(said(&h).contains("for black and white"), "{}", said(&h));
+    go(&mut h, Step::Scan);
+    run(&mut h, "eject");
+    assert!(said(&h).contains("with a scanner"), "{}", said(&h));
+}

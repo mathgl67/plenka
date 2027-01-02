@@ -4,7 +4,7 @@
 //! The "?" menu, and the pages of the user guide.
 
 use super::{support, App};
-use crate::i18n::{self, tr};
+use crate::i18n::{self, t, tr};
 use crate::keymap::{self, Act};
 use eframe::egui;
 
@@ -31,8 +31,12 @@ impl App {
     /// The "?" menu: what explains the interface, and what it did.
     pub(super) fn help_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("?", |ui| {
-            if ui.add(egui::Button::new(tr!("Keyboard and mouse")).shortcut_text(keymap::keys_of(Act::Help))).clicked() {
+            if ui.add(crate::widgets::menu_entry(tr!("Keyboard and mouse"), keymap::keys_of(Act::Help))).clicked() {
                 self.help = !self.help;
+                ui.close();
+            }
+            if ui.add(crate::widgets::menu_entry(t("Find an action…"), keymap::keys_of(Act::Palette))).on_hover_text(tr!("Every action by its name, those without a key too")).clicked() {
+                self.open_palette();
                 ui.close();
             }
             if ui.button(tr!("User guide")).on_hover_text(tr!("In your browser")).clicked() {
@@ -56,7 +60,7 @@ impl App {
                     self.write_support(ui.ctx(), path, plenka_roll::support::report);
                 }
             }
-            if ui.add(egui::Button::new(tr!("Performance")).shortcut_text(keymap::keys_of(Act::Performance))).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
+            if ui.add(crate::widgets::menu_entry(tr!("Performance"), keymap::keys_of(Act::Performance))).on_hover_text(tr!("How long the work takes: the jobs under way, each stage's times")).clicked() {
                 self.perf.open = !self.perf.open;
                 ui.close();
             }

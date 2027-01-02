@@ -494,7 +494,7 @@ fn shots() {
     }
     settle(&mut h);
     // The Performance window, on what this run timed.
-    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    crate::keymap::run(crate::keymap::Act::Performance);
     h.run_steps(6);
     shot(&mut h, "performance");
     h.state_mut().perf.open = false;
@@ -1028,6 +1028,17 @@ fn pictures_of_the_keys() {
         shot(&mut h, "changed");
         click(&mut h, tr!("Reset all the keys…"));
         shot(&mut h, "reset");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        h.state_mut().help = false;
+        h.state_mut().user_keys = Default::default();
+        h.state_mut().use_keys();
+        h.state_mut().open_palette();
+        shot(&mut h, "palette");
+        h.state_mut().palette.typed = if name == "fr" { "tourn" } else { "turn" }.into();
+        shot(&mut h, "palette-found");
+        h.state_mut().palette.typed = if name == "fr" { "masque" } else { "mask" }.into();
+        shot(&mut h, "palette-not-now");
         drop(h);
         let mut h = harness_sized(dir.clone(), true, egui::vec2(960.0, 600.0));
         settle(&mut h);
@@ -1040,6 +1051,10 @@ fn pictures_of_the_keys() {
         h.state_mut().view.tool = Tool::Masks;
         h.key_press(egui::Key::F1);
         shot(&mut h, "small");
+        h.state_mut().help = false;
+        h.run_steps(3);
+        h.state_mut().open_palette();
+        shot(&mut h, "palette-small");
     }
     set(Lang::En);
 }

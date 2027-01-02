@@ -107,6 +107,45 @@ pub enum Act {
     Preview,
     Scan,
     RemoveArea,
+    /// Those below come without a key (`app/more_keys.rs`), but the palette.
+    InvertSelection,
+    SelectOwn,
+    SelectApart,
+    SelectDusty,
+    SelectSoft,
+    SelectRejected,
+    ShowAll,
+    ShowKept,
+    ShowRejected,
+    CountFrames,
+    /// The frames off the roll brought to it, their look kept or their settings.
+    KeepLook,
+    KeepSettings,
+    TurnOutline,
+    LevelLine,
+    Straighten,
+    Verticals,
+    ResetCrop,
+    NewCircle,
+    NewGradient,
+    NewBrush,
+    StripTime,
+    StripGrade,
+    Eject,
+    Recompute,
+    Renumber,
+    Protect,
+    KeepVersion,
+    NewRoll,
+    Import,
+    Recipes,
+    Signatures,
+    Borders,
+    Presets,
+    SavePreset,
+    Report,
+    UserGuide,
+    Palette,
 }
 
 impl Act {
@@ -371,11 +410,12 @@ pub enum Cat {
     Print,
     Scan,
     Roll,
+    Libraries,
     App,
 }
 
 impl Cat {
-    pub const ALL: [Cat; 13] = [Cat::Go, Cat::Tools, Cat::Display, Cat::Frames, Cat::Selection, Cat::Settings, Cat::Crop, Cat::Masks, Cat::Retouch, Cat::Print, Cat::Scan, Cat::Roll, Cat::App];
+    pub const ALL: [Cat; 14] = [Cat::Go, Cat::Tools, Cat::Display, Cat::Frames, Cat::Selection, Cat::Settings, Cat::Crop, Cat::Masks, Cat::Retouch, Cat::Print, Cat::Scan, Cat::Roll, Cat::Libraries, Cat::App];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -391,6 +431,7 @@ impl Cat {
             Cat::Print => tr!("Print"),
             Cat::Scan => tr!("Scan"),
             Cat::Roll => tr!("Roll"),
+            Cat::Libraries => tr!("Libraries"),
             Cat::App => tr!("Application"),
         }
     }
@@ -410,10 +451,17 @@ pub struct Entry {
     what: &'static str,
     /// Only worth a key: a step at a time, or what a click does as well.
     pub in_hand: bool,
+    /// Done by `App::more_keys`.
+    pub more: bool,
 }
 
 const fn entry(id: &'static str, act: Act, cats: &'static [Cat], at: u8, keys: &'static [Press], name: &'static str, what: &'static str) -> Entry {
-    Entry { id, act, cats, at, keys, name, what, in_hand: false }
+    Entry { id, act, cats, at, keys, name, what, in_hand: false, more: false }
+}
+
+/// An action without a key of its own.
+const fn more(id: &'static str, act: Act, cats: &'static [Cat], at: u8, name: &'static str, what: &'static str) -> Entry {
+    Entry { more: true, ..entry(id, act, cats, at, &[], name, what) }
 }
 
 impl Entry {
@@ -489,7 +537,10 @@ pub static ENTRIES: &[Entry] = &[
     entry("side-panel", Act::SidePanel, &[Cat::Display], ROLL, &[key(Key::F7)], "Show or hide the side panel", "the settings, at the right"),
     entry("histogram", Act::Histogram, &[Cat::Display], ROLL, &[key(Key::F8)], "Show or hide the histogram", "at the top of the side panel"),
     entry("background", Act::Background, &[Cat::Display], ROLL, &[key(Key::F9)], "Change the pictures' background", "middle gray, black, white"),
-    entry("full-screen", Act::FullScreen, &[Cat::Display], ANY, &[key(Key::F11)], "Show the window full screen", "or back"),
+    entry("full-screen", Act::FullScreen, &[Cat::Display], ANY, &[key(Key::F11), ctrl_shift(Key::F)], "Show the window full screen", "or back"),
+    more("show-all", Act::ShowAll, &[Cat::Display], TABLE, "Show all the frames", "the rejected ones dimmed"),
+    more("show-kept", Act::ShowKept, &[Cat::Display], TABLE, "Show the frames kept", "the rejected ones hidden"),
+    more("show-rejected", Act::ShowRejected, &[Cat::Display], TABLE, "Show the rejected frames", "alone, to take some back"),
     // Frames.
     entry("previous", Act::Previous, &[Cat::Frames], ROLL, &[key(Key::ArrowLeft)], "Previous frame", "the one before, in the roll").in_hand(),
     entry("next", Act::Next, &[Cat::Frames], ROLL, &[key(Key::ArrowRight)], "Next frame", "the one after, in the roll").in_hand(),
@@ -502,7 +553,10 @@ pub static ENTRIES: &[Entry] = &[
     entry("mirror", Act::Mirror, &[Cat::Frames], ROLL, &[key(Key::H)], "Mirror the frames", "those selected, or back"),
     entry("reject", Act::Reject, &[Cat::Frames], SETTINGS, &[key(Key::X)], "Reject the frames", "those selected: dimmed, left out of the export; or take them back"),
     entry("reset-frames", Act::ResetFrames, &[Cat::Frames], ROLL, &[ctrl_shift(Key::R)], "Reset the frames' settings", "those selected, back to the roll's settings"),
-    entry("delete-frames", Act::DeleteFrames, &[Cat::Frames], SETTINGS, &[key(Key::Delete)], "Delete the frames…", "those selected: their scans to the trash, after asking"),
+    entry("delete-frames", Act::DeleteFrames, &[Cat::Frames], SETTINGS, &[key(Key::Delete), ctrl(Key::Backspace)], "Delete the frames…", "those selected: their scans to the trash, after asking"),
+    more("count-frames", Act::CountFrames, &[Cat::Frames], SETTINGS, "Leave the frames out of the analysis", "the roll's; again: those selected count in it"),
+    more("keep-look", Act::KeepLook, &[Cat::Frames], SETTINGS, "Bring the frames to the roll, their look kept", "those selected that are off it: analysed with it again"),
+    more("keep-settings", Act::KeepSettings, &[Cat::Frames], SETTINGS, "Bring the frames to the roll, their settings kept", "those selected that are off it: their look may change"),
     // Selection.
     entry("select-all", Act::SelectAll, &[Cat::Selection], ROLL, &[ctrl(Key::A)], "Select all the frames", "Escape: only one, then none"),
     entry("extend-left", Act::ExtendLeft, &[Cat::Selection], ROLL, &[shift(Key::ArrowLeft)], "Extend the selection left", "by a frame").in_hand(),
@@ -511,6 +565,12 @@ pub static ENTRIES: &[Entry] = &[
     entry("extend-down", Act::ExtendDown, &[Cat::Selection], TABLE, &[shift(Key::ArrowDown)], "Extend the selection down", "by a row").in_hand(),
     entry("extend-first", Act::ExtendFirst, &[Cat::Selection], ROLL, &[shift(Key::Home)], "Extend the selection to the first frame", "from the active one").in_hand(),
     entry("extend-last", Act::ExtendLast, &[Cat::Selection], ROLL, &[shift(Key::End)], "Extend the selection to the last frame", "from the active one").in_hand(),
+    more("invert-selection", Act::InvertSelection, &[Cat::Selection], TABLE, "Invert the selection", "the others, in place of those selected"),
+    more("select-own", Act::SelectOwn, &[Cat::Selection], TABLE, "Select the frames with their own settings", "set apart from the roll"),
+    more("select-apart", Act::SelectApart, &[Cat::Selection], TABLE, "Select the frames off the roll", "kept as they were set, the roll having changed since"),
+    more("select-dusty", Act::SelectDusty, &[Cat::Selection], TABLE, "Select the dusty frames", "to clean and scan again"),
+    more("select-soft", Act::SelectSoft, &[Cat::Selection], TABLE, "Select the soft frames", "less sharp than the others"),
+    more("select-rejected", Act::SelectRejected, &[Cat::Selection], TABLE, "Select the rejected frames", "left out of the export"),
     // Settings.
     entry("choose-exposure", Act::Choose(0), &[Cat::Settings], SETTINGS, &[key(Key::Num1)], "Adjust the exposure", "the setting made active (or click its name)"),
     entry("choose-contrast", Act::Choose(1), &[Cat::Settings], SETTINGS, &[key(Key::Num2)], "Adjust the contrast", "the setting made active (or click its name)"),
@@ -532,7 +592,15 @@ pub static ENTRIES: &[Entry] = &[
     entry("perspective-lines", Act::Lines, &[Cat::Crop], CROP | LINES, &[key(Key::P)], "Draw the perspective's lines", "along what should be upright or level"),
     entry("guide", Act::Guide, &[Cat::Crop], CROP | LINES, &[key(Key::O)], "Change the crop's guide", "thirds, golden ratio, spiral, diagonals, grid, none"),
     entry("spiral", Act::Spiral, &[Cat::Crop], CROP | LINES, &[shift(Key::O)], "Turn the spiral", "the guide's, a quarter turn"),
+    more("turn-outline", Act::TurnOutline, &[Cat::Crop], CROP | LINES, "Turn the outline", "portrait for landscape; the picture stays as it is"),
+    more("level-line", Act::LevelLine, &[Cat::Crop], CROP | LINES, "Draw a level line", "along a horizon or a wall: the picture is turned to make it straight"),
+    more("straighten", Act::Straighten, &[Cat::Crop], CROP | LINES, "Straighten the perspective by itself", "by the straight lines of the picture, upright and level"),
+    more("verticals", Act::Verticals, &[Cat::Crop], CROP | LINES, "Straighten the verticals only", "by the upright lines of the picture"),
+    more("reset-crop", Act::ResetCrop, &[Cat::Crop], CROP | LINES, "Reset the crop", "the picture found again, not turned"),
     // Masks, retouching.
+    more("new-circle", Act::NewCircle, &[Cat::Masks], MASKS, "Draw a circle", "then drag on the picture from the middle"),
+    more("new-gradient", Act::NewGradient, &[Cat::Masks], MASKS, "Draw a gradient", "then drag on the picture from where it is whole"),
+    more("new-brush", Act::NewBrush, &[Cat::Masks], MASKS, "Paint a mask", "then paint on the picture; Ctrl erases"),
     entry("mask-tint", Act::MaskTint, &[Cat::Masks], MASKS, &[key(Key::O)], "Show the mask in red", "the chosen one, always"),
     entry("brush-smaller", Act::BrushSmaller, &[Cat::Masks, Cat::Retouch], MASKS | RETOUCH, &[key(Key::OpenBracket)], "Smaller brush", "or stroke (or Shift+wheel)").in_hand(),
     entry("brush-larger", Act::BrushLarger, &[Cat::Masks, Cat::Retouch], MASKS | RETOUCH, &[key(Key::CloseBracket)], "Larger brush", "or stroke (or Shift+wheel)").in_hand(),
@@ -544,19 +612,37 @@ pub static ENTRIES: &[Entry] = &[
     entry("darker", Act::Darker, &[Cat::Print], PRINT, &[key(Key::ArrowDown)], "Darker print", "a step more exposure").in_hand(),
     entry("harder", Act::Harder, &[Cat::Print], PRINT, &[key(Key::PageUp)], "Harder print", "half a grade (black and white)").in_hand(),
     entry("softer", Act::Softer, &[Cat::Print], PRINT, &[key(Key::PageDown)], "Softer print", "half a grade (black and white)").in_hand(),
+    more("strip-time", Act::StripTime, &[Cat::Print], PRINT, "Test strip of the exposure", "seven times side by side; again: the picture"),
+    more("strip-grade", Act::StripGrade, &[Cat::Print], PRINT, "Test strip of the grade", "seven papers side by side (black and white); again: the picture"),
     // Scan.
     entry("preview", Act::Preview, &[Cat::Scan], ANY, &[ctrl(Key::P)], "Preview the holder", "from the roll, it first goes to the Scan screen"),
     entry("scan", Act::Scan, &[Cat::Scan], SCAN, &[ctrl(Key::Enter)], "Scan the frames", "those of the preview; the roll comes back with the first one"),
     entry("remove-area", Act::RemoveArea, &[Cat::Scan], SCAN, &[key(Key::Delete), key(Key::Backspace)], "Remove the frame of the holder", "the selected one: it is not scanned"),
+    more("eject", Act::Eject, &[Cat::Scan], SCAN, "Eject the holder", "the scanner gives it back"),
     // Roll.
+    more("new-roll", Act::NewRoll, &[Cat::Roll], ANY, "New roll…", "a folder named, to scan into"),
+    more("import", Act::Import, &[Cat::Roll], ANY, "Import pictures…", "a lab's, or a camera's, brought into a roll"),
     entry("open-roll", Act::OpenRoll, &[Cat::Roll], ANY, &[ctrl(Key::O)], "Open a roll…", "a folder of scans"),
     entry("save", Act::Save, &[Cat::Roll], ANY, &[ctrl(Key::S)], "Save now", "it also is by itself, after each change"),
     entry("undo", Act::Undo, &[Cat::Roll], ANY, &[ctrl(Key::Z)], "Undo", "the last change of the settings or the information"),
     entry("redo", Act::Redo, &[Cat::Roll], ANY, &[ctrl_shift(Key::Z), ctrl(Key::Y)], "Redo", "what was undone"),
     entry("export", Act::Export, &[Cat::Roll], ANY, &[ctrl(Key::E)], "Export", "from elsewhere, it first goes to the export"),
+    more("recompute", Act::Recompute, &[Cat::Roll], ROLL, "Recompute the roll", "every frame measured again from the scans on disk"),
+    more("renumber", Act::Renumber, &[Cat::Roll], ROLL, "Renumber the frames…", "as the negative does"),
+    more("protect", Act::Protect, &[Cat::Roll], ROLL, "Protect the scans…", "parity beside them, to repair what a disk damages"),
+    more("keep-version", Act::KeepVersion, &[Cat::Roll], ROLL, "Keep a version…", "the settings and the information under a name, to come back to"),
+    // Libraries.
+    more("recipes", Act::Recipes, &[Cat::Libraries], ROLL, "Edit the recipes…", "the files an export writes"),
+    more("signatures", Act::Signatures, &[Cat::Libraries], ROLL, "Edit the signatures…", "a text or a picture on the positives"),
+    more("borders", Act::Borders, &[Cat::Libraries], ROLL, "Edit the borders…", "around the positives"),
+    more("presets", Act::Presets, &[Cat::Libraries], ROLL, "Manage the presets…", "settings kept under a name"),
+    more("save-preset", Act::SavePreset, &[Cat::Libraries], ROLL, "Save these settings as a preset…", "those changed here, for any roll"),
     // Application.
+    entry("palette", Act::Palette, &[Cat::App], ANY, &[ctrl_shift(Key::P)], "Find an action…", "typed by its name, done by Enter"),
     entry("help", Act::Help, &[Cat::App], ANY, &[key(Key::F1), key(Key::Questionmark)], "Keyboard and mouse", "this window: what the keys do, and to change them"),
-    entry("performance", Act::Performance, &[Cat::App], ANY, &[ctrl_shift(Key::P)], "Show the performance", "how long the work takes"),
+    entry("performance", Act::Performance, &[Cat::App], ANY, &[], "Show the performance", "how long the work takes"),
+    more("report", Act::Report, &[Cat::App], ANY, "Show the report", "every line of the work, the errors too"),
+    more("user-guide", Act::UserGuide, &[Cat::App], ANY, "Open the user guide", "in the browser"),
     entry("interface-larger", Act::InterfaceLarger, &[Cat::App], ANY, &[ctrl(Key::Plus), ctrl(Key::Equals)], "Larger interface", "its texts and its buttons"),
     entry("interface-smaller", Act::InterfaceSmaller, &[Cat::App], ANY, &[ctrl(Key::Minus)], "Smaller interface", "its texts and its buttons"),
     entry("interface-normal", Act::InterfaceNormal, &[Cat::App], ANY, &[ctrl(Key::Num0)], "Interface at 100 %", "neither larger nor smaller"),

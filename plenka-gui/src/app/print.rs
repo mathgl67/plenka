@@ -143,7 +143,7 @@ pub(super) struct Easel {
     base: Settings,
     pub(super) now: Exposed,
     /// Black and white: it has grades.
-    bw: bool,
+    pub(super) bw: bool,
 }
 
 impl Easel {

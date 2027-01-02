@@ -2,7 +2,7 @@
 // Copyright (C) 2026 mathgl67
 
 //! Which actions of `keymap.rs` can be done now, and why the others cannot:
-//! what the keys' window shows first. An action said possible is done when it is asked
+//! what the keys' window shows first, and the palette's reasons. An action said possible is done when it is asked
 //! (`what_can_be_done_is_done`); where a key acts (`App::place`) is not
 //! enough: nothing sets a setting at the Export step, nor zooms a test strip.
 
@@ -11,6 +11,7 @@ use super::views::Tool;
 use super::{App, Screen, Task};
 use crate::i18n::tr;
 use crate::keymap::{self, place, Act};
+use plenka_filmscan::zone::MAX_ZONES;
 
 /// Where the keys of an action act, in words; none when it is wherever a
 /// roll is.
@@ -33,6 +34,12 @@ pub(super) fn where_it_acts(at: u8) -> Option<&'static str> {
 }
 
 impl App {
+    /// Whether frame `i`'s image is there, and not being measured again.
+    fn zoomable(&self, i: usize) -> bool {
+        let measured = self.frames.get(i).is_some_and(|f| f.proxy.is_some());
+        (measured || !(self.view.look.scan || self.cropping())) && (self.view.look.scan || self.on_screen(i).is_some())
+    }
+
     /// Whether `act` can be done as things are; else why not.
     pub(super) fn can(&self, act: Act) -> Result<(), &'static str> {
         use Act::*;
@@ -85,7 +92,7 @@ impl App {
             Clipping => positive(),
             Defects => positive().and_then(|()| need(self.selected.is_some_and(|i| self.has_defects(i)), tr!("for a scan with an infrared pass"))),
             ZoomToggle | ZoomWhole | ZoomIn | ZoomOut if scan => need(self.scan.previewed(), tr!("once the holder is previewed")),
-            ZoomToggle | ZoomWhole | ZoomIn | ZoomOut => need(!tiles, tr!("not among variants")).and_then(|()| need(self.view.look.scan || self.selected.is_some_and(|i| self.on_screen(i).is_some()), tr!("once the picture is rendered"))),
+            ZoomToggle | ZoomWhole | ZoomIn | ZoomOut => need(!tiles, tr!("not among variants")).and_then(|()| need(self.selected.is_some_and(|i| self.zoomable(i)), tr!("once the picture is rendered"))),
             BrushSmaller | BrushLarger => need(at != place::MASKS || self.view.zones.painting.is_some(), tr!("with a brush in hand")),
             TurnRight | TurnLeft if scan => need(self.scan.can_turn(), tr!("once the holder is previewed")),
             TurnRight | TurnLeft => frames().and_then(|()| selected()),
@@ -105,6 +112,15 @@ impl App {
             Preview => need(scan, tr!("on the Scan screen")).and_then(|()| need(self.scan.can_preview(), tr!("once the scanner is free, a roll open"))),
             Scan => need(self.scan.ready() || self.scan.can_shoot(), tr!("once the holder is previewed")),
             RemoveArea => need(self.scan.area_chosen(), tr!("nothing is chosen")),
+            ShowAll | ShowKept | ShowRejected => need(self.any_rejected(), tr!("no frame is rejected")),
+            CountFrames => selected(),
+            KeepLook | KeepSettings => selected().and_then(|()| need(!self.off_the_roll(&self.selection()).is_empty(), tr!("the frames are on the roll"))),
+            TurnOutline | Straighten | Verticals | ResetCrop => self.selected.map_or(Ok(()), |i| self.can_crop(i, act)),
+            NewCircle | NewGradient | NewBrush => need(self.selected.is_some_and(|i| self.zones_of(i).len() < MAX_ZONES), tr!("as many masks as a frame can have")),
+            StripTime => need(self.selected.and_then(|i| self.easel(i)).is_some(), tr!("once the frames are measured")),
+            StripGrade => need(self.selected.and_then(|i| self.easel(i)).is_some_and(|e| e.bw), tr!("for black and white")),
+            Eject => need(self.scan.can_eject(), tr!("with a scanner at rest that can")),
+            Recompute | Renumber | Import => need(!self.files_busy(), tr!("not while frames are measured, exported, scanned or protected")),
             _ => Ok(()),
         }
     }

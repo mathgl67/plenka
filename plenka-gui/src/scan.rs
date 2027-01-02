@@ -460,6 +460,19 @@ impl ScanScreen {
         self.camera.chosen && if self.driving() { !self.shooting() } else { self.cannot_watch().is_none() }
     }
 
+    /// Whether the scanner can give its holder back now.
+    pub fn can_eject(&self) -> bool {
+        !self.camera.chosen && !self.busy() && self.ejector().is_some()
+    }
+
+    pub fn eject(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
+        let Some(ejector) = self.ejector().filter(|_| !self.busy()) else { return };
+        self.job = Some(Job::Eject);
+        self.status = None;
+        let to = self.job_report(tx, ctx);
+        work::eject(Some(ejector), to);
+    }
+
     /// Whether a frame of the holder is chosen, and can be removed.
     pub fn area_chosen(&self) -> bool {
         !self.camera.chosen && self.previewed() && !self.busy() && self.selected.is_some_and(|i| i < self.areas.len())
@@ -1243,12 +1256,8 @@ impl ScanScreen {
             ui.strong(i18n::t(what));
         }
         // Whatever became of the preview: one stopped leaves the holder in.
-        let ejector = self.ejector().filter(|_| !self.busy());
-        if ejector.is_some() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
-            self.job = Some(Job::Eject);
-            self.status = None;
-            let to = self.job_report(tx, ctx);
-            work::eject(ejector, to);
+        if self.can_eject() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
+            self.eject(tx, ctx);
         }
         if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
             self.stop();

@@ -57,6 +57,8 @@ mod borders;
 mod by_hand;
 mod can;
 mod keyboard;
+mod more_keys;
+mod palette;
 mod signature;
 mod steps;
 mod start;
@@ -269,6 +271,9 @@ pub struct App {
     /// The keys' window shown.
     help: bool,
     keys: keyboard::Window,
+    palette: palette::Palette,
+    /// The name of a version to keep, asked; its field just shown.
+    versioning: Option<(String, bool)>,
     /// The keys the user changed, and their file (none: not saved).
     user_keys: plenka_roll::keys::Keys,
     keys_path: Option<PathBuf>,
@@ -390,6 +395,8 @@ impl App {
             panel: settings_panel::Panel::default(),
             help: false,
             keys: keyboard::Window::default(),
+            palette: palette::Palette::default(),
+            versioning: None,
             size: kept.size.filter(|s| preferences::SIZES.contains(s)).unwrap_or(100),
             window_for: 100,
             toast: None,
@@ -1070,7 +1077,9 @@ impl eframe::App for App {
         self.leaving_window(&ctx);
         self.new_roll_window(&ctx);
         self.import_window(&ctx);
+        self.version_window(&ctx);
         self.keyboard_window(&ctx);
+        self.palette_window(&ctx);
         self.dropped(&ctx);
         egui::Panel::left("column").resizable(false).exact_size(steps::COLUMN).frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(4)).show(ui, |ui| self.column(ui));
         let foot = egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() });

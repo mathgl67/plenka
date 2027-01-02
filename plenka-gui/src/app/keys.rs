@@ -61,6 +61,11 @@ impl App {
     /// closes the window; the others leave nothing to the roll behind but
     /// what is typed in a field, which egui gives it.
     pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
+        if self.palette.open {
+            (self.had_focus, self.front) = (ctx.egui_wants_keyboard_input(), true);
+            self.palette_in_front(ctx);
+            return;
+        }
         if self.help && !self.asked() && self.keyboard_in_front(ctx) {
             (self.had_focus, self.front) = (ctx.egui_wants_keyboard_input(), true);
             return;
@@ -73,7 +78,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.help || self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.importing.is_some() || self.renumbering.is_some() || self.protection.open;
+        let window = self.help || self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.importing.is_some() || self.renumbering.is_some() || self.versioning.is_some() || self.protection.open;
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -89,7 +94,7 @@ impl App {
             if self.import_busy() || self.importing.take().is_some() {
                 return;
             }
-            if self.new_roll.take().is_some() || self.renumbering.take().is_some() || self.presetting.draft.take().is_some() {
+            if self.new_roll.take().is_some() || self.versioning.take().is_some() || self.renumbering.take().is_some() || self.presetting.draft.take().is_some() {
                 return;
             }
             for open in [&mut self.signing.window.open, &mut self.bordering.open, &mut self.presetting.window.open, &mut self.reciping.window.open, &mut self.protection.open, &mut self.report, &mut self.perf.open] {
@@ -144,8 +149,16 @@ impl App {
     /// The keys, those with Ctrl that work even while typing first; the
     /// others not while text is being typed or something is in front.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        // The palette has them all.
+        if self.palette.open {
+            return;
+        }
         let at = self.place();
         let global = |act| keymap::pressed(ctx, act, at);
+        if !self.front && global(Act::Palette) {
+            self.open_palette();
+            return;
+        }
         if global(Act::Performance) {
             self.perf.open = !self.perf.open;
         }
@@ -194,6 +207,7 @@ impl App {
             let now = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!now));
         }
+        self.more_keys(ctx);
         self.scan_keys(ctx);
         if self.screen != Screen::Roll || self.dir.is_none() || self.frames.is_empty() {
             return;

@@ -130,7 +130,7 @@ fn lines_of(cat: Cat) -> impl Iterator<Item = Line> {
 }
 
 /// What is about `at` itself, first when it is there that we are.
-fn cats_at(at: u8) -> &'static [Cat] {
+pub(super) fn cats_at(at: u8) -> &'static [Cat] {
     match at {
         place::CROP | place::LINES => &[Cat::Crop],
         place::MASKS => &[Cat::Masks],
@@ -425,6 +425,10 @@ impl App {
         }
         // The keys, from the right: what adds one is always at the same place.
         let mut x = row.right() - look::TIGHT;
+        if keymap::keys(i).is_empty() {
+            // In line with the keys of the others.
+            x -= CHIP + look::TIGHT;
+        }
         let mut chip = |ui: &mut egui::Ui, salt: usize, press: Option<Press>, text: &str, kind: Chip| {
             let font = egui::FontId::proportional(look::TEXT);
             let wide = ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x;

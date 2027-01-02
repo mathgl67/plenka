@@ -168,7 +168,7 @@ impl ZoneTool {
     }
 
     /// Take up `kind`, or put it down (None).
-    fn take(&mut self, kind: Option<Kind>) {
+    pub(super) fn take(&mut self, kind: Option<Kind>) {
         self.put_down();
         (self.creating, self.painting) = (kind, (kind == Some(Kind::Brush)).then_some(false));
     }

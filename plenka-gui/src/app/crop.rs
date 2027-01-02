@@ -235,6 +235,12 @@ impl CropTool {
         self.editor.drop_drag();
     }
 
+    /// A level line to draw, or no longer.
+    pub(super) fn take_level(&mut self) {
+        self.put_lines_down();
+        self.level = !self.level;
+    }
+
     /// The perspective's lines no longer in hand.
     pub(super) fn put_lines_down(&mut self) {
         if self.lines {
@@ -861,6 +867,39 @@ impl App {
         self.set(Some(n), "angle", ((angle - st.roll_angle).abs() >= 0.005).then_some(toml::Value::Float(angle)));
     }
 
+    /// Frame `i`'s outline turned the other way, its picture as it is.
+    pub(super) fn turn_outline(&mut self, i: usize) {
+        let Some((st, p)) = self.crop_state(i).and_then(|st| st.picture.map(|p| (st, p))) else { return };
+        let r = turned(self.view.crop.picture(i, p), st.scan);
+        self.set(Some(self.frames[i].number), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
+        self.changed(Some(i));
+        self.setting_changed("picture", Some(i));
+    }
+
+    /// Whether frame `i` has an outline or an angle of its own.
+    fn own_crop(&self, i: usize, st: &CropState) -> bool {
+        st.by_hand || self.settings.frames.get(&self.frames[i].number).is_some_and(|t| t.contains_key("angle"))
+    }
+
+    /// Its picture found again, not turned.
+    pub(super) fn reset_crop(&mut self, i: usize) {
+        let n = self.frames[i].number;
+        self.set(Some(n), "picture", None);
+        self.set(Some(n), "angle", None);
+        self.changed(Some(i));
+        self.setting_changed("picture", Some(i));
+    }
+
+    /// Why `act` cannot be done to frame `i`'s crop.
+    pub(super) fn can_crop(&self, i: usize, act: Act) -> Result<(), &'static str> {
+        let Some(st) = self.crop_state(i) else { return Err(tr!("once the picture is rendered")) };
+        match act {
+            Act::TurnOutline if st.picture.is_none() => Err(tr!("no picture was found")),
+            Act::ResetCrop if !self.own_crop(i, &st) => Err(tr!("it is as it was found")),
+            _ => Ok(()),
+        }
+    }
+
     /// Frame `i`'s perspective put right by the straight lines of its
     /// picture, as numbers, a step of its own for undo: both ways, or the
     /// `upright` ones as it is shown alone. Else nothing, and why.
@@ -1134,23 +1173,15 @@ impl App {
             let level = icons::labelled(ui, Icon::Level, tr!("Draw a level line"), Some(self.view.crop.level))
                 .on_hover_text(tr!("Draw a line along what should be level (a horizon) or upright: the picture is turned to make it so (or Ctrl+drag)"));
             if level.clicked() {
-                self.view.crop.put_lines_down();
-                self.view.crop.level = !self.view.crop.level;
+                self.view.crop.take_level();
             }
-            if let Some(p) = st.picture
+            if st.picture.is_some()
                 && icons::labelled(ui, Icon::Outline, tr!("Turn the outline"), None).on_hover_text(tr!("The outline turned the other way: portrait for landscape. The picture itself stays as it is")).clicked()
             {
-                let r = turned(self.view.crop.picture(i, p), st.scan);
-                self.set(Some(n), "picture", Some(toml::Value::String(format!("{:.2},{:.2},{:.2},{:.2}", r.0, r.1, r.2, r.3))));
-                self.changed(Some(i));
-                self.setting_changed("picture", Some(i));
+                self.turn_outline(i);
             }
-            let own_angle = self.settings.frames.get(&n).is_some_and(|t| t.contains_key("angle"));
-            if (st.by_hand || own_angle) && ui.button(tr!("Reset crop")).on_hover_text(tr!("The picture found again, not turned (the roll's angle)")).clicked() {
-                self.set(Some(n), "picture", None);
-                self.set(Some(n), "angle", None);
-                self.changed(Some(i));
-                self.setting_changed("picture", Some(i));
+            if self.own_crop(i, &st) && ui.button(tr!("Reset crop")).on_hover_text(tr!("The picture found again, not turned (the roll's angle)")).clicked() {
+                self.reset_crop(i);
             }
         });
         ui.add_space(look::GAP);

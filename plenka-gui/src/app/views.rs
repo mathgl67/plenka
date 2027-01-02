@@ -1499,7 +1499,7 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
         ui.weak(tr!("{} frames selected", count));
     }
     if !large {
-        if ui.add(egui::Button::new(tr!("Frame view")).shortcut_text(keys_of(Act::OpenFrame))).clicked() {
+        if ui.add(crate::widgets::menu_entry(tr!("Frame view"), keys_of(Act::OpenFrame))).clicked() {
             ui.close();
             return Some(FrameAction::Open);
         }
@@ -1525,7 +1525,7 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
                 return Some(FrameAction::ToRoll(look));
             }
         }
-        if ui.add(egui::Button::new(text).shortcut_text(keys)).clicked() {
+        if ui.add(crate::widgets::menu_entry(text, keys)).clicked() {
             ui.close();
             return Some(action);
         }
@@ -1547,7 +1547,7 @@ fn frame_menu(ui: &mut egui::Ui, MenuState { count, busy, can_export, rejected, 
         return Some(FrameAction::Renumber);
     }
     let delete = if count > 1 { tr!("Delete {} frames…", count) } else { tr!("Delete frame…").to_string() };
-    if ui.add_enabled(!busy, egui::Button::new(delete).shortcut_text(keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
+    if ui.add_enabled(!busy, crate::widgets::menu_entry(delete, keys_of(Act::DeleteFrames))).on_disabled_hover_text(tr!("Not while frames are measured, exported, scanned or protected")).clicked() {
         ui.close();
         return Some(FrameAction::Delete);
     }
