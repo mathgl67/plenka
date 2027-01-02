@@ -49,12 +49,15 @@ pub struct Toning {
     pub highlights: Tint,
 }
 
+const SELENIUM: Toning = Toning { shadows: Tint::new(5.0, 12.0), highlights: Tint::new(5.0, 2.0) };
+const GOLD: Toning = Toning { shadows: Tint::new(260.0, 8.0), highlights: Tint::new(255.0, 22.0) };
+
 /// The toners by name.
 pub const TONERS: [(&str, Toning); 4] = [
-    ("selenium", Toning { shadows: Tint::new(5.0, 12.0), highlights: Tint::new(5.0, 2.0) }),
+    ("selenium", SELENIUM),
     ("sepia", Toning { shadows: Tint::new(55.0, 25.0), highlights: Tint::new(75.0, 45.0) }),
-    ("gold", Toning { shadows: Tint::new(260.0, 8.0), highlights: Tint::new(255.0, 22.0) }),
-    ("selenium-gold", Toning { shadows: Tint::new(5.0, 12.0), highlights: Tint::new(255.0, 22.0) }),
+    ("gold", GOLD),
+    ("selenium-gold", Toning { shadows: SELENIUM.shadows, highlights: GOLD.highlights }),
 ];
 
 /// Steps of the table over 0..1, straight between them.
@@ -201,7 +204,6 @@ mod tests {
             out[0][0] - out[2][0]
         };
         let [(_, selenium), (_, sepia), (_, gold), (_, both)] = TONERS;
-        assert_eq!((both.shadows, both.highlights), (selenium.shadows, gold.highlights));
         assert!(warm(&both, 0.2) > 0.0 && warm(&both, 0.7) < -0.03);
         assert!(warm(&sepia, 0.7) > 0.1 && warm(&sepia, 0.7) > warm(&sepia, 0.3) && warm(&sepia, 0.3) > 0.03);
         assert!(warm(&gold, 0.7) < -0.03);
