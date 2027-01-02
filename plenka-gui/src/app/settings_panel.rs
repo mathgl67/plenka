@@ -225,7 +225,7 @@ const CONTROLS: &[Control] = &[
     control("vignette-size", "Vignette size", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.vignette_size), "How much of the picture the vignette leaves alone, from the center to the corners; smaller: a wider, softer fall-off"),
     control("shoulder", "Shoulder", G::Tone, W::Always, K::Number(0.0..=1.0, 0.02, |a| a.shoulder), "Highlights above this knee fade to white instead of clipping: the lower, the more gently; 1: off"),
     control("preserve-hue", "Keep hue", G::Tone, W::Color, K::Number(0.0..=1.0, 0.02, |a| a.preserve_hue), "How much the shoulder keeps the hue of bright colors (an orange sunset stays orange); 0: channel by channel"),
-    control("toning", "Toning", G::Tone, W::Gray, K::Toning, "A black and white positive colored as a print in a toner's bath, its tones unmoved: selenium (cold shadows), sepia (warm), gold (cool highlights), then its tints by hand. The files are in color (not on DNG)"),
+    control("toning", "Toning", G::Tone, W::Gray, K::Toning, "A black and white positive colored as a print in a toner's bath, its tones unmoved: selenium (cold shadows), sepia (warm), gold (cool highlights), selenium and gold (both), then its tints by hand. The files are in color (not on DNG)"),
     control("balance-shadows", "Shadow balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_shadows), "The balance of the shadows alone, in stops: for a cast they have and the rest has not (green shadows). Middle gray stays"),
     control("balance-highlights", "Highlight balance", G::Color, W::Color, K::Rgb(-1.0..=1.0, |a| a.balance_highlights), "The balance of the highlights alone, in stops: for a cast they have and the rest has not (pink clouds). Middle gray stays"),
     control("vibrance", "Vibrance", G::Color, W::Color, K::Number(-1.0..=1.0, 0.02, |a| a.vibrance), "Saturation of the muted colors only: skin and foliage gain, vivid colors stay"),
@@ -311,6 +311,7 @@ fn t_value(v: &str) -> String {
         "selenium" => tr!("selenium").to_string(),
         "sepia" => tr!("sepia").to_string(),
         "gold" => tr!("gold").to_string(),
+        "selenium-gold" => tr!("selenium and gold").to_string(),
         other => other.to_string(),
     }
 }
