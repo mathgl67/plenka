@@ -109,7 +109,7 @@ impl App {
         self.palette = Palette { open: true, recent, ..Palette::default() };
     }
 
-    fn close_palette(&mut self, ctx: &egui::Context) {
+    pub(super) fn close_palette(&mut self, ctx: &egui::Context) {
         self.palette.open = false;
         // The keys are the roll's again.
         ctx.memory_mut(|m| m.focused().inspect(|&f| m.surrender_focus(f)));
@@ -136,7 +136,7 @@ impl App {
             return self.palette_done(ctx, ENTRIES[i].act);
         }
         // F1 and the like wait.
-        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Key { key, pressed: true, .. } if matches!(key, Key::Tab) || key.name().len() > 1 && key.name().starts_with('F'))));
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Key { key, pressed: true, .. } if *key == Key::Tab || keymap::function_key(*key))));
     }
 
     /// `act` done in the next frame, the palette gone.
@@ -198,8 +198,7 @@ impl App {
                     Some(why) => tr!("Not now: {}", why),
                     None => tr!("{}: {}", ENTRIES[i].name(), ENTRIES[i].what()),
                 };
-                let line = ui.scope_builder(egui::UiBuilder::new().max_rect(foot.with_min_y(foot.top() + look::TIGHT)), |ui| ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate()));
-                line.inner.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "about"));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(foot.with_min_y(foot.top() + look::TIGHT)), |ui| ui.add(egui::Label::new(egui::RichText::new(text).weak()).truncate()));
             }
         });
         self.palette.reveal = false;

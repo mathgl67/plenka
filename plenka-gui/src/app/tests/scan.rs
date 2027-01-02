@@ -479,6 +479,13 @@ fn the_scan_screen_s_choices_and_frames() {
     h.get(By::new().role(Role::Button).label("Preview")).click();
     wait(&mut h, "the preview", |a| !a.scan.busy() && (a.scan.previewed() || a.scan.status.is_some()));
     assert_eq!(h.state().scan.areas.len(), 2, "{:?}", h.state().scan.status);
+    // Its keys, read from the table.
+    h.get_by_label("Editing the frames").click();
+    h.run_steps(20);
+    h.get_by_label("Remove the selected frame: Delete");
+    h.get_by_label("Zoom: +, -");
+    h.get_by_label("Editing the frames").click();
+    h.run_steps(20);
     let first = h.state().scan.areas[0];
     // Moved: right 0.1 mm, down 1 mm.
     h.state_mut().scan.selected = Some(0);

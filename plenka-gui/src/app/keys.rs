@@ -61,6 +61,10 @@ impl App {
     /// closes the window; the others leave nothing to the roll behind but
     /// what is typed in a field, which egui gives it.
     pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
+        // A question come meanwhile (the window closed) is answered first.
+        if self.palette.open && self.asked() {
+            self.close_palette(ctx);
+        }
         if self.palette.open {
             (self.had_focus, self.front) = (ctx.egui_wants_keyboard_input(), true);
             self.palette_in_front(ctx);

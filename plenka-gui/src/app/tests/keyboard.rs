@@ -343,7 +343,7 @@ fn actions_without_a_key_take_one() {
     settle(&mut h);
     for id in ["keep-look", "keep-settings"] {
         run(&mut h, id);
-        assert!(!said(&h).is_empty(), "{id}");
+        assert!(said(&h).contains("the frames are on the roll"), "{id}: {}", said(&h));
     }
     // The windows.
     type Open = fn(&mut App) -> &mut bool;
@@ -418,4 +418,101 @@ fn actions_without_a_key_take_one() {
     go(&mut h, Step::Scan);
     run(&mut h, "eject");
     assert!(said(&h).contains("with a scanner"), "{}", said(&h));
+}
+
+/// Each list of the window; a key given back that another action has is asked;
+/// a click elsewhere, or a key the system copies with, gives nothing.
+#[test]
+fn the_window_s_lists_and_a_key_taken_back() {
+    let (_d, mut h) = window("keys-lists", "");
+    // In the list, not the title on its right.
+    h.get_all_by_label("Tools").min_by_key(|n| n.rect().min.x as i32).unwrap().click();
+    h.run_steps(2);
+    h.get_by_label("Change the key of Draw masks: M");
+    assert!(h.query_by_label("Give a key to Invert the selection").is_none());
+    let without = ENTRIES.iter().enumerate().filter(|(i, _)| keymap::own(*i).is_empty()).count();
+    click(&mut h, &format!("Without a key ({without})"));
+    h.get_by_label("Give a key to Invert the selection");
+    look(&mut h, "xyzzy");
+    h.get_by_label("No action is so named, no key does that");
+    look(&mut h, "");
+    h.state_mut().user_keys.set("masks", vec!["K".into()]);
+    h.state_mut().user_keys.set("crop", vec!["M".into()]);
+    h.state_mut().use_keys();
+    h.run_steps(2);
+    click(&mut h, "Changed (2)");
+    click(&mut h, "reset Draw masks");
+    h.get_by_label_contains("M is already: Crop");
+    click(&mut h, "Cancel");
+    assert_eq!(keymap::keys_of(Act::Masks), "K");
+    click(&mut h, "reset Draw masks");
+    click(&mut h, "Replace");
+    assert_eq!((keymap::keys_of(Act::Masks), keymap::keys_of(Act::Crop)), ("M".into(), String::new()));
+    // Waited for, then not.
+    click(&mut h, "Give a key to Crop");
+    h.event(egui::Event::Copy);
+    h.run_steps(2);
+    h.get_by_label_contains("Not this one: the system copies");
+    h.get_by_label("Keyboard and mouse").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Press a key…").is_none() && h.state().help);
+    assert_eq!(keymap::keys_of(Act::Crop), "");
+}
+
+/// The file changed by hand is used at once, what could be undone is not any
+/// more; one that cannot be written says so in the window.
+#[test]
+fn the_keys_file_changed_by_hand() {
+    let (d, mut h) = window("keys-by-hand", "outline to drag");
+    click(&mut h, "Change the key of Crop: C");
+    press(&mut h, Modifiers::NONE, Key::K);
+    h.get_by_label("Crop: K");
+    let path = h.state().keys_path.clone().unwrap();
+    std::fs::write(&path, "[keys]\ncrop = [\"J\", \"Hyper+J\"]\n").unwrap();
+    assert!(h.state_mut().catch_up(crate::app::by_hand::File::Keys));
+    h.run_steps(2);
+    h.get_by_label("Change the key of Crop: J");
+    assert!(h.query_by_label("Crop: K").is_none());
+    assert!(h.state().log.iter().any(|l| l.contains("keys.toml: crop: \"Hyper+J\" is no key")));
+    // A file where its folder should be.
+    std::fs::write(path.with_file_name("no-folder"), "").unwrap();
+    h.state_mut().keys_path = Some(path.with_file_name("no-folder").join("keys.toml"));
+    click(&mut h, "Change the key of Crop: J");
+    press(&mut h, Modifiers::NONE, Key::K);
+    assert!(h.state().keys.error.is_some());
+    h.get_by_label(&h.state().keys.error.clone().unwrap());
+    drop(d);
+}
+
+/// Opened from the "?" menu too. Nothing so named is said; a click outside
+/// closes it, as a question does, which takes the keys.
+#[test]
+fn the_palette_gives_way() {
+    let d = synthetic_roll("palette-away", 2);
+    let mut h = harness(d.clone(), false);
+    settle(&mut h);
+    click(&mut h, "?");
+    h.get_by_label_contains("Find an action…").click();
+    h.run_steps(4);
+    assert!(h.state().palette.open);
+    h.event(egui::Event::Text("xyzzy".into()));
+    h.run_steps(2);
+    h.get_by_label("No action is so named");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().palette.open);
+    let corner = egui::pos2(5.0, 795.0);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(corner));
+        h.event(egui::Event::PointerButton { pos: corner, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+    }
+    assert!(!h.state().palette.open);
+    press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    assert!(h.state().palette.open);
+    h.state_mut().delete = vec![0];
+    h.run_steps(3);
+    assert!(!h.state().palette.open);
+    // Escape is the question's.
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.state().delete.is_empty() && h.state().frames.len() == 2);
 }

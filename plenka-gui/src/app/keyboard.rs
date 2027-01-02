@@ -395,153 +395,20 @@ impl App {
     /// An action: the dot that gives its keys back, its name, what it does (or
     /// what is in the way of the key pressed), its keys.
     fn keyboard_entry(&self, ui: &mut egui::Ui, i: usize) -> Option<Asked> {
-        let e = &ENTRIES[i];
-        let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width() - look::GAP, ROW), egui::Sense::hover());
-        if !ui.is_rect_visible(row) && !ui.memory(|m| m.focused().is_some()) {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width() - look::GAP, ROW), egui::Sense::hover());
+        if !ui.is_rect_visible(rect) && !ui.memory(|m| m.focused().is_some()) {
             return None;
         }
-        let over = ui.rect_contains_pointer(row);
+        let over = ui.rect_contains_pointer(rect);
         if over {
-            ui.painter().rect_filled(row, look::CORNER, ui.visuals().faint_bg_color);
+            ui.painter().rect_filled(rect, look::CORNER, ui.visuals().faint_bg_color);
         }
-        let id = egui::Id::unique(("keyboard", i));
-        let mut asked = None;
-        let way = self.keys.in_the_way.filter(|w| w.0 == i).map(|w| w.1);
+        let mut row = Row { entry: i, rect, id: egui::Id::unique(("keyboard", i)), over, x: rect.right() - look::TIGHT };
         let choosing = self.keys.choosing.filter(|c| c.entry == i);
-        if keymap::changed(i) {
-            let rect = egui::Rect::from_center_size(egui::pos2(row.left() + MARK / 2.0, row.top() + 13.0), egui::Vec2::splat(MARK));
-            let r = ui.interact(rect, id.with("back"), egui::Sense::click());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("reset {}", e.name())));
-            if r.hovered() || r.has_focus() {
-                icons::paint(ui.painter(), Icon::Reset, rect, ui.visuals().text_color(), ui.visuals().panel_fill);
-            } else {
-                ui.painter().circle_filled(rect.center(), 3.0, ui.visuals().text_color());
-            }
-            let own = keymap::own(i).iter().map(|p| p.text()).collect::<Vec<_>>().join(", ");
-            let hover = if own.is_empty() { tr!("Without a key again").to_string() } else { tr!("Back to {}", own) };
-            if r.on_hover_text(hover).clicked() {
-                asked = Some(Asked::GiveBack(i));
-            }
-        }
-        // The keys, from the right: what adds one is always at the same place.
-        let mut x = row.right() - look::TIGHT;
-        if keymap::keys(i).is_empty() {
-            // In line with the keys of the others.
-            x -= CHIP + look::TIGHT;
-        }
-        let mut chip = |ui: &mut egui::Ui, salt: usize, press: Option<Press>, text: &str, kind: Chip| {
-            let font = egui::FontId::proportional(look::TEXT);
-            let wide = ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x;
-            let cross = if kind == Chip::Key { icons::SIZE * 0.7 } else { 0.0 };
-            let width = if kind == Chip::More { CHIP } else { (wide + 2.0 * look::GAP).max(NARROWEST) + cross };
-            let rect = egui::Rect::from_min_size(egui::pos2(x - width, row.center().y - CHIP / 2.0), egui::vec2(width, CHIP));
-            x = rect.left() - look::TIGHT;
-            let r = ui.interact(rect, id.with(salt), egui::Sense::click());
-            let name = match (kind, press) {
-                (Chip::More, _) => tr!("Another key for {}", e.name()),
-                (Chip::Wait, _) => text.to_string(),
-                (_, Some(_)) => tr!("Change the key of {}: {}", e.name(), text),
-                _ => tr!("Give a key to {}", e.name()),
-            };
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-            let v = ui.visuals();
-            let lit = r.hovered() || r.has_focus() || kind == Chip::Wait;
-            if kind == Chip::More && !(over || lit) {
-                return (r, None);
-            }
-            let stroke = if kind == Chip::Wait { egui::Stroke::new(1.5, v.hyperlink_color) } else { v.widgets.inactive.bg_stroke };
-            let edge = if stroke.width > 0.0 { stroke } else { egui::Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color) };
-            if kind != Chip::More || lit {
-                ui.painter().rect(rect, look::CORNER, if lit { v.widgets.hovered.weak_bg_fill } else { v.extreme_bg_color }, edge, egui::StrokeKind::Inside);
-            }
-            let color = if kind == Chip::None || kind == Chip::More { v.weak_text_color() } else { v.text_color() };
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, color);
-            // It takes its key away, on the row pointed at.
-            let out = (kind == Chip::Key).then(|| {
-                let at = egui::Rect::from_center_size(egui::pos2(rect.right() - cross / 2.0 - 2.0, rect.center().y), egui::vec2(cross, CHIP));
-                let out = ui.interact(at, id.with((salt, "out")), egui::Sense::click());
-                out.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Remove the key {} of {}", text, e.name())));
-                if over || out.has_focus() {
-                    let color = if out.hovered() || out.has_focus() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-                    icons::paint(ui.painter(), Icon::Cross, egui::Rect::from_center_size(at.center(), egui::Vec2::splat(cross)), color, ui.visuals().panel_fill);
-                }
-                out.on_hover_text(tr!("Remove this key"))
-            });
-            (r, out)
-        };
-        let held = ui.input(|i| i.modifiers);
-        let waiting = {
-            let keys = [(held.command, if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" }), (held.alt, "Alt+")];
-            let mut text: String = keys.iter().filter(|k| k.0).map(|k| k.1).collect();
-            if held.shift {
-                text += &format!("{}+", tr!("Shift"));
-            }
-            if text.is_empty() { tr!("Press a key…").to_string() } else { format!("{text}…") }
-        };
-        let keys = keymap::keys(i);
-        if choosing.is_some_and(|c| c.old.is_none()) {
-            chip(ui, usize::MAX, None, &waiting, Chip::Wait);
-        } else if !keys.is_empty() {
-            let (r, _) = chip(ui, usize::MAX, None, "+", Chip::More);
-            if r.on_hover_text(tr!("Another key")).clicked() {
-                asked = Some(Asked::Choose(Choosing { entry: i, old: None }));
-            }
-        } else {
-            let (r, _) = chip(ui, usize::MAX, None, tr!("no key"), Chip::None);
-            if r.on_hover_text(tr!("Click, then press the key")).clicked() {
-                asked = Some(Asked::Choose(Choosing { entry: i, old: None }));
-            }
-        }
-        for (k, p) in keys.iter().enumerate().rev() {
-            if choosing.is_some_and(|c| c.old == Some(*p)) {
-                chip(ui, k, None, &waiting, Chip::Wait);
-                continue;
-            }
-            let (r, out) = chip(ui, k, Some(*p), &p.text(), Chip::Key);
-            if out.is_some_and(|o| o.clicked()) {
-                asked = Some(Asked::Remove(i, *p));
-            } else if r.on_hover_text(tr!("Click, then press the key")).clicked() {
-                asked = Some(Asked::Choose(Choosing { entry: i, old: Some(*p) }));
-            }
-        }
-        // The name and the rest, in what the keys leave.
-        let text = egui::Rect::from_min_max(egui::pos2(row.left() + MARK + look::TIGHT, row.top()), egui::pos2(x - look::GAP, row.bottom()));
-        let p = ui.painter().with_clip_rect(text.intersect(ui.clip_rect()));
-        p.text(text.left_top() + egui::vec2(0.0, 5.0), egui::Align2::LEFT_TOP, e.name(), egui::FontId::proportional(look::TEXT), ui.visuals().text_color());
-        let under = text.with_min_y(text.top() + 20.0);
-        let small = egui::FontId::proportional(look::SMALL);
-        match way {
-            None => {
-                let at = where_it_acts(e.at).filter(|_| matches!(e.cats[0], Cat::Go | Cat::Tools | Cat::Display | Cat::Frames | Cat::Selection | Cat::Settings) && e.at != place::SETTINGS);
-                let what = if choosing.is_some() { tr!("Escape: as it was").to_string() } else { at.map_or_else(|| e.what().to_string(), |at| format!("{}, {at}", e.what())) };
-                let galley = p.layout_no_wrap(what.clone(), small, ui.visuals().weak_text_color());
-                let cut = galley.size().x > under.width();
-                p.galley(under.left_top() + egui::vec2(0.0, 2.0), galley, egui::Color32::PLACEHOLDER);
-                let r = ui.interact(text, id.with("text"), egui::Sense::hover());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {what}", e.name())));
-                if cut {
-                    r.on_hover_text(what);
-                }
-            }
-            Some(way) => {
-                let (said, can) = match way {
-                    InTheWay::Refused(why) => (tr!("Not this one: {}", why.text()), false),
-                    InTheWay::Taken { by, press } | InTheWay::Back { by, press } => (tr!("{} is already: {}", press.text(), ENTRIES[by].name()), true),
-                };
-                let mut line = ui.new_child(egui::UiBuilder::new().max_rect(under).id_salt(id.with("way")).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                line.set_clip_rect(under.intersect(ui.clip_rect()));
-                line.spacing_mut().button_padding.y = 0.0;
-                line.label(egui::RichText::new(said).size(look::SMALL).color(line.visuals().warn_fg_color));
-                if can {
-                    for (text, a) in [(tr!("Replace"), Asked::Replace), (tr!("Cancel"), Asked::Cancel)] {
-                        if line.add(egui::Button::new(egui::RichText::new(text).size(look::SMALL)).small()).clicked() {
-                            asked = Some(a);
-                        }
-                    }
-                }
-            }
-        }
-        asked
+        let back = row.mark(ui);
+        let key = row.keys(ui, choosing);
+        let way = self.keys.in_the_way.filter(|w| w.0 == i).map(|w| w.1);
+        row.text(ui, choosing.is_some(), way).or(key).or(back)
     }
 
     /// The last change, to undo; every key given back.
@@ -599,6 +466,172 @@ enum Chip {
     More,
     /// The key is waited for.
     Wait,
+}
+
+/// An action's row, drawn.
+struct Row {
+    entry: usize,
+    rect: egui::Rect,
+    id: egui::Id,
+    /// The pointer is on it.
+    over: bool,
+    /// What is left of it for the next key, from the right.
+    x: f32,
+}
+
+impl Row {
+    /// The dot of an action whose keys are changed, which gives its own back.
+    fn mark(&self, ui: &mut egui::Ui) -> Option<Asked> {
+        if keymap::changed(self.entry) {
+            let rect = egui::Rect::from_center_size(egui::pos2(self.rect.left() + MARK / 2.0, self.rect.top() + 13.0), egui::Vec2::splat(MARK));
+            let r = ui.interact(rect, self.id.with("back"), egui::Sense::click());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("reset {}", ENTRIES[self.entry].name())));
+            if r.hovered() || r.has_focus() {
+                icons::paint(ui.painter(), Icon::Reset, rect, ui.visuals().text_color(), ui.visuals().panel_fill);
+            } else {
+                ui.painter().circle_filled(rect.center(), 3.0, ui.visuals().text_color());
+            }
+            let own = keymap::own(self.entry).iter().map(|p| p.text()).collect::<Vec<_>>().join(", ");
+            let hover = if own.is_empty() { tr!("Without a key again").to_string() } else { tr!("Back to {}", own) };
+            if r.on_hover_text(hover).clicked() {
+                return Some(Asked::GiveBack(self.entry));
+            }
+        }
+        None
+    }
+
+    /// A key's frame, left of those drawn; and the cross that takes the key
+    /// away, on the row pointed at.
+    fn chip(&mut self, ui: &mut egui::Ui, salt: usize, press: Option<Press>, text: &str, kind: Chip) -> (egui::Response, Option<egui::Response>) {
+        let font = egui::FontId::proportional(look::TEXT);
+        let wide = ui.painter().layout_no_wrap(text.to_string(), font.clone(), ui.visuals().text_color()).size().x;
+        let cross = if kind == Chip::Key { icons::SIZE * 0.7 } else { 0.0 };
+        let width = if kind == Chip::More { CHIP } else { (wide + 2.0 * look::GAP).max(NARROWEST) + cross };
+        let rect = egui::Rect::from_min_size(egui::pos2(self.x - width, self.rect.center().y - CHIP / 2.0), egui::vec2(width, CHIP));
+        self.x = rect.left() - look::TIGHT;
+        let r = ui.interact(rect, self.id.with(salt), egui::Sense::click());
+        let name = match (kind, press) {
+            (Chip::More, _) => tr!("Another key for {}", ENTRIES[self.entry].name()),
+            (Chip::Wait, _) => text.to_string(),
+            (_, Some(_)) => tr!("Change the key of {}: {}", ENTRIES[self.entry].name(), text),
+            _ => tr!("Give a key to {}", ENTRIES[self.entry].name()),
+        };
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        let v = ui.visuals();
+        let lit = r.hovered() || r.has_focus() || kind == Chip::Wait;
+        if kind == Chip::More && !(self.over || lit) {
+            return (r, None);
+        }
+        let stroke = if kind == Chip::Wait { egui::Stroke::new(1.5, v.hyperlink_color) } else { v.widgets.inactive.bg_stroke };
+        let edge = if stroke.width > 0.0 { stroke } else { egui::Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color) };
+        if kind != Chip::More || lit {
+            ui.painter().rect(rect, look::CORNER, if lit { v.widgets.hovered.weak_bg_fill } else { v.extreme_bg_color }, edge, egui::StrokeKind::Inside);
+        }
+        let color = if kind == Chip::None || kind == Chip::More { v.weak_text_color() } else { v.text_color() };
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, color);
+        // It takes its key away, on the row pointed at.
+        let out = (kind == Chip::Key).then(|| {
+            let at = egui::Rect::from_center_size(egui::pos2(rect.right() - cross / 2.0 - 2.0, rect.center().y), egui::vec2(cross, CHIP));
+            let out = ui.interact(at, self.id.with((salt, "out")), egui::Sense::click());
+            out.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Remove the key {} of {}", text, ENTRIES[self.entry].name())));
+            if self.over || out.has_focus() {
+                let color = if out.hovered() || out.has_focus() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+                icons::paint(ui.painter(), Icon::Cross, egui::Rect::from_center_size(at.center(), egui::Vec2::splat(cross)), color, ui.visuals().panel_fill);
+            }
+            out.on_hover_text(tr!("Remove this key"))
+        });
+        (r, out)
+    }
+
+    /// Its keys, from the right: what adds one is always at the same place.
+    fn keys(&mut self, ui: &mut egui::Ui, choosing: Option<Choosing>) -> Option<Asked> {
+        let mut asked = None;
+        let keys = keymap::keys(self.entry);
+        if keys.is_empty() {
+            // In line with the keys of the others.
+            self.x -= CHIP + look::TIGHT;
+        }
+        if choosing.is_some_and(|c| c.old.is_none()) {
+            self.chip(ui, usize::MAX, None, &waiting_text(ui), Chip::Wait);
+        } else if !keys.is_empty() {
+            let (r, _) = self.chip(ui, usize::MAX, None, "+", Chip::More);
+            if r.on_hover_text(tr!("Another key")).clicked() {
+                asked = Some(Asked::Choose(Choosing { entry: self.entry, old: None }));
+            }
+        } else {
+            let (r, _) = self.chip(ui, usize::MAX, None, tr!("no key"), Chip::None);
+            if r.on_hover_text(tr!("Click, then press the key")).clicked() {
+                asked = Some(Asked::Choose(Choosing { entry: self.entry, old: None }));
+            }
+        }
+        for (k, p) in keys.iter().enumerate().rev() {
+            if choosing.is_some_and(|c| c.old == Some(*p)) {
+                self.chip(ui, k, None, &waiting_text(ui), Chip::Wait);
+                continue;
+            }
+            let (r, out) = self.chip(ui, k, Some(*p), &p.text(), Chip::Key);
+            if out.is_some_and(|o| o.clicked()) {
+                asked = Some(Asked::Remove(self.entry, *p));
+            } else if r.on_hover_text(tr!("Click, then press the key")).clicked() {
+                asked = Some(Asked::Choose(Choosing { entry: self.entry, old: Some(*p) }));
+            }
+        }
+        asked
+    }
+
+    /// The name and the rest, in what the keys leave.
+    fn text(&self, ui: &mut egui::Ui, choosing: bool, way: Option<InTheWay>) -> Option<Asked> {
+        let e = &ENTRIES[self.entry];
+        let mut asked = None;
+        let text = egui::Rect::from_min_max(egui::pos2(self.rect.left() + MARK + look::TIGHT, self.rect.top()), egui::pos2(self.x - look::GAP, self.rect.bottom()));
+        let p = ui.painter().with_clip_rect(text.intersect(ui.clip_rect()));
+        p.text(text.left_top() + egui::vec2(0.0, 5.0), egui::Align2::LEFT_TOP, e.name(), egui::FontId::proportional(look::TEXT), ui.visuals().text_color());
+        let under = text.with_min_y(text.top() + 20.0);
+        let small = egui::FontId::proportional(look::SMALL);
+        match way {
+            None => {
+                let at = where_it_acts(e.at).filter(|_| matches!(e.cats[0], Cat::Go | Cat::Tools | Cat::Display | Cat::Frames | Cat::Selection | Cat::Settings) && e.at != place::SETTINGS);
+                let what = if choosing { tr!("Escape: as it was").to_string() } else { at.map_or_else(|| e.what().to_string(), |at| format!("{}, {at}", e.what())) };
+                let galley = p.layout_no_wrap(what.clone(), small, ui.visuals().weak_text_color());
+                let cut = galley.size().x > under.width();
+                p.galley(under.left_top() + egui::vec2(0.0, 2.0), galley, egui::Color32::PLACEHOLDER);
+                let r = ui.interact(text, self.id.with("text"), egui::Sense::hover());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{}: {what}", e.name())));
+                if cut {
+                    r.on_hover_text(what);
+                }
+            }
+            Some(way) => {
+                let (said, can) = match way {
+                    InTheWay::Refused(why) => (tr!("Not this one: {}", why.text()), false),
+                    InTheWay::Taken { by, press } | InTheWay::Back { by, press } => (tr!("{} is already: {}", press.text(), ENTRIES[by].name()), true),
+                };
+                let mut line = ui.new_child(egui::UiBuilder::new().max_rect(under).id_salt(self.id.with("way")).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                line.set_clip_rect(under.intersect(ui.clip_rect()));
+                line.spacing_mut().button_padding.y = 0.0;
+                line.label(egui::RichText::new(said).size(look::SMALL).color(line.visuals().warn_fg_color));
+                if can {
+                    for (text, a) in [(tr!("Replace"), Asked::Replace), (tr!("Cancel"), Asked::Cancel)] {
+                        if line.add(egui::Button::new(egui::RichText::new(text).size(look::SMALL)).small()).clicked() {
+                            asked = Some(a);
+                        }
+                    }
+                }
+            }
+        }
+        asked
+    }
+}
+
+/// What is shown while a key is waited for: those held with it.
+fn waiting_text(ui: &egui::Ui) -> String {
+    let held = ui.input(|i| i.modifiers);
+    let keys = [(held.command, if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" }), (held.alt, "Alt+")];
+    let mut text: String = keys.iter().filter(|k| k.0).map(|k| k.1).collect();
+    if held.shift {
+        text += &format!("{}+", tr!("Shift"));
+    }
+    if text.is_empty() { tr!("Press a key…").to_string() } else { format!("{text}…") }
 }
 
 /// The keys of `ENTRIES[i]`, as shown.

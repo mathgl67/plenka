@@ -260,6 +260,11 @@ const fn arrow_key(key: Key) -> bool {
     matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown)
 }
 
+/// F1 to F35.
+pub fn function_key(key: Key) -> bool {
+    key.name().strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok())
+}
+
 /// A key held with others, alone it is nothing.
 pub fn held_key(key: Key) -> bool {
     use Key::*;
@@ -317,9 +322,8 @@ impl Press {
 
     /// Whether it acts while a text is typed, which needs the others.
     fn while_typing(self) -> bool {
-        let function = self.key.name().strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
         let edits = arrow_key(self.key) || matches!(self.key, Key::A | Key::C | Key::V | Key::X | Key::Y | Key::Z | Key::Home | Key::End | Key::Delete | Key::Backspace);
-        function || (self.ctrl && !self.alt && !edits)
+        function_key(self.key) || (self.ctrl && !self.alt && !edits)
     }
 
     /// As `keys.toml` has it: "Ctrl+Shift+R", Ctrl being Cmd on a Mac.
@@ -745,12 +749,12 @@ pub fn taken_by(i: usize, press: Press) -> Option<usize> {
     USED.with_borrow(|u| (0..ENTRIES.len()).find(|&k| clash(&ENTRIES[i], &ENTRIES[k]) && u.keys[k].iter().any(|q| q.same(press))))
 }
 
-/// `press` taken from those of the user's keys that would keep it from
+/// `presses` taken from those of the user's keys that would keep them from
 /// `ENTRIES[i]`; the table's give way by themselves.
-fn free(theirs: &mut Keys, i: usize, press: Press) {
+fn free(theirs: &mut Keys, i: usize, presses: &[Press]) {
     for (k, e) in ENTRIES.iter().enumerate() {
         if clash(&ENTRIES[i], e) && theirs.get(e.id).is_some() {
-            let left: Vec<Press> = keys(k).into_iter().filter(|q| !q.same(press)).collect();
+            let left: Vec<Press> = keys(k).into_iter().filter(|q| !presses.iter().any(|p| q.same(*p))).collect();
             if left != keys(k) {
                 write(theirs, k, &left);
             }
@@ -783,7 +787,7 @@ pub fn give(theirs: &mut Keys, i: usize, old: Option<Press>, press: Press) {
         n += 1;
         Some(n - 1) == at || !p.same(press)
     });
-    free(theirs, i, press);
+    free(theirs, i, &[press]);
     write(theirs, i, &now);
 }
 
@@ -795,9 +799,7 @@ pub fn take_away(theirs: &mut Keys, i: usize, press: Press) {
 
 /// `ENTRIES[i]` with its own keys again, taken back from whatever has them.
 pub fn give_back(theirs: &mut Keys, i: usize) {
-    for p in ENTRIES[i].keys {
-        free(theirs, i, *p);
-    }
+    free(theirs, i, ENTRIES[i].keys);
     theirs.remove(ENTRIES[i].id);
 }
 
@@ -1026,6 +1028,62 @@ mod tests {
         give(&mut k, undo, Some(key(Key::F2)), ctrl(Key::Z));
         set(&k);
         assert!(!changed(undo) && k.get("undo").is_none());
+    }
+
+    /// Two keys of an action taken by another one: both come back.
+    #[test]
+    fn every_key_is_given_back() {
+        let mut k = Keys::default();
+        set(&k);
+        let (redo, crop) = (index("redo"), index("crop"));
+        for p in own(redo) {
+            give(&mut k, crop, None, *p);
+            set(&k);
+        }
+        assert!(texts_of("redo").is_empty() && texts_of("crop").len() == 3);
+        give_back(&mut k, redo);
+        assert!(set(&k).is_empty());
+        assert_eq!((texts_of("redo").len(), texts_of("crop")), (2, vec!["C".to_string()]));
+        assert!(k.actions().next().is_none(), "nothing is changed any more");
+    }
+
+    /// The keys are shown by what they bear, those held before.
+    #[test]
+    fn keys_as_shown() {
+        let held = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
+        for (p, text) in [
+            (key(Key::Exclamationmark), "!"),
+            (key(Key::Comma), ","),
+            (key(Key::Period), "."),
+            (key(Key::Colon), ":"),
+            (key(Key::Semicolon), ";"),
+            (key(Key::Slash), "/"),
+            (key(Key::Backslash), "\\"),
+            (key(Key::Quote), "'"),
+            (key(Key::Backtick), "`"),
+            (key(Key::Equals), "="),
+            (shift(Key::ArrowUp), "Shift+Up arrow"),
+            (alt(Key::PageDown), "Alt+Page Down"),
+            (alt_shift(Key::K), "Alt+Shift+K"),
+            (ctrl(Key::F2), "{}F2"),
+            (ctrl_shift(Key::K), "{}Shift+K"),
+        ] {
+            assert_eq!(p.text(), text.replace("{}", held));
+            assert_eq!(Press::parse(&p.written()), Some(p), "{text}");
+        }
+        assert!(function_key(Key::F1) && function_key(Key::F35) && !function_key(Key::F));
+    }
+
+    /// Two actions on one key are in each other's way where both act, unless
+    /// they are the same one.
+    #[test]
+    fn what_clashes() {
+        let a = entry("a", Act::Crop, &[Cat::Tools], TABLE | VIEW, &[], "A", "");
+        let b = more("b", Act::Masks, &[Cat::Tools], VIEW, "B", "").in_hand();
+        assert!(b.more && b.in_hand && !a.more && !a.in_hand);
+        assert!(clash(&a, &b));
+        assert!(!clash(&a, &more("c", Act::Eject, &[Cat::Scan], SCAN, "C", "")));
+        assert!(!clash(&a, &more("d", Act::Crop, &[Cat::Tools], VIEW, "D", "")));
     }
 
     /// What a file written by hand has wrong is told, the rest is used.
