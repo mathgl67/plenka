@@ -463,7 +463,7 @@ fn a_camera_that_exposes_by_itself_is_told() {
     let state = |mode: &str, was: &str, auto_iso| Told::State(State { model: "D750".into(), mode: mode.into(), was: was.into(), auto_iso, can, ..State::default() });
     h.state_mut().scan.camera_told(state("A", "A", true));
     h.step();
-    h.get_by_label_contains("The camera is on A, no longer on M");
+    h.get_by_label_contains("The camera is on A, not on M");
     h.get_by_label_contains("Its automatic ISO is on");
     h.state_mut().scan.camera_told(state("M", "M", false));
     h.step();

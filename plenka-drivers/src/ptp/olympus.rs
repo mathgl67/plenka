@@ -32,6 +32,8 @@ const ITSELF: u32 = 2;
 /// The size of the live view, its width then its height, 16 bits each; 0: off.
 const LIVE: u16 = 0xD06D;
 const USUAL: u32 = 1024 << 16 | 768;
+/// The pictures its first and its second card have room for.
+const ROOM: [u16; 2] = [0xD058, 0xD126];
 const LIVE_VIEW_OFF: u16 = 0xA00B;
 const NO_CARD: u16 = 0x2013;
 const NOT_READY: u16 = 0xA102;
@@ -44,8 +46,6 @@ const SOON: Duration = Duration::from_secs(3);
 const CONTROLLED: Duration = Duration::from_secs(5);
 /// The longest a picture takes to be there, beyond its exposure.
 const COMES: Duration = Duration::from_secs(15);
-
-const BULB: u32 = 0xFFFF_0000;
 
 /// The ISO is one setting, or since the OM-1 another.
 const ISOS: [u16; 2] = [0xD1C0, 0xD007];
@@ -65,9 +65,6 @@ fn known(dial: Dial, v: u32) -> Option<u32> {
     }
 }
 
-/// The values a setting can have: what is written, and what it stands for.
-type Written = Vec<(u32, u32)>;
-
 pub struct Olympus<B: Bus> {
     ptp: Ptp<B>,
     info: DeviceInfo,
@@ -75,7 +72,7 @@ pub struct Olympus<B: Bus> {
     before: Before,
     live: bool,
     /// The objects told, not looked at yet, and all those that were: some are told twice.
-    told: Vec<u32>,
+    told: Vec<Told>,
     seen: BTreeSet<u32>,
     open: bool,
 }
@@ -183,16 +180,8 @@ impl<B: Bus> Olympus<B> {
     /// The choices of `dial`, its setting, and what it writes for them.
     fn values(&mut self, dial: Dial) -> Result<Option<(Choices, u16, Written)>> {
         let Some((property, c)) = self.dial(dial)? else { return Ok(None) };
-        let mut all = Written::new();
-        for v in c.all {
-            if let Some(k) = known(dial, v).filter(|k| all.iter().all(|a| a.1 != *k)) {
-                all.push((v, k));
-            }
-        }
-        let now = known(dial, c.now);
-        // Without contacts, a lens has no aperture to tell.
-        let free = c.free && !all.is_empty() && (now.is_some() || dial != Dial::Aperture);
-        Ok(Some((Choices { now: now.unwrap_or(if dial == Dial::Shutter { BULB } else { 0 }), free, all: all.iter().map(|a| a.1).collect() }, property, all)))
+        let (choices, all) = values_of(dial, c.now, c.all, c.free, known);
+        Ok(Some((choices, property, all)))
     }
 
     /// The events come since the last time.
@@ -202,14 +191,20 @@ impl<B: Bus> Olympus<B> {
         for _ in 0..MOST {
             let Some((code, of)) = self.ptp.event()? else { break };
             if ADDED.contains(&code) && of != 0 && self.seen.insert(of) {
-                self.told.push(of);
+                self.told.push(Told { number: of, refused: 0 });
             }
         }
         Ok(())
     }
 
-    /// Whether a card is in it. Where none is, its stores have no number, or one that ends by 0.
+    /// Whether a card seems to be in it. Some tell no store while the computer drives them: how
+    /// many pictures a card has room for is asked too.
     fn has_card(&mut self) -> Result<bool> {
+        for property in ROOM {
+            if self.number(property)?.is_some_and(|n| n > 0) {
+                return Ok(true);
+            }
+        }
         match self.ptp.run(GET_STORES, &[], None)? {
             (OK, data) => {
                 let mut r = Reader(&data);
@@ -270,12 +265,9 @@ impl<B: Bus> Tethered for Olympus<B> {
         if let Some(v) = self.number(MODE)? {
             all.push(Setting { name: "mode", value: mode(v as u16) });
         }
-        for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
+        for dial in [Dial::Shutter, Dial::Aperture, Dial::Iso] {
             if let Some((c, ..)) = self.values(dial)? {
-                all.push(Setting { name, value: if c.now == 0 { if dial == Dial::Iso { "automatic" } else { "not told by the lens" }.into() } else { dial.told(c.now) } });
-                if dial == Dial::Iso {
-                    all.push(Setting { name: AUTO_ISO_NAME, value: if c.now == 0 { "on" } else { "off" }.into() });
-                }
+                all.extend(dial_settings(dial, c.now));
             }
         }
         if let Some(v) = self.number(FOCUS_MODE)? {
@@ -305,17 +297,10 @@ impl<B: Bus> Tethered for Olympus<B> {
     /// Its mode is its dial's: `settings` tells it, M is to be set there.
     fn take_control(&mut self) -> Result<()> {
         self.by_hand()?;
-        // An automatic ISO would undo the exposure.
-        if let Some((iso, ..)) = self.values(Dial::Iso)?
-            && iso.now == 0
-            && let Some(&to) = iso.all.iter().min_by_key(|v| v.abs_diff(100))
-        {
-            match self.set(Dial::Iso, to) {
-                Err(Error::Refused { .. }) => {}
-                other => return other,
-            }
+        match fixed_iso(&self.choices(Dial::Iso)?).map(|to| self.set(Dial::Iso, to)) {
+            None | Some(Err(Error::Refused { .. })) => Ok(()),
+            Some(other) => other,
         }
-        Ok(())
     }
 
     fn unsure(&self) -> &'static [(u16, &'static str)] {
@@ -369,13 +354,13 @@ impl<B: Bus> Tethered for Olympus<B> {
         if !self.live {
             return Err(Error::Refused { what: WHAT, code: LIVE_VIEW_OFF });
         }
-        let data = match self.ptp.run(GET_LIVE_VIEW, &[1], None)? {
+        let mut data = match self.ptp.run(GET_LIVE_VIEW, &[1], None)? {
             (OK, data) => data,
             (BUSY, _) => return Ok(None),
             (code, _) => return Err(Error::Refused { what: WHAT, code }),
         };
         // Almost nothing, until the first one.
-        Ok(picture_at(&data).map(|at| View::of_middle(data[at..].to_vec(), 0)))
+        Ok(picture_at(&data).map(|at| View::of_middle(data.split_off(at), 0)))
     }
 
     fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
@@ -415,16 +400,13 @@ impl<B: Bus> Tethered for Olympus<B> {
         pressed.and(up)?;
         // What changed by it: read, as libgphoto2 does, for the camera to go on.
         self.ptp.run(GET_CHANGED, &[], None)?;
-        // Without a card, nothing would come.
-        let card = self.has_card()?;
         let time = self.values(Dial::Shutter)?.and_then(|v| Dial::Shutter.number(v.0.now)).unwrap_or(0.0);
         // A long exposure may be followed by a dark one as long.
-        let limit = if card { COMES } else { SOON } + Duration::from_secs_f64(2.0 * time);
-        let came = self.until(limit, |c| {
+        let came = self.until(COMES + Duration::from_secs_f64(2.0 * time), |c| {
             c.news()?;
             Ok(c.told.len() > before)
         })?;
-        if came || card { Ok(()) } else { Err(Error::Refused { what: WHAT, code: NO_CARD }) }
+        if came || self.has_card()? { Ok(()) } else { Err(Error::Refused { what: WHAT, code: NO_CARD }) }
     }
 
     fn arrived(&mut self) -> Result<Vec<u32>> {
@@ -549,7 +531,13 @@ mod tests {
             assert!(c.shoot().unwrap_err().to_string().contains("it has no card"));
             assert!(c.arrived().unwrap().is_empty() && c.ptp.bus.pressed.is_empty());
         }
-        // There is one, and nothing came all the same.
+        // No store told, as some do under the computer's control; then nothing that comes at all.
+        let mut c = Olympus::open(OlympusCamera::with(|c| {
+            (c.stores, c.blurred) = (vec![], true);
+            c.settings.insert(ROOM[1].into(), 300);
+        }))
+        .unwrap();
+        c.shoot().unwrap();
         let mut c = Olympus::open(OlympusCamera::with(|c| c.blurred = true)).unwrap();
         c.shoot().unwrap();
         assert!(c.arrived().unwrap().is_empty());

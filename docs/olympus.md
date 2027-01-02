@@ -15,8 +15,9 @@ E-series wrap everything in XML: not driven. Maker: `OLYMPUS`, or `OMSYSTEM` sin
   those recorded; the meaning of 1 and 3 is not known, and it is not written). Told by an event
   on the interrupt endpoint, `0xC002`, `0xC102` since the OM-1, or the standard's `0x4002`, its first
   parameter being the object's number; a folder's too. Then the standard's `0x1008` and `0x1009`.
-  Without a card: stores without a number, or one that ends by 0 (?); plenka releases all the same,
-  and says that it has no card if nothing comes.
+  Without a card: stores without a number, or one that ends by 0 (?), which some tell under the
+  computer's control with a card in; so the pictures it has room for are asked too, `0xD058` and `0xD126`
+  for the second card. plenka releases all the same, and says that it has no card if nothing comes.
 - **Release:** `0x9481` with 3 (pressed), then 6 (let go), then `0x9486` (what changed), not read.
 - **Settings:** the standard's `0x1014` to `0x1016`. Aperture `0xD002` in tenths; time `0xD01C`, a
   fraction of 16 bits each, often both in tenths; ISO `0xD007`, `0xD1C0` (32 bits) since the OM-1, all ones:

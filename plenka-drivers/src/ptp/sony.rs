@@ -514,14 +514,10 @@ impl<B: Bus> Tethered for Sony<B> {
         if let Some(v) = self.number(EXPOSURE_MODE) {
             all.push(Setting { name: "mode", value: mode(v as u16) });
         }
-        for (dial, name) in [(Dial::Shutter, "shutter"), (Dial::Aperture, "aperture"), (Dial::Iso, "ISO")] {
+        for dial in [Dial::Shutter, Dial::Aperture, Dial::Iso] {
             if self.number(property(dial)).is_some() {
-                let now = self.values(dial).0.now;
-                all.push(Setting { name, value: if now == 0 { if dial == Dial::Iso { "automatic" } else { "not told by the lens" }.into() } else { dial.told(now) } });
+                all.extend(dial_settings(dial, self.values(dial).0.now));
             }
-        }
-        if let Some(v) = self.number(property(Dial::Iso)) {
-            all.push(Setting { name: AUTO_ISO_NAME, value: if known(Dial::Iso, v).is_none() { "on" } else { "off" }.into() });
         }
         if let Some(v) = self.number(FOCUS_MODE) {
             let value = match v {
@@ -564,17 +560,10 @@ impl<B: Bus> Tethered for Sony<B> {
             self.try_change(WHAT, EXPOSURE_MODE, 1)?;
         }
         self.by_hand()?;
-        // An automatic ISO would undo the exposure.
-        let (iso, all) = self.values(Dial::Iso);
-        if iso.now == 0
-            && let Some(&(_, v)) = all.iter().min_by_key(|a| a.1.abs_diff(100))
-        {
-            match self.set(Dial::Iso, v) {
-                Err(Error::Refused { .. }) => {}
-                other => return other,
-            }
+        match fixed_iso(&self.choices(Dial::Iso)?).map(|to| self.set(Dial::Iso, to)) {
+            None | Some(Err(Error::Refused { .. })) => Ok(()),
+            Some(other) => other,
         }
-        Ok(())
     }
 
     fn unsure(&self) -> &'static [(u16, &'static str)] {

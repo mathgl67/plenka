@@ -49,7 +49,6 @@ const TO_ACKNOWLEDGE: u16 = 0xC101;
 const SOON: Duration = Duration::from_secs(3);
 const COMES: Duration = Duration::from_secs(15);
 
-const BULB: u32 = 0xFFFF_0000;
 /// A time in whole seconds and more: thousandths of a second; else what 1 is divided by, in
 /// thousandths too.
 const SECONDS: u32 = 0x8000_0000;
@@ -136,9 +135,6 @@ fn number(value: &[u8]) -> Option<u32> {
     }
 }
 
-/// The values a setting can have: what is written, and what it stands for.
-type Written = Vec<(u32, u32)>;
-
 pub struct Panasonic<B: Bus> {
     ptp: Ptp<B>,
     info: DeviceInfo,
@@ -147,7 +143,7 @@ pub struct Panasonic<B: Bus> {
     target: Option<u16>,
     live: bool,
     /// The objects told, not looked at yet.
-    told: Vec<u32>,
+    told: Vec<Told>,
     open: bool,
 }
 
@@ -231,16 +227,7 @@ impl<B: Bus> Panasonic<B> {
             Err(Error::Refused { .. }) => Vec::new(),
             Err(e) => return Err(e),
         };
-        let mut all = Written::new();
-        for v in list {
-            if let Some(k) = known(dial, v).filter(|k| all.iter().all(|a| a.1 != *k)) {
-                all.push((v, k));
-            }
-        }
-        let now = known(dial, now);
-        // Without contacts, a lens has no aperture to tell.
-        let free = !all.is_empty() && (now.is_some() || dial != Dial::Aperture);
-        Ok(Some((Choices { now: now.unwrap_or(if dial == Dial::Shutter { BULB } else { 0 }), free, all: all.iter().map(|a| a.1).collect() }, all)))
+        Ok(Some(values_of(dial, now, list, true, known)))
     }
 
     /// The events come since the last time.
@@ -249,8 +236,8 @@ impl<B: Bus> Panasonic<B> {
         const MOST: usize = 500;
         for _ in 0..MOST {
             let Some((code, of)) = self.ptp.event()? else { break };
-            if ADDED.contains(&code) && of != 0 && !self.told.contains(&of) {
-                self.told.push(of);
+            if ADDED.contains(&code) && of != 0 && self.told.iter().all(|t| t.number != of) {
+                self.told.push(Told { number: of, refused: 0 });
             } else if code == TO_ACKNOWLEDGE {
                 // Refused, nothing is lost.
                 self.ptp.run(ACKNOWLEDGE, &[of], None)?;
@@ -324,7 +311,8 @@ impl<B: Bus> Tethered for Panasonic<B> {
         let (shutter, aperture) = (self.values(Dial::Shutter)?, self.values(Dial::Aperture)?);
         // Its dial's number is not known: what it lets set tells where it is.
         if let (Some(s), Some(a)) = (&shutter, &aperture) {
-            let of = match (s.1.is_empty(), a.1.is_empty()) {
+            // A lens without contacts has no aperture to set, on M too.
+            let of = match (s.1.is_empty(), if a.0.now == 0 { s.1.is_empty() } else { a.1.is_empty() }) {
                 (false, false) => 1,
                 (true, true) => 2,
                 (true, false) => 3,
@@ -332,15 +320,11 @@ impl<B: Bus> Tethered for Panasonic<B> {
             };
             all.push(Setting { name: "mode", value: mode(of) });
         }
-        for (dial, name, of) in [(Dial::Shutter, "shutter", shutter), (Dial::Aperture, "aperture", aperture)] {
+        let iso = self.values(Dial::Iso)?;
+        for (dial, of) in [(Dial::Shutter, shutter), (Dial::Aperture, aperture), (Dial::Iso, iso)] {
             if let Some((c, _)) = of {
-                all.push(Setting { name, value: if c.now == 0 { "not told by the lens".into() } else { dial.told(c.now) } });
+                all.extend(dial_settings(dial, c.now));
             }
-        }
-        if let Some((c, _)) = self.values(Dial::Iso)? {
-            let auto = c.now == 0;
-            all.push(Setting { name: "ISO", value: if auto { "automatic".into() } else { Dial::Iso.told(c.now) } });
-            all.push(Setting { name: AUTO_ISO_NAME, value: if auto { "on" } else { "off" }.into() });
         }
         if let Some(v) = self.number(FOCUS)? {
             let value = match v {
@@ -386,17 +370,10 @@ impl<B: Bus> Tethered for Panasonic<B> {
     /// Its mode is its dial's: `settings` tells it, M is to be set there.
     fn take_control(&mut self) -> Result<()> {
         self.by_hand()?;
-        // An automatic ISO would undo the exposure.
-        if let Some((iso, _)) = self.values(Dial::Iso)?
-            && iso.now == 0
-            && let Some(&to) = iso.all.iter().min_by_key(|v| v.abs_diff(100))
-        {
-            match self.set(Dial::Iso, to) {
-                Err(Error::Refused { .. }) => {}
-                other => return other,
-            }
+        match fixed_iso(&self.choices(Dial::Iso)?).map(|to| self.set(Dial::Iso, to)) {
+            None | Some(Err(Error::Refused { .. })) => Ok(()),
+            Some(other) => other,
         }
-        Ok(())
     }
 
     /// The ends of their numbers: all are 0x0200 something.
@@ -460,12 +437,12 @@ impl<B: Bus> Tethered for Panasonic<B> {
         if !self.live {
             return Err(Error::Refused { what: WHAT, code: LIVE_VIEW_OFF });
         }
-        let data = match self.ptp.run(GET_LIVE_VIEW, &[], None)? {
+        let mut data = match self.ptp.run(GET_LIVE_VIEW, &[], None)? {
             (OK, data) => data,
             (BUSY, _) => return Ok(None),
             (code, _) => return Err(Error::Refused { what: WHAT, code }),
         };
-        Ok(picture_at(&data).map(|at| View::of_middle(data[at..].to_vec(), 0)))
+        Ok(picture_at(&data).map(|at| View::of_middle(data.split_off(at), 0)))
     }
 
     fn magnify(&mut self, wide: Option<u32>) -> Result<()> {
@@ -512,10 +489,8 @@ impl<B: Bus> Tethered for Panasonic<B> {
         self.until(COMES + Duration::from_secs_f64(2.0 * time), |c| {
             c.news()?;
             Ok(c.told.len() > before)
-        })?;
-        // Read too soon, it may be refused.
-        self.ptp.bus.sleep(5 * PAUSE);
-        Ok(())
+        })
+        .map(drop)
     }
 
     fn arrived(&mut self) -> Result<Vec<u32>> {
@@ -615,6 +590,22 @@ mod tests {
         all_back(&c);
     }
 
+    /// Asked too soon, it is asked again; one never given does not hold the next ones back.
+    #[test]
+    fn a_picture_refused_at_first_is_not_lost() {
+        let mut c = Panasonic::open(PanasonicCamera::default()).unwrap();
+        c.shoot().unwrap();
+        c.ptp.bus.refuse = Some((GET_OBJECT_INFO, 0x2002));
+        assert!(c.arrived().unwrap().is_empty() && c.arrived().unwrap().is_empty());
+        c.ptp.bus.refuse = None;
+        assert_eq!(c.arrived().unwrap().len(), 1);
+        c.ptp.bus.press();
+        let n = *c.ptp.bus.pictures.keys().last().unwrap();
+        c.ptp.bus.pictures.remove(&n);
+        c.ptp.bus.press();
+        assert_eq!((0..12).map(|_| c.arrived().unwrap().len()).sum::<usize>(), 1);
+    }
+
     #[test]
     fn the_exposure_is_set_from_here_then_put_back() {
         let mut c = Panasonic::open(PanasonicCamera::default()).unwrap();
@@ -640,6 +631,9 @@ mod tests {
             (told(&mut c)[1].clone(), c.choices(Dial::Shutter).unwrap().free)
         };
         assert_eq!(["M", "P", "A", "S"].map(of), [("mode M".into(), true), ("mode P".into(), false), ("mode A".into(), false), ("mode S".into(), true)]);
+        // A lens without contacts: its ring has the aperture, its dial is on M.
+        let mut c = Panasonic::open(PanasonicCamera::with(|c| (c.mode, _) = ('S', c.settings.insert(APERTURE + WRITTEN, vec![0, 0])))).unwrap();
+        assert_eq!(told(&mut c)[1..4], ["mode M", "shutter 1/60 s", "aperture not told by the lens"]);
     }
 
     #[test]

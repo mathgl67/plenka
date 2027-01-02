@@ -14,7 +14,8 @@ standard's operations only, without live view nor focus: not driven. Most other 
   value, how many, then the choices.
 - **Exposure:** ISO `0x02000020` (all ones and the like: automatic), time `0x02000030` (thousandths of a second with the
   highest bit, else what 1 is divided by, in thousandths), aperture `0x02000040` (tenths); the one
-  written is the next number. The mode's numbers are not known: plenka deduces the mode from what can be set (?).
+  written is the next number. The mode's numbers are not known: plenka deduces the mode from what can be set (?);
+  with a lens without contacts, S cannot be told from M.
 - **Pictures:** `0x940B` writes where they go in `0x08000091`: 0 the card, 1 the **memory** (asked by plenka), 2
   both; `0x940A` reads it. Told by an event on the interrupt endpoint, `0xC108`, or `0xC109` from the
   memory (?), its first parameter being the object's number; a folder's too. `0xC101` is answered by `0x9401`, as Panasonic's

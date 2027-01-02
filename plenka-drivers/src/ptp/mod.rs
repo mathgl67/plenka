@@ -380,6 +380,57 @@ fn picture_at(data: &[u8]) -> Option<usize> {
     data.windows(3).take(4096).position(|w| w == [0xFF, 0xD8, 0xFF])
 }
 
+/// The values a setting can have: what is written, and what it stands for.
+type Written = Vec<(u32, u32)>;
+
+/// The setting of `dial`, on `now`, `list` being what can be written there: its choices, and
+/// what each is written as. `known`: what a value stands for; none: automatic, or bulb.
+/// `writable`, as the camera says.
+fn values_of(dial: Dial, now: u32, list: Vec<u32>, writable: bool, known: fn(Dial, u32) -> Option<u32>) -> (Choices, Written) {
+    const BULB: u32 = 0xFFFF_0000;
+    let mut all = Written::new();
+    for v in list {
+        if let Some(k) = known(dial, v).filter(|k| all.iter().all(|a| a.1 != *k)) {
+            all.push((v, k));
+        }
+    }
+    let now = known(dial, now);
+    // Without contacts, a lens has no aperture to tell.
+    let free = writable && !all.is_empty() && (now.is_some() || dial != Dial::Aperture);
+    (Choices { now: now.unwrap_or(if dial == Dial::Shutter { BULB } else { 0 }), free, all: all.iter().map(|a| a.1).collect() }, all)
+}
+
+/// The ISO nearest to 100 if `iso` is automatic, which would undo the exposure.
+fn fixed_iso(iso: &Choices) -> Option<u32> {
+    iso.all.iter().copied().filter(|_| iso.now == 0).min_by_key(|v| v.abs_diff(100))
+}
+
+/// The [`Setting`]s of an exposure's dial on `now`, 0 not being a value.
+fn dial_settings(dial: Dial, now: u32) -> Vec<Setting> {
+    let name = match dial {
+        Dial::Shutter => "shutter",
+        Dial::Aperture => "aperture",
+        Dial::Iso => "ISO",
+    };
+    let value = match (now, dial) {
+        (0, Dial::Iso) => "automatic".into(),
+        (0, _) => "not told by the lens".into(),
+        _ => dial.told(now),
+    };
+    let mut all = vec![Setting { name, value }];
+    if dial == Dial::Iso {
+        all.push(Setting { name: AUTO_ISO_NAME, value: if now == 0 { "on" } else { "off" }.into() });
+    }
+    all
+}
+
+/// An object a camera told by an event, not looked at yet.
+struct Told {
+    number: u32,
+    /// How many times it was refused.
+    refused: u8,
+}
+
 /// A camera and its transactions, one at a time.
 struct Ptp<B: Bus> {
     bus: B,
@@ -498,16 +549,24 @@ impl<B: Bus> Ptp<B> {
     }
 
     /// Of the objects `told` by events, those that are pictures, taken out of it: a camera tells
-    /// its new folders too. Those it is too busy for stay there.
-    fn pictures(&mut self, told: &mut Vec<u32>) -> Result<Vec<u32>> {
+    /// its new folders too. One it is too busy for stays there; so does one it refuses, asked too soon
+    /// perhaps, for a while.
+    fn pictures(&mut self, told: &mut Vec<Told>) -> Result<Vec<u32>> {
         const FOLDER: [u8; 2] = 0x3001u16.to_le_bytes();
+        /// Some 2 s, as the pictures are asked.
+        const TRIES: u8 = 10;
         let mut pictures = Vec::new();
-        while let Some(&n) = told.first() {
-            match self.run(GET_OBJECT_INFO, &[n], None)? {
+        while let Some(t) = told.first_mut() {
+            match self.run(GET_OBJECT_INFO, &[t.number], None)? {
+                (OK, data) if data.get(4..6).is_some_and(|f| f != FOLDER) => pictures.push(t.number),
+                (OK, _) => {}
                 (BUSY, _) => break,
-                (OK, data) if data.get(4..6).is_some_and(|f| f != FOLDER) => pictures.push(n),
-                // Gone already, or no picture.
-                _ => {}
+                _ => {
+                    t.refused += 1;
+                    if t.refused < TRIES {
+                        break;
+                    }
+                }
             }
             told.remove(0);
         }
