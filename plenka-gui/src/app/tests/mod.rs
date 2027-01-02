@@ -8,6 +8,7 @@ mod crop;
 mod export;
 mod frame_view;
 mod import;
+mod keyboard;
 mod keys;
 mod presets;
 mod print;

@@ -38,6 +38,7 @@ What it holds:
 | [`borders.toml`](borders-file.md) | your borders |
 | [`presets.toml`](presets-file.md) | your presets |
 | [`curves.toml`](#curvestoml-your-curves) | your curves |
+| [`keys.toml`](#keystoml-your-keys) | the keys you changed |
 | `v600-firmware.bin` | [the V600's firmware](scanners.md#the-perfection-v600), if you gave it |
 | `perf/` | the [statistics](performance.md), 14 days |
 
@@ -64,12 +65,29 @@ The points are written as for [`--curve`](converting.md#the-values-of---curve).
 A name cannot be that of a classic curve, nor `none`. At the command line, give
 the points: the name of a curve of yours is not known there.
 
+## keys.toml: your keys
+
+The keys changed in the window of <kbd>F1</kbd> ([Change a key](keyboard.md#change-a-key)) are in
+a `[keys]` table, a list for each action:
+
+```toml
+[keys]
+crop = ["K"]
+undo = ["Ctrl+Z", "F2"]
+masks = []                      # no key
+```
+
+Only the actions changed are there: take a line away, and the action has its own keys again.
+Change a key in the window to see the name its action has here. `Ctrl` is <kbd>Cmd</kbd> on a
+Mac. The report (**?** menu) tells the names and the keys plenka does not know, and the keys
+given twice.
+
 ## What to back up
 
 - **The rolls' folders, whole.** The scans cannot be made again without the
   film; `plenka.toml` and `roll.toml` hold your work. The positives can be
   exported again.
 - **The configuration folder**, to find your recipes, signatures, borders,
-  presets and curves again on another computer.
+  presets, curves and keys again on another computer.
 
 A damaged copy can be repaired if the roll is [protected](protecting.md).

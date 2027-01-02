@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! The user's files (recipes, signatures, borders, presets, curves) changed
+//! The user's files (recipes, signatures, borders, presets, curves, keys) changed
 //! outside plenka while it is open, by hand or by another plenka: read again
 //! when its window is come back to, or asked about before one is written over.
 //! Each is saved here ([`App::store`]).
@@ -11,7 +11,7 @@ use crate::i18n::tr;
 use crate::question::{self, danger, safe};
 use eframe::egui;
 use plenka_roll::config::{Changed, UserFile};
-use plenka_roll::{borders::Borders, curves::CurvePresets, presets::Presets, recipes::Recipes, signatures::Signatures};
+use plenka_roll::{borders::Borders, curves::CurvePresets, keys::Keys, presets::Presets, recipes::Recipes, signatures::Signatures};
 use std::path::Path;
 
 /// One of the user's files.
@@ -22,9 +22,10 @@ pub(super) enum File {
     Borders,
     Presets,
     Curves,
+    Keys,
 }
 
-const ALL: [File; 5] = [File::Recipes, File::Signatures, File::Borders, File::Presets, File::Curves];
+const ALL: [File; 6] = [File::Recipes, File::Signatures, File::Borders, File::Presets, File::Curves, File::Keys];
 
 /// What the files said when last read or written.
 pub(super) struct Known {
@@ -33,6 +34,7 @@ pub(super) struct Known {
     pub(super) borders: Borders,
     pub(super) presets: Presets,
     pub(super) curves: CurvePresets,
+    pub(super) keys: Keys,
 }
 
 pub(super) struct ByHand {
@@ -66,6 +68,7 @@ macro_rules! on {
             File::Borders => on!(@ &mut $app.library.borders, &mut known.borders, $app.bordering.path, |$live, $known, $path| $body),
             File::Presets => on!(@ &mut $app.presets, &mut known.presets, $app.presetting.window.path, |$live, $known, $path| $body),
             File::Curves => on!(@ &mut $app.curves, &mut known.curves, $app.curves_path, |$live, $known, $path| $body),
+            File::Keys => on!(@ &mut $app.user_keys, &mut known.keys, $app.keys_path, |$live, $known, $path| $body),
         }
     }};
     (@ $of:expr, $was:expr, $at:expr, |$live:ident, $known:ident, $path:ident| $body:expr) => {{
@@ -153,6 +156,7 @@ impl App {
             File::Signatures => (&mut self.signing.window.error, self.signing.window.open),
             File::Borders => (&mut self.bordering.error, self.bordering.open),
             File::Presets => (&mut self.presetting.window.error, self.presetting.window.open),
+            File::Keys => (&mut self.keys.error, self.help),
             File::Curves => return None,
         })
     }
@@ -176,7 +180,7 @@ impl App {
             File::Signatures => self.signing.window.typing.is_some(),
             File::Borders => self.bordering.typing.is_some(),
             File::Presets => self.presetting.window.typing.is_some(),
-            File::Curves => false,
+            File::Curves | File::Keys => false,
         };
         if typing || self.by_hand.waiting.contains(&file) {
             return false;
@@ -214,6 +218,10 @@ impl App {
                 // The one being saved can be, now.
                 self.presetting.draft.iter_mut().for_each(|d| d.error = None);
             }
+            File::Keys => {
+                self.keys.forget();
+                self.use_keys();
+            }
             File::Curves => {}
         }
         let name = self.name_of(file);
@@ -228,6 +236,7 @@ impl App {
             File::Borders => &self.bordering.path,
             File::Presets => &self.presetting.window.path,
             File::Curves => &self.curves_path,
+            File::Keys => &self.keys_path,
         };
         path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }

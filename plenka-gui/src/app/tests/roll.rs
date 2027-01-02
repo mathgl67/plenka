@@ -581,10 +581,11 @@ fn the_top_bar_the_report_and_broken_files() {
     h.state_mut().thumb = 300.0;
     h.run_steps(3);
     // The Performance window, from the menu: the frames measured are
-    // timed, by stage; Ctrl+Shift+P closes it (not Ctrl+P's preview).
+    // timed, by stage.
     h.get_by_label("?").click();
     h.run_steps(2);
-    h.get_by_label(&keys("Performance Ctrl+Shift+P")).click();
+    // The menu's, not the gear's heading.
+    h.get_by_label("Performance").click();
     h.run_steps(6);
     assert!(h.state().perf.open);
     h.get_by_label("Keep statistics");
@@ -641,7 +642,7 @@ fn the_top_bar_the_report_and_broken_files() {
         h.state_mut().stop_kind(kind);
     }
     h.run_steps(2);
-    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::P);
+    crate::keymap::run(crate::keymap::Act::Performance);
     h.run_steps(2);
     assert!(!h.state().perf.open);
     assert_eq!(h.state().screen, Screen::Roll);

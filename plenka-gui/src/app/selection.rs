@@ -11,7 +11,7 @@ use crate::icons::{self, Icon};
 use super::views::{show_menu, THUMBS};
 use super::{App, Target};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, hints, keys_of, Act};
 use crate::work::Which;
 use eframe::egui;
 use plenka_roll::settings_file::{PERSPECTIVE_LINES, REFERENCE, REJECT};
@@ -236,9 +236,14 @@ impl App {
         self.select_these(self.frames_shown().into_iter().collect());
     }
 
-    fn invert_selection(&mut self) {
+    pub(super) fn invert_selection(&mut self) {
         let these = self.frames_shown().into_iter().filter(|&i| !self.is_selected(i)).collect();
         self.select_these(these);
+    }
+
+    /// Whether there is something to choose in [`Showing`].
+    pub(super) fn any_rejected(&self) -> bool {
+        self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i))
     }
 
     /// Whether frame `i` is rejected: dimmed, and never exported.
@@ -341,7 +346,7 @@ impl App {
         });
         ui.menu_button(tr!("Select"), |ui| {
             let more = all.len() < self.frames_shown().len();
-            if ui.add_enabled(more, egui::Button::new(tr!("Select all")).shortcut_text(keys_of(Act::SelectAll))).on_hover_text(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
+            if ui.add_enabled(more, crate::widgets::menu_entry(tr!("Select all"), keys_of(Act::SelectAll))).on_hover_text(tr!("Every frame; Ctrl+click adds a frame, Shift+click all those up to it")).clicked() {
                 self.select_all();
             }
             if ui.button(tr!("Invert the selection")).clicked() {
@@ -356,7 +361,7 @@ impl App {
         });
         show_menu(ui, |ui| {
             // Nothing to choose while none is rejected.
-            let rejected = self.showing != Showing::All || (0..self.frames.len()).any(|i| self.rejected(i));
+            let rejected = self.any_rejected();
             ui.add_enabled_ui(rejected, |ui| {
                 for (which, text, hover) in [
                     (Showing::All, tr!("All the frames"), tr!("Every frame, the rejected ones dimmed")),
@@ -370,7 +375,7 @@ impl App {
             ui.horizontal(|ui| {
                 let label = ui.label(tr!("Size"));
                 let size = ui.add(egui::Slider::new(&mut self.thumb, THUMBS.0..=THUMBS.1).show_value(false));
-                size.on_hover_text(tr!("The frames' size on the sheet (+ -, Ctrl+wheel)")).labelled_by(label.id);
+                size.on_hover_text(hints(tr!("The frames' size on the sheet, or Ctrl+wheel"), &[Act::Larger, Act::Smaller])).labelled_by(label.id);
             });
             self.backdrop_row(ui);
         });
@@ -392,7 +397,7 @@ impl App {
     pub(super) fn action_menu(&mut self, ui: &mut egui::Ui, all: &[usize], part: bool) {
         ui.menu_button(tr!("Actions"), |ui| {
             for a in self.actions(all, part) {
-                if ui.add_enabled(a.on, egui::Button::new(a.name).shortcut_text(keys_of(a.act))).on_hover_text(a.about).clicked() {
+                if ui.add_enabled(a.on, crate::widgets::menu_entry(a.name, keys_of(a.act))).on_hover_text(a.about).clicked() {
                     self.act_on(all, a.act);
                 }
             }

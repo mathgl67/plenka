@@ -20,7 +20,7 @@ use super::settings_panel::pointer_slider;
 use super::print::{parse_stops, stops_text, Stops};
 use super::{round, slider, App, Task};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, hints, Act};
 use crate::widgets;
 use crate::work::Orient;
 use super::views::Tool;
@@ -168,7 +168,7 @@ impl ZoneTool {
     }
 
     /// Take up `kind`, or put it down (None).
-    fn take(&mut self, kind: Option<Kind>) {
+    pub(super) fn take(&mut self, kind: Option<Kind>) {
         self.put_down();
         (self.creating, self.painting) = (kind, (kind == Some(Kind::Brush)).then_some(false));
     }
@@ -511,7 +511,7 @@ fn tile(ui: &mut egui::Ui, kind: Kind, on: bool, enabled: bool, width: f32) -> b
     let (text, hover) = match kind {
         Kind::Circle => (tr!("Circle"), tr!("Then drag on the picture from the middle of what to change (Shift: a perfect circle); a click sets one of a usual size")),
         Kind::Gradient => (tr!("Gradient"), tr!("Then drag on the picture from where the effect is whole to where it ends (Shift: straight); a click sets one of a usual size")),
-        Kind::Brush => (tr!("Brush"), tr!("Then paint on the picture what to change; Ctrl erases, [ ] or Shift+wheel sizes the brush")),
+        Kind::Brush => (tr!("Brush"), tr!("Then paint on the picture what to change; Ctrl erases, Shift+wheel sizes the brush")),
     };
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 54.0), sense);
@@ -1082,7 +1082,7 @@ impl App {
         let now = self.brush_size(&shown);
         let mut size = now;
         let mut m = Moves::default();
-        number_as(ui, &mut m, tr!("Brush mm"), tr!("The brush's diameter on the film, for the next strokes ([ ] or Shift+wheel)"), &mut size, BRUSH, now, true);
+        number_as(ui, &mut m, tr!("Brush mm"), &hints(tr!("The brush's diameter on the film, for the next strokes; or Shift+wheel"), &[Act::BrushSmaller, Act::BrushLarger]), &mut size, BRUSH, now, true);
         if m.changed {
             self.view.zones.brush.size = Some(size);
         }
@@ -1156,7 +1156,7 @@ impl App {
             return;
         }
         if zones.len() > 1 && ui.horizontal(|ui| widgets::at_the_end(ui, tr!("Clear all"), tr!("Delete every mask of this frame"))).inner {
-            self.say(tr!("{} masks removed ({})", zones.len(), keys_of(Act::Undo)));
+            self.say(hint(tr!("{} masks removed", zones.len()), Act::Undo));
             zones.clear();
             step = true;
             self.view.zones.chosen = None;

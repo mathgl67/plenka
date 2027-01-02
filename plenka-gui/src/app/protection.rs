@@ -182,7 +182,7 @@ impl App {
         clicked
     }
 
-    fn show_protection(&mut self) {
+    pub(super) fn show_protection(&mut self) {
         self.protection.open = true;
         self.look_at_protection();
     }

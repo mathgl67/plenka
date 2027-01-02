@@ -22,6 +22,7 @@
 //!   [`recipes`], the [`signatures`] laid over the positives, the
 //!   [`borders`] put around them.
 //! - [`presets`]: settings under a name, laid on a roll or on frames.
+//! - [`keys`]: the interface's keys changed by the user.
 //! - [`progress`]: the events work reports, and cancelling it; [`perf`]:
 //!   how long it takes.
 //! - [`awake`]: the computer kept from sleeping while a scanner works.
@@ -45,6 +46,7 @@ pub mod icc;
 pub mod imageops;
 pub mod import;
 pub mod interrupt;
+pub mod keys;
 pub mod library;
 mod ljpeg;
 pub mod notify;

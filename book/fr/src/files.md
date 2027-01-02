@@ -38,6 +38,7 @@ Ce qu'il contient :
 | [`borders.toml`](borders-file.md) | vos bordures |
 | [`presets.toml`](presets-file.md) | vos préréglages |
 | [`curves.toml`](#curvestoml--vos-courbes) | vos courbes |
+| [`keys.toml`](#keystoml--vos-touches) | les touches que vous avez changées |
 | `v600-firmware.bin` | [le micrologiciel du V600](scanners.md#le-perfection-v600), si vous l'avez donné |
 | `perf/` | les [statistiques](performance.md), 14 jours |
 
@@ -66,12 +67,29 @@ Les points s'écrivent comme pour
 d'une courbe classique, ni `none`. En ligne de commande, donnez les points : le
 nom d'une courbe à vous n'y est pas connu.
 
+## keys.toml : vos touches
+
+Les touches changées dans la fenêtre de <kbd>F1</kbd> ([Changer une
+touche](keyboard.md#changer-une-touche)) sont dans une table `[keys]`, une liste par action :
+
+```toml
+[keys]
+crop = ["K"]
+undo = ["Ctrl+Z", "F2"]
+masks = []                      # sans touche
+```
+
+Seules les actions changées y sont : retirez une ligne, et l'action retrouve ses touches
+d'origine. Changez une touche dans la fenêtre pour voir le nom que son action porte ici. `Ctrl`
+est <kbd>Cmd</kbd> sur un Mac. Le rapport (menu **?**) dit les noms et les touches que plenka ne
+connaît pas, et les touches données deux fois.
+
 ## Que sauvegarder
 
 - **Les dossiers des rouleaux, en entier.** Les scans ne se refont pas sans le
   film ; `plenka.toml` et `roll.toml` portent votre travail. Les positifs peuvent
   être exportés à nouveau.
 - **Le dossier de configuration**, pour retrouver vos recettes, signatures,
-  bordures, préréglages et courbes sur un autre ordinateur.
+  bordures, préréglages, courbes et touches sur un autre ordinateur.
 
 Une copie abîmée se répare si le rouleau est [protégé](protecting.md).

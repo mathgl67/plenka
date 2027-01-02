@@ -635,6 +635,21 @@ mod tests {
         assert!(lost.check().unwrap_err().to_string().contains("no such folder"));
     }
 
+    /// Whatever is plugged in: listed without being opened, and a scanner that
+    /// is not there is said to be missing by every command.
+    #[test]
+    fn a_scanner_that_is_not_there() {
+        // A system without USB has no list: nothing to check.
+        let Ok(lines) = scanner_lines() else { return };
+        assert!(!lines.is_empty());
+        assert!(connected().unwrap().len() <= lines.len());
+        let (r, none) = (Recorder::default(), Some("ffff:ffff"));
+        let errors = [select(none, &r).err(), eject(none, &r).err(), info(none, &r).err(), v600_command(none, None, &V600Trial::default(), &r).err()];
+        for e in errors {
+            assert!(e.unwrap().to_string().contains("ffff:ffff is not connected"));
+        }
+    }
+
     /// A device at `ports`.
     fn at(pid: u16, ports: &[u8]) -> Place {
         Place { vid: 0x04b8, pid, ports: ports.to_vec(), model: plenka_drivers::MODELS.iter().find(|m| m.pid == pid) }

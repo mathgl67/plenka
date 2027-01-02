@@ -8,6 +8,12 @@ use crate::icons::{self, Icon};
 use crate::look;
 use eframe::egui;
 
+/// A menu's entry with its `key` at the right, if it has one.
+pub fn menu_entry<'a>(text: impl egui::IntoAtoms<'a>, key: impl AsRef<str>) -> egui::Button<'a> {
+    let button = egui::Button::new(text);
+    if key.as_ref().is_empty() { button } else { button.shortcut_text(key.as_ref().to_string()) }
+}
+
 /// One choice of a [`segmented`] control: its value, text, hover text, and
 /// whether it can be chosen.
 pub struct Segment<'a, T> {

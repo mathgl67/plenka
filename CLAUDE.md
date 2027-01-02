@@ -160,7 +160,9 @@ tests, VueScan comparisons). Only the READMEs, `filetable.py`,
   Measure as CI does: `cargo llvm-cov clean --workspace` first (old
   profiles inflate the count), then `RAYON_NUM_THREADS=1 cargo llvm-cov
   nextest --workspace --no-report` (threads sharing the counters made it up
-  to 60 times slower) and `cargo llvm-cov report`, in a worktree without `captures/` (CI
+  to 60 times slower) and `cargo llvm-cov report --summary-only
+  --ignore-filename-regex 'src/main\.rs|plenka-filmscan/src/gpu/'` (its `IGNORED`:
+  without it the figure is lower), in a worktree without `captures/` (CI
   has none: the sample-roll tests skip there).
 - **Detection check:** `detection_on_the_sample_rolls_is_unchanged`
   (`scanning/tests.rs`) runs frame detection on each roll's preview and

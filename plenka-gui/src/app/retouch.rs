@@ -15,7 +15,7 @@ use super::crop::AMBER;
 use super::zones::{number, number_as, outline, shown_scale, Moves, Shown};
 use super::{round, App, Task};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, hints, Act};
 use crate::widgets;
 use crate::work::Orient;
 use super::views::Tool;
@@ -482,7 +482,7 @@ impl App {
         }
         ui.add_space(look::TIGHT);
         let mut m = Moves::default();
-        number_as(ui, &mut m, tr!("Width mm"), tr!("The stroke's width on the film: a little more than the defect's ([ ] or Shift+wheel)"), &mut size, SIZE, first, true);
+        number_as(ui, &mut m, tr!("Width mm"), &hints(tr!("The stroke's width on the film, a little more than the defect's; or Shift+wheel"), &[Act::BrushSmaller, Act::BrushLarger]), &mut size, SIZE, first, true);
         number(ui, &mut m, tr!("Softness"), tr!("How soft its edge is"), &mut feather, 0.0..=1.0, FEATHER as f32);
         if m.began {
             self.save();
@@ -528,7 +528,7 @@ impl App {
         if clear {
             self.view.retouch.forget();
             self.step_stamps(i, &[]);
-            self.say(tr!("{} strokes removed ({})", stamps.len(), keys_of(Act::Undo)));
+            self.say(hint(tr!("{} strokes removed", stamps.len()), Act::Undo));
         }
     }
 }

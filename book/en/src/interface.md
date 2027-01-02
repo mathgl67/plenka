@@ -63,8 +63,8 @@ For the roll open, the one the scans go to:
 
 | | |
 |---|---|
-| **?** | keyboard and mouse help (also <kbd>F1</kbd>), this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
-| the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, notifications, statistics |
+| **?** | the [keys](keyboard.md) (also <kbd>F1</kbd>), the [list of actions](keyboard.md#find-an-action) (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), this guide, the report, the [report for support](testing.md#5-save-the-report), the Performance window, the version |
+| the gear | the [preferences](#preferences): theme, language, size of the interface, graphics card, notifications, statistics, keys |
 
 ### Stop the work
 

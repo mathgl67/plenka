@@ -14,7 +14,7 @@ use super::views::Tool;
 use super::{App, Screen, Task};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, short_key, Act};
 use crate::look;
 use crate::widgets;
 use eframe::egui;
@@ -148,8 +148,8 @@ fn button(ui: &mut egui::Ui, step: Step, on: bool, height: f32, badge: Option<&s
         let at = egui::Align2::RIGHT_TOP.anchor_size(rect.right_top() + egui::vec2(-5.0, 3.0), galley.size());
         p.rect_filled(at.expand2(egui::vec2(4.0, 1.0)), look::ROUND, fill);
         p.galley(at.min, galley, color);
-    } else if matches!(step, Step::Tool(_)) {
-        p.text(rect.right_top() + egui::vec2(-5.0, 3.0), egui::Align2::RIGHT_TOP, keys_of(step.act()), small, weak);
+    } else if let Some(key) = short_key(step.act()).filter(|_| matches!(step, Step::Tool(_))) {
+        p.text(rect.right_top() + egui::vec2(-5.0, 3.0), egui::Align2::RIGHT_TOP, key, small, weak);
     }
     r
 }

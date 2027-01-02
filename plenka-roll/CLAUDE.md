@@ -61,10 +61,13 @@ a library (the GUI is to use it too).
   `config::dir()/curves.toml`, `[curves] name = "x:y,…"`, `toml_edit` keeping
   the file's comments): the interface's alone; choosing one writes its
   points, never its name, to plenka.toml.
+- **`keys.rs`:** the keys the user changed (`Keys`, `config::dir()/keys.toml`,
+  `[keys] action = ["Ctrl+K"]`), names and texts only: what they mean is
+  `plenka-gui/src/keymap.rs`'s.
 - **`config.rs`:** the files of the user's configuration folder (`dir`),
   read, written, and saved over the file there (`over`: comments and order
   kept, a table renamed followed). `UserFile`: recipes, signatures, borders,
-  curves and presets; its `save` alone writes them: never over one that does not
+  curves, presets and keys; its `save` alone writes them: never over one that does not
   read, nor (`Changed`) over one that says something else than `known`, what it
   held when last read or written; none: replaced all the same. It returns the next
   `known`, and never writes what would not read again.

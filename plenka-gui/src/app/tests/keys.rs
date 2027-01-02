@@ -212,26 +212,6 @@ fn more_keys_of_the_roll_screen() {
     assert_eq!(h.state().selected, Some(0));
     press(&mut h, egui::Modifiers::NONE, egui::Key::F1);
     assert!(h.state().help);
-    h.run_steps(6);
-    // The sheet's keys; the others under their titles, folded.
-    h.get_by_label("the frame large");
-    let mirror = "mirror the selected frames, or back";
-    assert!(h.query_by_label(mirror).is_none());
-    h.get_by_label("Frames").click();
-    h.run_steps(3);
-    h.get_by_label(mirror);
-    // The help's part, not the column's button under it.
-    h.get_all_by_label("Sheet").last().unwrap().click();
-    h.run_steps(3);
-    assert!(h.query_by_label("the frame large").is_none());
-    // What is typed finds them all, folded or not.
-    h.state_mut().keys.filter = "pipette".into();
-    h.run_steps(3);
-    assert!(h.query_by_label(mirror).is_none());
-    h.get_by_label_contains("the pipette in the frame view");
-    h.state_mut().keys.filter = "xyzzy".into();
-    h.run_steps(3);
-    h.get_by_label("No key does that");
     press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
     assert!(!h.state().help);
 

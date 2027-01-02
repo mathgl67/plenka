@@ -50,8 +50,8 @@ only used without it.
 ## Changed while plenka is open {#changed-by-hand}
 
 `recipes.toml`, [`signatures.toml`](signatures-file.md),
-[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md) and
-`curves.toml` can be edited while plenka is open:
+[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md),
+`curves.toml` and [`keys.toml`](files.md#keystoml-your-keys) can be edited while plenka is open:
 
 - When you come back to its window, plenka reads again those that changed, and
   says so.

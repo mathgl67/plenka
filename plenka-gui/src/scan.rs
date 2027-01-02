@@ -445,6 +445,39 @@ impl ScanScreen {
         self.shown.is_some()
     }
 
+    /// Whether the preview can be seen turned.
+    pub fn can_turn(&self) -> bool {
+        !self.camera.chosen && self.previewed()
+    }
+
+    /// Whether the holder can be previewed now.
+    pub fn can_preview(&self) -> bool {
+        !self.camera.chosen && !self.busy() && self.folder.is_some()
+    }
+
+    /// Whether a picture can be taken, or the folder of a camera watched.
+    pub fn can_shoot(&self) -> bool {
+        self.camera.chosen && if self.driving() { !self.shooting() } else { self.cannot_watch().is_none() }
+    }
+
+    /// Whether the scanner can give its holder back now.
+    pub fn can_eject(&self) -> bool {
+        !self.camera.chosen && !self.busy() && self.ejector().is_some()
+    }
+
+    pub fn eject(&mut self, tx: &std::sync::mpsc::Sender<Msg>, ctx: &egui::Context) {
+        let Some(ejector) = self.ejector().filter(|_| !self.busy()) else { return };
+        self.job = Some(Job::Eject);
+        self.status = None;
+        let to = self.job_report(tx, ctx);
+        work::eject(Some(ejector), to);
+    }
+
+    /// Whether a frame of the holder is chosen, and can be removed.
+    pub fn area_chosen(&self) -> bool {
+        !self.camera.chosen && self.previewed() && !self.busy() && self.selected.is_some_and(|i| i < self.areas.len())
+    }
+
     /// The scan's settings, as `plenka scan-frames` takes them.
     pub(crate) fn args(&self, prefix: &str) -> anyhow::Result<ScanFramesArgs> {
         let resolution = self.resolution_read().to_string();
@@ -1057,7 +1090,12 @@ impl ScanScreen {
             return;
         }
         egui::CollapsingHeader::new(tr!("Editing the frames")).id_salt("scan-editing").show(ui, |ui| {
-            ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one; Delete removes the selected one, the arrows move it (Shift: 1 mm). Scroll or + - to zoom; drag with Space held or the right button to move the view.")).weak());
+            ui.label(egui::RichText::new(tr!("Drag a frame to move it, its edges to resize it; drag on the holder to add one. The arrows move the selected one (Shift: 1 mm). The wheel zooms; drag with Space held or the right button to move the view.")).weak());
+            for (act, text) in [(Act::RemoveArea, tr!("Remove the selected frame: {}", keymap::keys_of(Act::RemoveArea))), (Act::ZoomIn, tr!("Zoom: {}, {}", keymap::keys_of(Act::ZoomIn), keymap::keys_of(Act::ZoomOut)))] {
+                if !keymap::keys_of(act).is_empty() {
+                    ui.weak(text);
+                }
+            }
         });
         if let Some(i) = self.selected.filter(|&i| i < self.areas.len()) {
             let (_, _, w, h) = self.areas[i];
@@ -1218,12 +1256,8 @@ impl ScanScreen {
             ui.strong(i18n::t(what));
         }
         // Whatever became of the preview: one stopped leaves the holder in.
-        let ejector = self.ejector().filter(|_| !self.busy());
-        if ejector.is_some() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
-            self.job = Some(Job::Eject);
-            self.status = None;
-            let to = self.job_report(tx, ctx);
-            work::eject(ejector, to);
+        if self.can_eject() && ui.button(tr!("Eject the holder")).on_hover_text(tr!("The scanner gives the film holder back")).clicked() {
+            self.eject(tx, ctx);
         }
         if self.busy() && !matches!(self.job, Some(Job::Eject)) && ui.button(tr!("Stop scan")).on_hover_text(tr!("The frames scanned are kept")).clicked() {
             self.stop();
