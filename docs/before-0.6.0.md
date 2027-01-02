@@ -63,5 +63,5 @@ The guide's page "Test your camera", its commands one after the other.
       and on a dark foreground: no halo along the edges.
 - [ ] **Notify when a scan or an export ends** (Prévenir à la fin…; the gear's menu), then a
       long scan with another window in front: one notification. From the Flatpak too.
-- [ ] **Toning** (Virage) on a black and white roll: selenium, sepia and gold as you expect
-      them on paper; the exported JPEG looks as the frame view does.
+- [ ] **Toning** (Virage) on a black and white roll: selenium, sepia, gold, and both baths
+      as you expect them on paper; the exported JPEG looks as the frame view does.

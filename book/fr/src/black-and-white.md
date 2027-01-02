@@ -46,6 +46,7 @@ neutres.
 | **sélénium** | un brun froid, un peu pourpre, dans les ombres |
 | **sépia** | un brun chaud, plus fort dans les tons clairs |
 | **or** | un bleu froid, dans les tons clairs |
+| **sélénium et or** | un bain après l'autre : les ombres du sélénium, les tons clairs de l'or (`selenium-gold`) |
 
 Une fois l'un d'eux choisi, deux teintes apparaissent dessous, celle des ombres puis celle
 des hautes lumières : la teinte, sa couleur montrée devant, et la force. Les bouger fait le
