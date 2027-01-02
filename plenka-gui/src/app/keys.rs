@@ -2,8 +2,8 @@
 // Copyright (C) 2026 mathgl67
 
 //! What the keys do. Which key does what, and where, is the table of
-//! `keymap.rs`, which the help (F1) also shows: a new key is a row there and
-//! its action here.
+//! `keymap.rs`, which the keys' window (F1) shows and changes: a new action is a
+//! row there, what it does here, and when it can in `can.rs`.
 
 use crate::i18n::tr;
 use crate::keymap::{self, place, Act};
@@ -61,6 +61,10 @@ impl App {
     /// closes the window; the others leave nothing to the roll behind but
     /// what is typed in a field, which egui gives it.
     pub(super) fn keys_in_front(&mut self, ctx: &egui::Context) {
+        if self.help && !self.asked() && self.keyboard_in_front(ctx) {
+            (self.had_focus, self.front) = (ctx.egui_wants_keyboard_input(), true);
+            return;
+        }
         // The Escape that takes the keyboard from a widget (egui did it
         // already) does nothing else.
         let focused = ctx.egui_wants_keyboard_input();
@@ -69,7 +73,7 @@ impl App {
         if std::mem::replace(&mut self.had_focus, focused) && !focused && !self.popup_open && !question {
             ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        let window = self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.importing.is_some() || self.renumbering.is_some() || self.protection.open;
+        let window = self.help || self.reciping.window.open || self.signing.window.open || self.bordering.open || self.presetting.window.open || self.presetting.draft.is_some() || self.report || self.new_roll.is_some() || self.importing.is_some() || self.renumbering.is_some() || self.protection.open;
         self.front = self.popup_open || question || window;
         if question && !self.popup_open {
             // Enter and Space press its button, the arrows and Tab choose it.
@@ -98,13 +102,13 @@ impl App {
             // Escape is the list's; Tab goes through the controls. Over a
             // window alone, the keys with Ctrl still work.
             let hard = self.popup_open;
-            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. } if !matches!(key, Key::Escape | Key::Tab) && (hard || !(modifiers.command || *key == Key::F1)))));
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { key, physical_key, modifiers, pressed: true, .. } if !matches!(key, Key::Escape | Key::Tab) && (hard || !(modifiers.command || keymap::is(Act::Help, *key, *physical_key, *modifiers))))));
         }
     }
 
     /// Whether a question is asked: every one goes here.
-    fn asked(&self) -> bool {
-        !self.delete.is_empty() || self.others.is_some() || self.protection.accepting || self.by_hand.asking || self.leaving.is_some() || matches!(self.quit, Quit::Asked | Quit::Stopping)
+    pub(super) fn asked(&self) -> bool {
+        !self.delete.is_empty() || self.others.is_some() || self.protection.accepting || self.by_hand.asking || self.leaving.is_some() || self.keys.resetting || matches!(self.quit, Quit::Asked | Quit::Stopping)
     }
 
     /// What is on the screen, for the keys (`keymap::place`).
@@ -159,6 +163,10 @@ impl App {
                 self.focus_info = step == Step::Information && self.dir.is_some();
             }
         }
+        // On the Scan screen, its own ([`App::scan_keys`]).
+        if self.screen != Screen::Scan && global(Act::Preview) {
+            self.go(ctx, Step::Scan);
+        }
         if global(Act::Export) && self.dir.is_some() {
             if self.step() == Step::Export && !self.hide_panel {
                 self.export_as_shown(ctx);
@@ -173,14 +181,11 @@ impl App {
         if global(Act::OpenRoll) {
             self.browse(ctx);
         }
-        if ctx.text_edit_focused() {
-            return;
-        }
         if global(Act::Help) {
             self.help = !self.help;
         }
-        if self.help && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.help = false;
+        if ctx.text_edit_focused() {
+            return;
         }
         if self.front {
             return;
@@ -434,7 +439,8 @@ impl App {
     fn choose_setting(&mut self, key: &'static str) {
         (self.panel.active, self.panel.reveal) = (key, true);
         let at = self.place();
-        self.say(tr!("{}: {}, {} to change it", label_of(key), keymap::keys_at(Act::SettingUp, at), keymap::keys_at(Act::SettingDown, at)));
+        let (up, down) = (keymap::keys_at(Act::SettingUp, at), keymap::keys_at(Act::SettingDown, at));
+        self.say(if up.is_empty() || down.is_empty() { label_of(key).to_string() } else { tr!("{}: {}, {} to change it", label_of(key), up, down) });
     }
 
     /// Move setting `key` `steps` steps, for the target, and say so.

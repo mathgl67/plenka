@@ -592,7 +592,7 @@ impl App {
             self.view.compare_since = Some(std::time::Instant::now());
         }
         let Some(since) = self.view.compare_since else { return false };
-        let down = ctx.input(|i| i.focused && i.key_down(egui::Key::A));
+        let down = crate::keymap::held(ctx, Act::Compare);
         let left = HELD_AFTER.saturating_sub(since.elapsed());
         if down {
             self.view.peek = left.is_zero() && can;
@@ -637,7 +637,7 @@ impl App {
         // Tiles in place of the picture.
         let ring = self.view.has(Tool::Ring) || self.strip_shown();
         // The zoom's keys are the canvas'.
-        if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(hint(tr!("The whole image; zoom with the wheel or + -"), Act::ZoomWhole)).clicked() {
+        if ui.add_enabled(!ring || scan, egui::Button::new(tr!("Fit"))).on_hover_text(hint(tr!("The whole image; the wheel zooms"), Act::ZoomWhole)).clicked() {
             self.view.scale_to = Some(None);
         }
         if ui.add_enabled(!ring || scan, egui::Button::new("100%")).on_hover_text(hint(tr!("One pixel of the image per pixel of the screen"), Act::ZoomToggle)).clicked() {

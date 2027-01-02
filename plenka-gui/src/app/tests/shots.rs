@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::app::views::Tool;
-use crate::i18n::{set, Lang};
+use crate::i18n::{set, t, tr, Lang};
 
 /// The window as it is, in both languages, to `out`'s folders.
 pub(super) fn shoot(h: &mut Harness<'_, App>, out: &Path, name: &str) {
@@ -980,4 +980,66 @@ fn pictures_of_the_steps() {
             }
         }
     }
+}
+
+/// The keys' window: where we are, a key waited for, one that is taken, one
+/// refused, the keys changed, all reset, and in the smallest window.
+#[test]
+#[ignore]
+fn pictures_of_the_keys() {
+    let dir = synthetic_roll("key-shots", 5);
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/plenka-gui-shots");
+    for (lang, name) in [(Lang::En, "en"), (Lang::Fr, "fr")] {
+        let out = out.join(name);
+        std::fs::create_dir_all(&out).unwrap();
+        let shot = |h: &mut Harness<'_, App>, name: &str| {
+            h.run_steps(4);
+            h.render().unwrap().save(out.join(format!("keys-{name}.png"))).unwrap();
+        };
+        let click = |h: &mut Harness<'_, App>, label: &str| {
+            h.get_all_by_label(label).last().unwrap().click();
+            h.run_steps(3);
+        };
+        let mut h = harness_sized(dir.clone(), true, egui::vec2(1280.0, 800.0));
+        settle(&mut h);
+        // The program took its own.
+        set(lang);
+        h.state_mut().select(1);
+        h.run_steps(2);
+        h.key_press(egui::Key::F1);
+        shot(&mut h, "here");
+        let change = |act: &'static str, key: &str| tr!("Change the key of {}: {}", t(act), key);
+        h.state_mut().keys.filter = tr!("Masks").into();
+        h.run_steps(3);
+        shot(&mut h, "found");
+        h.state_mut().keys.filter.clear();
+        h.state_mut().keys.shown = crate::app::keyboard::Shown::Cat(crate::keymap::Cat::Tools);
+        h.run_steps(3);
+        click(&mut h, &change("Crop", "C"));
+        shot(&mut h, "waiting");
+        h.key_press(egui::Key::M);
+        shot(&mut h, "taken");
+        click(&mut h, tr!("Replace"));
+        click(&mut h, &change("Crop", "M"));
+        h.key_press(egui::Key::Tab);
+        shot(&mut h, "refused");
+        h.key_press(egui::Key::Escape);
+        h.state_mut().keys.shown = crate::app::keyboard::Shown::Changed;
+        shot(&mut h, "changed");
+        click(&mut h, tr!("Reset all the keys…"));
+        shot(&mut h, "reset");
+        drop(h);
+        let mut h = harness_sized(dir.clone(), true, egui::vec2(960.0, 600.0));
+        settle(&mut h);
+        set(lang);
+        let ctx = h.ctx.clone();
+        h.state_mut().set_theme(&ctx, egui::ThemePreference::Light);
+        h.state_mut().select(1);
+        h.state_mut().open_view();
+        settle(&mut h);
+        h.state_mut().view.tool = Tool::Masks;
+        h.key_press(egui::Key::F1);
+        shot(&mut h, "small");
+    }
+    set(Lang::En);
 }

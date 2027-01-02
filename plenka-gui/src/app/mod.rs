@@ -55,6 +55,8 @@ mod away;
 mod border;
 mod borders;
 mod by_hand;
+mod can;
+mod keyboard;
 mod signature;
 mod steps;
 mod start;
@@ -264,9 +266,12 @@ pub struct App {
     /// The settings' state: whose settings, the active one, texts
     /// being typed.
     panel: settings_panel::Panel,
-    /// The keyboard and mouse help shown.
+    /// The keys' window shown.
     help: bool,
-    keys: help::Keys,
+    keys: keyboard::Window,
+    /// The keys the user changed, and their file (none: not saved).
+    user_keys: plenka_roll::keys::Keys,
+    keys_path: Option<PathBuf>,
     /// The interface's size, percent (kept between runs), and the one the
     /// window's smallest size is for.
     size: u16,
@@ -327,9 +332,10 @@ impl App {
         let (borders, borders_path, borders_log) = of_user::<plenka_roll::borders::Borders>(plenka_roll::borders::user_path, "the borders plenka comes with are used");
         let (presets, presets_path, presets_log) = of_user::<Presets>(plenka_roll::presets::user_path, "the presets plenka comes with are used");
         let (curves, curves_path, curves_log) = of_user::<CurvePresets>(plenka_roll::curves::user_path, "your curves are not shown");
+        let (user_keys, keys_path, keys_log) = of_user::<plenka_roll::keys::Keys>(plenka_roll::keys::user_path, "the keys plenka comes with are used");
         let mut known = kept.known;
         known.catch_up(&kept.recent);
-        let on_disk = by_hand::Known { recipes: recipes.clone(), signatures: signatures.clone(), borders: borders.clone(), presets: presets.clone(), curves: curves.clone() };
+        let on_disk = by_hand::Known { recipes: recipes.clone(), signatures: signatures.clone(), borders: borders.clone(), presets: presets.clone(), curves: curves.clone(), keys: user_keys.clone() };
         let mut app = App {
             by_hand: by_hand::ByHand::new(on_disk),
             library: Library { recipes, signatures, borders },
@@ -339,6 +345,8 @@ impl App {
             presetting: settings_panel::Presetting { window: library::Window::new(presets_path), ..Default::default() },
             curves,
             curves_path,
+            user_keys,
+            keys_path,
             reciping: recipes::Reciping { window: library::Window::new(recipes_path), ..Default::default() },
             dir: None,
             path_input: String::new(),
@@ -381,7 +389,7 @@ impl App {
             others_seen: None,
             panel: settings_panel::Panel::default(),
             help: false,
-            keys: help::Keys::default(),
+            keys: keyboard::Window::default(),
             size: kept.size.filter(|s| preferences::SIZES.contains(s)).unwrap_or(100),
             window_for: 100,
             toast: None,
@@ -414,6 +422,8 @@ impl App {
         app.log.extend(borders_log);
         app.log.extend(presets_log);
         app.log.extend(curves_log);
+        app.log.extend(keys_log);
+        app.use_keys();
         // Without a roll to open, a new one is to be scanned.
         match dir {
             Some(d) => {
@@ -1020,6 +1030,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::keymap::begin_frame();
         self.follow_size(&ctx);
         self.receive(&ctx);
         if !ctx.input(|i| i.pointer.any_down())
@@ -1043,7 +1054,6 @@ impl eframe::App for App {
         if !self.errors.is_empty() {
             egui::Panel::top("errors").show(ui, |ui| self.error_banner(ui));
         }
-        self.help_window(&ctx);
         self.recipes_window(&ctx);
         self.signatures_window(&ctx);
         self.borders_window(&ctx);
@@ -1060,6 +1070,7 @@ impl eframe::App for App {
         self.leaving_window(&ctx);
         self.new_roll_window(&ctx);
         self.import_window(&ctx);
+        self.keyboard_window(&ctx);
         self.dropped(&ctx);
         egui::Panel::left("column").resizable(false).exact_size(steps::COLUMN).frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(4)).show(ui, |ui| self.column(ui));
         let foot = egui::Frame::new().inner_margin(egui::Margin { top: 6, bottom: 6, ..Default::default() });

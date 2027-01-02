@@ -92,6 +92,21 @@ pub fn t(en: &'static str) -> &'static str {
     }
 }
 
+/// `text` as it is looked for: in small letters, without accents.
+pub fn folded(text: &str) -> String {
+    let plain = |c| match c {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        '’' => '\'',
+        c => c,
+    };
+    text.to_lowercase().replace('œ', "oe").chars().map(plain).collect()
+}
+
 /// `template` with its `{}` (in order) or `{N}` replaced by `args`.
 pub fn fill(template: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
@@ -188,6 +203,11 @@ mod tests {
         }
         let gone: Vec<&str> = FR.keys().copied().filter(|en| !texts.iter().any(|t| t == en)).collect();
         assert!(gone.is_empty(), "in fr.toml, not in the interface:\n{}", gone.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join("\n"));
+    }
+
+    #[test]
+    fn accents_and_capitals_do_not_matter() {
+        assert_eq!(folded("Écrêtage, œil"), "ecretage, oeil");
     }
 
     #[test]

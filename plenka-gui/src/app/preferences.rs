@@ -63,7 +63,7 @@ impl App {
                 }
             });
             ui.add_space(look::GAP);
-            ui.strong(tr!("The interface's size")).on_hover_text(format!("{}, {}, {}", keymap::keys_of(Act::InterfaceLarger), keymap::keys_of(Act::InterfaceSmaller), keymap::keys_of(Act::InterfaceNormal)));
+            ui.strong(tr!("The interface's size")).on_hover_text(keymap::hints(tr!("Of its texts and its buttons"), &[Act::InterfaceLarger, Act::InterfaceSmaller, Act::InterfaceNormal]));
             let sizes = SIZES.map(|s| widgets::Segment::new(s, format!("{s} %")));
             ui.horizontal(|ui| widgets::segmented(ui, &mut self.size, &sizes, false));
             ui.add_space(look::GAP);
@@ -76,6 +76,12 @@ impl App {
             }
             ui.strong(tr!("Performance"));
             self.keep_statistics(ui);
+            ui.add_space(look::GAP);
+            ui.strong(tr!("Keyboard"));
+            if ui.button(tr!("Change the keys…")).on_hover_text(keymap::hint(tr!("What each key does, and to change it"), Act::Help)).clicked() {
+                self.help = true;
+                ui.close();
+            }
         });
     }
 

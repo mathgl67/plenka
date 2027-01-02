@@ -992,7 +992,9 @@ impl App {
             }
         });
         if self.view.crop.lines {
-            let text = tr!("{} of {} lines: drag along what should be upright or level, or move an end; Delete removes the chosen one.", lines.len(), MAX_LINES);
+            let text = tr!("{} of {} lines: drag along what should be upright or level, or move an end.", lines.len(), MAX_LINES);
+            let delete = keys_of(Act::DeletePart);
+            let text = if delete.is_empty() { text } else { format!("{text} {}", tr!("{} removes the chosen one.", delete)) };
             ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
         }
         match (self.view.crop.refused.filter(|r| r.0 == i), st.auto) {

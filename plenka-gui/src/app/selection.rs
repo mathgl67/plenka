@@ -11,7 +11,7 @@ use crate::icons::{self, Icon};
 use super::views::{show_menu, THUMBS};
 use super::{App, Target};
 use crate::i18n::tr;
-use crate::keymap::{hint, keys_of, Act};
+use crate::keymap::{hint, hints, keys_of, Act};
 use crate::work::Which;
 use eframe::egui;
 use plenka_roll::settings_file::{PERSPECTIVE_LINES, REFERENCE, REJECT};
@@ -370,7 +370,7 @@ impl App {
             ui.horizontal(|ui| {
                 let label = ui.label(tr!("Size"));
                 let size = ui.add(egui::Slider::new(&mut self.thumb, THUMBS.0..=THUMBS.1).show_value(false));
-                size.on_hover_text(tr!("The frames' size on the sheet (+ -, Ctrl+wheel)")).labelled_by(label.id);
+                size.on_hover_text(hints(tr!("The frames' size on the sheet, or Ctrl+wheel"), &[Act::Larger, Act::Smaller])).labelled_by(label.id);
             });
             self.backdrop_row(ui);
         });

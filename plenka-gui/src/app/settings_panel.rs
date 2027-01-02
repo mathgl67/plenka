@@ -934,7 +934,7 @@ impl App {
         let text_w = |s: &str| egui::WidgetText::from(s).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
         let sp = ui.spacing().item_spacing.x;
         // What stands after a name: its digit, the pipette.
-        let after = |key: &str| keymap::digit(key).map_or(0.0, |l| sp + text_w(l)) + if Aim::of(key).is_some() { sp + icons::SIZE } else { 0.0 };
+        let after = |key: &str| keymap::digit(key).map_or(0.0, |l| sp + text_w(&l)) + if Aim::of(key).is_some() { sp + icons::SIZE } else { 0.0 };
         let names = CONTROLS.iter().filter(|c| film.shows(c.when) && c.more == more).map(|c| (c.key, t(c.label))).chain((!more).then_some(("exposure", tr!("Exposure"))));
         let longest = names.map(|(key, name)| text_w(name) + after(key)).fold(0.0, f32::max);
         // Clear of the scroll bar, which floats over the panel's edge.
