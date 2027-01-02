@@ -45,12 +45,11 @@ repository's `CLAUDE.md`.
   one kind, `stop_kind`), `saving.rs` (`Saving`; automatic, `autosave` a second
   after the last change with the pointer released, also on `open` and
   eframe's `save` at exit),
-  `help.rs` (the "?" menu; the F1 window: `keymap::help`'s first section, the
-  others folded (`Keys`), filtered by `matching`; `open_guide`, a page of the
+  `help.rs` (the "?" menu; `open_guide`, a page of the
   guide in the browser, `dev/` for a build of `main`), `preferences.rs` (the
   gear's menu; `SIZES`, the interface's, applied by `follow_size` with the
   smallest window; egui's own zoom keys are off),
-  `perf.rs` (the Performance window, Ctrl+Shift+P or the "?" menu: jobs
+  `perf.rs` (the Performance window, in the "?" menu: jobs
   under way, the latest as bars of their stages, a table by stage; Keep
   statistics, remembered), `reference.rs` (a
   frame set by eye keeps its analysis: put with its first `TONE` key by
@@ -61,16 +60,26 @@ repository's `CLAUDE.md`.
   snapshots, restore through `apply`, which measures again only if a
   `REMEASURE` key changed), `keys.rs` (what the keys do,
   `App::shortcuts`; which key does what, where (`App::place`) is the table of
-  `src/keymap.rs`, `Act` and its `Press`es, which `App::pressed`, the F1
-  window, the hover texts (`keymap::hint`) and the tool buttons read; its test
-  refuses two actions on one key in one place; letters by what the key bears,
-  digits by its place, for AZERTY; a new key is a row there and its action
-  here; `step_setting` moves the active setting; Ctrl+C/V are
+  `src/keymap.rs`: `ENTRIES`, an action a row, its name in `keys.toml` (never changed), its
+  categories (`Cat`, to show it), its place and its default keys; the keys in force, the
+  user's over them (`keymap::set`), are what `App::pressed`, the F1
+  window, the hover texts (`keymap::hint`) and the tool buttons read: never write a key in
+  a text; `keymap::run`, an action done without its key; its tests
+  refuse two actions on one key in one place; letters by what the key bears,
+  digits by its place, for AZERTY; a new action is a row there, done
+  here (or in `more_keys.rs`, those without a default key), its conditions in `can.rs`; `step_setting` moves the active setting; Ctrl+C/V are
   `Event::Copy`/`Event::Paste` text;
   `App::asked`: a question is open, every one listed there;
   `keys_in_front`, before all: a list, a question or a window (recipes,
   signatures, the report) in front takes the keys (`App::front`), Escape
   closes the window; a new window or question goes there),
+  `can.rs` (`App::can`: whether an action can be done now, else why; read by the F1
+  window's "Here" and the palette; `what_can_be_done_is_done` tries every one on every
+  screen), `keyboard.rs` (the F1 window, where keys are changed: `Window`, `keyboard_in_front`
+  takes the key pressed, `InTheWay`, `change_keys` saves and keeps a step for undo; nothing
+  moves meanwhile), `palette.rs` (Ctrl+Shift+P: `rank`, `palette_rows`; the last actions in
+  `Remembered::actions`, never those of `once`), `more_keys.rs` (the actions without a default
+  key; `version_window`),
   `away.rs` (`tell_away`: a scan, a preview or an export over, the window behind:
   `plenka_roll::notify`, if the gear's menu asks for it),
   `quit.rs` (the window closed during a scan or an export: asked, the work
@@ -392,7 +401,7 @@ repository's `CLAUDE.md`.
 - **Keys:** a slider gives the keyboard back after a drag
   (`pointer_slider`), else egui gives it the arrows; not after a click, which is its
   number's, to be typed. Every `DragValue` and `Slider` takes `typed_number`: a comma is a point. `canvas` (rects.rs)
-  takes + - F 1 and Space+drag itself.
+  takes the zooms (`Act::ZoomToggle`…) and Space+drag itself.
 - **Tests:** `app/tests/`, a file by theme (`steps`, `crop`, `export`…), what
   they share in its `mod.rs`. `egui_kittest` runs the app without a window (`settle`
   steps it until the work is done). `a_frame_gets_its_own_exposure`

@@ -930,6 +930,37 @@ mod tests {
         }
     }
 
+    /// The guide's page has every key plenka comes with, and every action
+    /// without one (the sources of a crate have no guide).
+    #[test]
+    fn the_guide_has_the_keys() {
+        use crate::i18n::{set, Lang};
+        let fr = [("Shift", "Maj"), ("Left", "Gauche"), ("Right", "Droite"), ("Up", "Haut"), ("Down", "Bas"), ("Home", "Début"), ("End", "Fin"), ("PageUp", "Page préc."), ("PageDown", "Page suiv."), ("Enter", "Entrée"), ("Delete", "Suppr"), ("Backspace", "Retour arrière")];
+        let en = [("PageUp", "Page Up"), ("PageDown", "Page Down")];
+        for (lang, folder, names) in [(Lang::En, "en", &en[..]), (Lang::Fr, "fr", &fr[..])] {
+            let Ok(page) = std::fs::read_to_string(format!("{}/../book/{folder}/src/keyboard.md", env!("CARGO_MANIFEST_DIR"))) else { return };
+            set(lang);
+            for e in ENTRIES {
+                for p in e.keys.iter().filter(|p| p.key != Key::Equals) {
+                    let sign = |k: Key| match k {
+                        Key::Plus => "+",
+                        Key::Minus => "-",
+                        Key::OpenBracket => "[",
+                        Key::CloseBracket => "]",
+                        Key::Questionmark => "?",
+                        k => k.name(),
+                    };
+                    let held = [(p.ctrl, "Ctrl"), (p.alt, "Alt"), (p.shift, "Shift")];
+                    let all = held.iter().filter(|h| h.0).map(|h| h.1).chain([sign(p.key)]);
+                    let keys: Vec<String> = all.map(|k| format!("<kbd>{}</kbd>", names.iter().find(|n| n.0 == k).map_or(k, |n| n.1))).collect();
+                    assert!(page.contains(&keys.join("+")), "{folder}: {} of {}", keys.join("+"), e.id);
+                }
+                assert!(!e.keys.is_empty() || page.contains(e.name()), "{folder}: {}", e.name());
+            }
+        }
+        set(Lang::En);
+    }
+
     /// Each has a name of its own, in both files and on the screen; two rows of
     /// one action act at different keys.
     #[test]

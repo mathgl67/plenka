@@ -57,6 +57,10 @@ The guide's page "Test your camera", its commands one after the other.
 
 - [ ] On the sheet, one frame selected: the panel sets that frame, and **Whole roll** (Tout le
       rouleau) or Escape goes back to the roll. It suits over a whole roll's work.
+- [ ] The keys (F1), on your own keyboard: a letter, a digit, a sign and an F key given to
+      actions, and seen to work; one given back. Compare (A) held, with another key too.
+- [ ] The list of actions (Ctrl+Shift+P, Ctrl+Maj+P): an action by its name; closed and opened
+      again after a restart, the last ones first.
 - [ ] A number typed in the settings, with a comma; the wheel over the panel scrolls it.
 - [ ] **Import pictures…** with JPEGs or TIFFs from a lab.
 - [ ] **Highlights** and **Shadows** (Hautes lumières, Ombres; group Tone) on a sky too light

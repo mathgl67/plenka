@@ -64,8 +64,8 @@ Pour le rouleau ouvert, celui où vont les scans :
 
 | | |
 |---|---|
-| **?** | l'aide du clavier et de la souris (aussi <kbd>F1</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
-| la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, notifications, statistiques |
+| **?** | les [touches](keyboard.md) (aussi <kbd>F1</kbd>), la [liste des actions](keyboard.md#chercher-une-action) (<kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>P</kbd>), ce guide, le rapport, le [rapport pour le support](testing.md#5-enregistrer-le-rapport), la fenêtre Performances, la version |
+| la roue dentée | les [préférences](#préférences) : thème, langue, taille de l'interface, carte graphique, notifications, statistiques, touches |
 
 ### Arrêter un travail
 

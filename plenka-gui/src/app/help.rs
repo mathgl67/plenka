@@ -31,6 +31,8 @@ impl App {
     /// The "?" menu: what explains the interface, and what it did.
     pub(super) fn help_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("?", |ui| {
+            // Each entry and its key on one line.
+            ui.set_min_width(250.0);
             if ui.add(crate::widgets::menu_entry(tr!("Keyboard and mouse"), keymap::keys_of(Act::Help))).clicked() {
                 self.help = !self.help;
                 ui.close();

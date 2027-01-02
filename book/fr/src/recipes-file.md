@@ -50,8 +50,8 @@ plenka ne servent que sans lui.
 ## Modifié pendant que plenka est ouvert {#changed-by-hand}
 
 `recipes.toml`, [`signatures.toml`](signatures-file.md),
-[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md) et
-`curves.toml` peuvent être modifiés pendant que plenka est ouvert :
+[`borders.toml`](borders-file.md), [`presets.toml`](presets-file.md),
+`curves.toml` et [`keys.toml`](files.md#keystoml--vos-touches) peuvent être modifiés pendant que plenka est ouvert :
 
 - Quand vous revenez sur sa fenêtre, plenka relit ceux qui ont changé, et le
   dit.

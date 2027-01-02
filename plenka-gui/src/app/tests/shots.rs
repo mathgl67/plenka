@@ -365,6 +365,9 @@ fn shots() {
     shot(&mut h, "information-known");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
+    go(&mut h, Step::Sheet);
+    h.state_mut().select(1);
+    settle(&mut h);
     h.key_press(egui::Key::F1);
     h.run_steps(6);
     shot(&mut h, "help");
