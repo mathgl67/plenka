@@ -395,7 +395,7 @@ impl App {
             panel: settings_panel::Panel::default(),
             help: false,
             keys: keyboard::Window::default(),
-            palette: palette::Palette::default(),
+            palette: palette::Palette::remembering(&kept.actions),
             versioning: None,
             size: kept.size.filter(|s| preferences::SIZES.contains(s)).unwrap_or(100),
             window_for: 100,
@@ -950,6 +950,8 @@ struct Remembered {
     /// step, in twelfths.
     stops: bool,
     stop_step: Option<u8>,
+    /// The actions done last from the palette, the latest first.
+    actions: Vec<String>,
 }
 
 /// The window's width from which the work says all it has to in the bar,
@@ -1032,7 +1034,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         App::save(self);
         self.save_cover();
-        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, notify: self.away.on, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step) });
+        eframe::set_value(storage, eframe::APP_KEY, &Remembered { recent: self.recent.clone(), rolls_in: self.rolls_in.clone(), paces: self.scan.paces.clone(), known: self.known.clone(), scan: self.scan.choices(), lang: self.lang, theme: self.theme, hide_histogram: self.hide_histogram, hide_filmstrip: self.hide_filmstrip, perf_stats_off: self.perf_stats_off, gpu_off: self.gpu_off, notify: self.away.on, backdrop: self.backdrop, overlay: self.view.crop.overlay, spiral: self.view.crop.spiral, size: Some(self.size), thumb: Some(self.thumb), whole_frame: self.protection.whole_frame, stops: self.stops.on, stop_step: Some(self.stops.step), actions: self.palette.recent() });
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

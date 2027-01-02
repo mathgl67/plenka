@@ -1033,6 +1033,7 @@ fn pictures_of_the_keys() {
         h.state_mut().help = false;
         h.state_mut().user_keys = Default::default();
         h.state_mut().use_keys();
+        h.state_mut().palette = crate::app::palette::Palette::remembering(&["turn-right", "invert-selection", "crop"].map(String::from));
         h.state_mut().open_palette();
         shot(&mut h, "palette");
         h.state_mut().palette.typed = if name == "fr" { "tourn" } else { "turn" }.into();

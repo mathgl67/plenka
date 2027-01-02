@@ -271,6 +271,21 @@ fn the_palette_does_what_is_typed() {
     h.get_by_label("Eject the holder");
     press(&mut h, Modifiers::NONE, Key::Enter);
     assert!(h.state().palette.open);
+    // The last ones first, under their title; typed, before those that
+    // answer no better.
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    ask(&mut h, "turn left");
+    press(&mut h, Modifiers::NONE, Key::Enter);
+    h.run_steps(2);
+    settle(&mut h);
+    ask(&mut h, "");
+    let y = |h: &Harness<'_, App>, label: &str| h.get_all_by_label(label).last().unwrap().rect().min.y;
+    assert!(y(&h, "Used recently") < y(&h, "Turn left") && y(&h, "Turn left") < y(&h, "Compare before and after"));
+    assert!(y(&h, "Compare before and after") < y(&h, "Here: Frame"));
+    press(&mut h, Modifiers::NONE, Key::Escape);
+    ask(&mut h, "turn");
+    assert!(h.query_by_label("Used recently").is_none());
+    assert!(y(&h, "Turn left") < y(&h, "Turn right"));
     // Its own key closes it; the arrows choose; a click does it.
     press(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
     assert!(!h.state().palette.open);

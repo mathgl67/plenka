@@ -17,8 +17,13 @@ const SIZE: egui::Vec2 = egui::vec2(620.0, 360.0);
 const ROW: f32 = 26.0;
 /// Where the category is, from the left.
 const CATEGORY: f32 = 350.0;
-/// The actions done last, shown first.
+/// How many of the actions done last are remembered, and how many of them
+/// shown first: more would push away those of where one is.
+const REMEMBERED: usize = 20;
 const RECENT: usize = 5;
+
+/// An action of [`ENTRIES`], and why it cannot be done.
+type Row = (usize, Option<&'static str>);
 
 #[derive(Default)]
 pub(super) struct Palette {
@@ -29,6 +34,20 @@ pub(super) struct Palette {
     reveal: bool,
     /// The last one first.
     recent: Vec<Act>,
+}
+
+impl Palette {
+    /// With the actions done last in the runs before, as [`Palette::recent`]
+    /// gave them; one of another version, unknown here, is left out.
+    pub(super) fn remembering(ids: &[String]) -> Palette {
+        let known = |id: &String| offered().find(|(_, e)| e.id == *id && !once(e.act)).map(|(_, e)| e.act);
+        Palette { recent: ids.iter().filter_map(known).take(REMEMBERED).collect(), ..Palette::default() }
+    }
+
+    /// The actions done last, by their names in `keys.toml`.
+    pub(super) fn recent(&self) -> Vec<String> {
+        self.recent.iter().filter_map(|a| offered().find(|(_, e)| e.act == *a)).map(|(_, e)| e.id.to_string()).collect()
+    }
 }
 
 /// Not among the last ones done: what Enter should not do again by habit.
@@ -55,28 +74,34 @@ fn rank(e: &Entry, words: &[&str]) -> Option<usize> {
 
 impl App {
     /// The actions to show, and why some cannot be done: those found by what
-    /// is typed; nothing typed, the last ones done then those of here.
-    fn palette_rows(&self) -> Vec<(usize, Option<&'static str>)> {
+    /// is typed, the last done first among those that answer as well; nothing
+    /// typed, the last ones done, then those of here. And how many of the last
+    /// ones come first so.
+    fn palette_rows(&self) -> (Vec<Row>, usize) {
         let typed = folded(self.palette.typed.trim());
         let words: Vec<&str> = typed.split_whitespace().collect();
-        let mut rows: Vec<((bool, usize), usize, Option<&'static str>)> = if words.is_empty() {
+        let last = |act: Act| self.palette.recent.iter().position(|a| *a == act);
+        let mut recent = 0;
+        let mut rows: Vec<((bool, usize, usize), Row)> = if words.is_empty() {
+            let first: Vec<Act> = self.palette.recent.iter().copied().filter(|a| self.can(*a).is_ok()).take(RECENT).collect();
+            recent = first.len();
             let own = super::keyboard::cats_at(self.place());
-            let order = |e: &Entry| match self.palette.recent.iter().position(|a| *a == e.act) {
+            let order = |e: &Entry| match first.iter().position(|a| *a == e.act) {
                 Some(k) => k,
                 None => RECENT + e.cats.iter().filter_map(|c| own.iter().position(|o| o == c)).min().unwrap_or(own.len()),
             };
-            offered().filter(|(_, e)| self.can(e.act).is_ok()).map(|(i, e)| ((false, order(e)), i, None)).collect()
+            offered().filter(|(_, e)| self.can(e.act).is_ok()).map(|(i, e)| ((false, order(e), 0), (i, None))).collect()
         } else {
             offered()
                 .filter_map(|(i, e)| {
                     let why = self.can(e.act).err();
-                    Some(((why.is_some(), rank(e, &words)?), i, why))
+                    Some(((why.is_some(), rank(e, &words)?, last(e.act).unwrap_or(REMEMBERED)), (i, why)))
                 })
                 .collect()
         };
         // Alike ones in the table's order.
         rows.sort_by_key(|r| r.0);
-        rows.into_iter().map(|(_, i, why)| (i, why)).collect()
+        (rows.into_iter().map(|r| r.1).collect(), recent)
     }
 
     pub(super) fn open_palette(&mut self) {
@@ -98,7 +123,7 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(none, Key::Escape)) || keymap::pressed(ctx, Act::Palette, place::ANY) {
             return self.close_palette(ctx);
         }
-        let rows = self.palette_rows();
+        let (rows, _) = self.palette_rows();
         let last = rows.len().saturating_sub(1);
         let (up, down) = ctx.input_mut(|i| (i.count_and_consume_key(none, Key::ArrowUp), i.count_and_consume_key(none, Key::ArrowDown)));
         if up + down > 0 {
@@ -120,7 +145,7 @@ impl App {
         if !once(act) {
             self.palette.recent.retain(|a| *a != act);
             self.palette.recent.insert(0, act);
-            self.palette.recent.truncate(RECENT);
+            self.palette.recent.truncate(REMEMBERED);
         }
         keymap::run(act);
     }
@@ -129,7 +154,7 @@ impl App {
         if !self.palette.open {
             return;
         }
-        let rows = self.palette_rows();
+        let (rows, recent) = self.palette_rows();
         self.palette.chosen = self.palette.chosen.min(rows.len().saturating_sub(1));
         let id = egui::Id::unique("palette");
         // At the top: the picture is seen under it.
@@ -154,7 +179,14 @@ impl App {
                 if rows.is_empty() {
                     ui.weak(tr!("No action is so named"));
                 }
+                let titled = self.palette.typed.trim().is_empty();
                 for (k, &(i, why)) in rows.iter().enumerate() {
+                    if titled && k == 0 && recent > 0 {
+                        title(ui, tr!("Used recently"));
+                    }
+                    if titled && k == recent {
+                        title(ui, &tr!("Here: {}", self.step().name()));
+                    }
                     if self.palette_row(ui, k, i, why) && why.is_none() {
                         done = Some(ENTRIES[i].act);
                     }
@@ -189,7 +221,8 @@ impl App {
         }
         let chosen = self.palette.chosen == k;
         if chosen && self.palette.reveal {
-            r.scroll_to_me(None);
+            // The first one with its title.
+            ui.scroll_to_rect(if k == 0 { rect.with_min_y(rect.top() - ROW) } else { rect }, None);
         }
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, why.is_none(), chosen, e.name()));
         let v = ui.visuals();
@@ -211,6 +244,13 @@ impl App {
     }
 }
 
+/// Over the actions of a part of the list.
+fn title(ui: &mut egui::Ui, text: &str) {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    ui.painter().text(rect.left_center() + egui::vec2(look::GAP, 2.0), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(look::SMALL), ui.visuals().weak_text_color());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +269,18 @@ mod tests {
         assert_eq!(best("xyzzy"), None);
         // By what it does, when nothing is so named.
         assert_eq!(best("magenta"), Some("defects"));
+    }
+
+    /// Kept from a run to the next, without what this version does not know nor
+    /// what is not to be done again by habit.
+    #[test]
+    fn the_last_ones_are_remembered() {
+        let ids = ["crop", "from-later", "delete-frames", "turn-right"].map(String::from);
+        let p = Palette::remembering(&ids);
+        assert_eq!(p.recent, [Act::Crop, Act::TurnRight]);
+        assert_eq!(p.recent(), ["crop", "turn-right"]);
+        let many: Vec<String> = offered().map(|(_, e)| e.id.to_string()).collect();
+        assert_eq!(Palette::remembering(&many).recent.len(), REMEMBERED);
     }
 
     /// One row an action: no name twice, nothing to guess.
