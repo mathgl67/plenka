@@ -570,7 +570,8 @@ impl App {
         if !self.keys.resetting {
             return;
         }
-        let n = self.user_keys.actions().count();
+        // As many as the list says: one that gave its key up is another.
+        let n = (0..ENTRIES.len()).filter(|&i| keymap::changed(i)).count();
         let title = if n == 1 { tr!("Reset the keys of 1 action?").to_string() } else { tr!("Reset the keys of {} actions?", n) };
         let body = |ui: &mut egui::Ui| {
             ui.label(tr!("Every action has again the keys plenka comes with. It can be undone until this window is closed."));
