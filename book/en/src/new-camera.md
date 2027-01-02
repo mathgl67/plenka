@@ -5,9 +5,9 @@ were tried, a Nikon D750 and a Fujifilm X-T3. Its author does not own the others
 your camera, plugged in for ten minutes, tells whether plenka can drive it, or
 what is missing. You take no picture of anything private, and you need no film.
 
-Any make is welcome. Nikon and Fujifilm have a driver already; so have Canon's EOS and
-Sony's Alpha, which **no one has tried yet**: they need you most. Olympus (OM System) and
-Panasonic come next.
+Any make is welcome. Nikon and Fujifilm have a driver already; so have Canon's EOS,
+Sony's Alpha, Olympus' OM-D (OM System) and Panasonic's GH5 and G9, which **no one has tried
+yet**: they need you most.
 
 > [!NOTE]
 > This page uses the command line. Linux is the simplest: on Windows and macOS, the
@@ -21,6 +21,8 @@ Panasonic come next.
 2. Look in the camera's menus for its USB setting:
    - **Fujifilm**: **USB tether shooting auto**;
    - **Sony**: **PC Remote**, or **MTP** if it has no such choice;
+   - **Olympus**, **OM System**: on the camera's screen, when the cable is plugged in, the connection
+     that lets the computer control it; put a memory card in;
    - **another make**: **PTP**, or **MTP/PTP**; never **Mass storage**, nor **Card reader**.
 3. Turn the camera on, plug its cable in, and quit any program that opens it. If the
    desktop shows it as a disk, eject it there.
@@ -34,7 +36,8 @@ plenka dev camera --record camera-1.txt
 ```
 
 **You should see** its name, then a list. A camera without a driver ends with "plenka
-does not drive this camera by USB", or a Sony that is not in PC Remote with "it takes no order from the
+does not drive this camera by USB" (so does an Olympus in another USB mode, or a GH5 whose firmware is
+older than 2.3), or a Sony that is not in PC Remote with "it takes no order from the
 computer": that is expected, and the file is what we need.
 If no camera is found, try its other USB settings.
 
@@ -52,7 +55,7 @@ plenka dev camera --shutter 1/60 --shoot 1 -o pictures --record camera-4.txt
 
 They change the shutter speed and look at the live view, move the lens a little, then
 take one picture into the folder `pictures`. plenka puts the settings back at the end, and never
-erases anything on the card. Check that the picture opens, and that the camera's
+erases anything on the card (an Olympus' pictures stay there). Check that the picture opens, and that the camera's
 settings are as before.
 
 If a command stops with an error, go on with the next one: its file says why.

@@ -269,7 +269,7 @@ impl ScanScreen {
             ("", _) => {}
             ("M", "M" | "") => drop(ui.label(egui::RichText::new(tr!("Mode M")).weak())),
             ("M", was) => drop(ui.label(egui::RichText::new(tr!("Mode M, set by plenka (the camera is on {})", was)).weak())),
-            (mode, _) => drop(crate::app::notice::warning(ui, tr!("The camera is on {}, no longer on M: it changes the exposure by itself", mode))),
+            (mode, _) => drop(crate::app::notice::warning(ui, tr!("The camera is on {}, not on M: it changes the exposure by itself. Turn its dial to M", mode))),
         }
         if state.auto_iso {
             crate::app::notice::warning(ui, tr!("Its automatic ISO is on: turn it off on the camera, or each frame is exposed differently"));

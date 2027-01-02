@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (C) 2026 mathgl67
 
-//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS
-//! and Sony's Alpha, whose own operations and settings release the shutter and give the
-//! pictures from the camera's memory, so that no card is needed and the one there is never written nor erased.
+//! Cameras driven through USB by PTP (ISO 15740, PIMA 15740): Nikon's, Fujifilm's, Canon's EOS,
+//! Sony's Alpha, Olympus' (OM System) and Panasonic's Lumix, whose own operations and settings
+//! release the shutter and give the pictures from the camera's memory, so that no card is needed
+//! and the one there is not written; an Olympus alone writes its pictures to its card. No card is ever erased.
 //!
 //! Written from the standard and from what a D750 and an X-T3 answer; the numbers of Nikon's
 //! operations are facts libgphoto2 (LGPL-2.1) records too, and all that is known here of
-//! Canon's and Sony's comes from it.
+//! the four others comes from it.
 
 use std::time::Duration;
 
@@ -15,6 +16,8 @@ mod canon_eos;
 mod data;
 mod fuji;
 mod nikon;
+mod olympus;
+mod panasonic;
 mod record;
 /// A camera for the tests (also with the `mock` feature).
 #[cfg(any(test, feature = "mock"))]
@@ -26,6 +29,8 @@ pub use canon_eos::CanonEos;
 pub use data::{Choices, DeviceInfo, Dial, ObjectInfo, Picture, Setting, View};
 pub use fuji::Fuji;
 pub use nikon::Nikon;
+pub use olympus::Olympus;
+pub use panasonic::Panasonic;
 pub use record::{Log, Recorder};
 pub use sony::Sony;
 pub use usb::{Bus, UsbBus};
@@ -36,6 +41,9 @@ pub const NIKON_VID: u16 = 0x04b0;
 pub const FUJIFILM_VID: u16 = 0x04cb;
 pub const CANON_VID: u16 = 0x04a9;
 pub const SONY_VID: u16 = 0x054c;
+pub const OLYMPUS_VID: u16 = 0x07b4;
+pub const OM_SYSTEM_VID: u16 = 0x33a2;
+pub const PANASONIC_VID: u16 = 0x04da;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -94,7 +102,7 @@ fn reason(code: u16) -> String {
 
 /// Whether the maker `vendor_id` has a driver here.
 pub fn has_driver(vendor_id: u16) -> bool {
-    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID].contains(&vendor_id)
+    [NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID, PANASONIC_VID].contains(&vendor_id)
 }
 
 /// What speaks PTP on the bus: cameras of any make, and phones.
@@ -213,7 +221,8 @@ pub trait Tethered {
 
     /// The picture `number` is safe on the computer, written and read again: its place may be
     /// freed. A Nikon and a Sony have done it already; an EOS does it then; a Fujifilm keeps it, and only one released from
-    /// here, in its own memory, is then deleted. Whether its place is free.
+    /// here, in its own memory, is then deleted; an Olympus keeps it on its card, and nothing is
+    /// deleted in a Panasonic. Whether its place is free.
     fn saved(&mut self, number: u32) -> Result<bool>;
 
     /// Put the setting changed back and end the session.
@@ -227,13 +236,19 @@ enum Maker {
     Fujifilm,
     Canon,
     Sony,
+    Olympus,
+    Panasonic,
     Other,
 }
 
 impl Maker {
     fn of(info: &DeviceInfo) -> Maker {
         let name = info.maker.to_uppercase();
-        let known = [("NIKON", Maker::Nikon), ("FUJI", Maker::Fujifilm), ("CANON", Maker::Canon), ("SONY", Maker::Sony)];
+        let known = [
+            ("NIKON", Maker::Nikon), ("FUJI", Maker::Fujifilm), ("CANON", Maker::Canon), ("SONY", Maker::Sony),
+            // "OMSYSTEM", its name since 2022.
+            ("OLYMPUS", Maker::Olympus), ("OM", Maker::Olympus), ("PANASONIC", Maker::Panasonic),
+        ];
         known.into_iter().find(|(begins, _)| name.starts_with(begins)).map_or(Maker::Other, |k| k.1)
     }
 }
@@ -248,7 +263,9 @@ pub fn open<'a, B: Bus + 'a>(bus: B) -> Result<Box<dyn Tethered + 'a>> {
         Maker::Nikon => Box::new(Nikon::start(ptp, info)?),
         Maker::Sony if Sony::<B>::is(&info) => Box::new(Sony::start(ptp, info)?),
         Maker::Sony => return Err(Error::NotRemote(name())),
-        Maker::Canon | Maker::Other => return Err(Error::NoDriver(name())),
+        Maker::Olympus if Olympus::<B>::is(&info) => Box::new(Olympus::start(ptp, info)?),
+        Maker::Panasonic if Panasonic::<B>::is(&info) => Box::new(Panasonic::start(ptp, info)?),
+        Maker::Canon | Maker::Olympus | Maker::Panasonic | Maker::Other => return Err(Error::NoDriver(name())),
     })
 }
 
@@ -311,6 +328,7 @@ const SESSION_OPEN: u16 = 0x201E;
 const COMMAND: u16 = 1;
 const DATA: u16 = 2;
 const RESPONSE: u16 = 3;
+const EVENT: u16 = 4;
 /// A container's length, kind, code and transaction.
 const HEADER: usize = 12;
 /// The most asked in one transfer (whole packets).
@@ -355,6 +373,62 @@ fn go_on(refused: &mut Result<()>, done: Result<()>) -> Result<()> {
         }
         other => other,
     }
+}
+
+/// Where a JPEG begins in an answer, after a header.
+fn picture_at(data: &[u8]) -> Option<usize> {
+    data.windows(3).take(4096).position(|w| w == [0xFF, 0xD8, 0xFF])
+}
+
+/// The values a setting can have: what is written, and what it stands for.
+type Written = Vec<(u32, u32)>;
+
+/// The setting of `dial`, on `now`, `list` being what can be written there: its choices, and
+/// what each is written as. `known`: what a value stands for; none: automatic, or bulb.
+/// `writable`, as the camera says.
+fn values_of(dial: Dial, now: u32, list: Vec<u32>, writable: bool, known: fn(Dial, u32) -> Option<u32>) -> (Choices, Written) {
+    const BULB: u32 = 0xFFFF_0000;
+    let mut all = Written::new();
+    for v in list {
+        if let Some(k) = known(dial, v).filter(|k| all.iter().all(|a| a.1 != *k)) {
+            all.push((v, k));
+        }
+    }
+    let now = known(dial, now);
+    // Without contacts, a lens has no aperture to tell.
+    let free = writable && !all.is_empty() && (now.is_some() || dial != Dial::Aperture);
+    (Choices { now: now.unwrap_or(if dial == Dial::Shutter { BULB } else { 0 }), free, all: all.iter().map(|a| a.1).collect() }, all)
+}
+
+/// The ISO nearest to 100 if `iso` is automatic, which would undo the exposure.
+fn fixed_iso(iso: &Choices) -> Option<u32> {
+    iso.all.iter().copied().filter(|_| iso.now == 0).min_by_key(|v| v.abs_diff(100))
+}
+
+/// The [`Setting`]s of an exposure's dial on `now`, 0 not being a value.
+fn dial_settings(dial: Dial, now: u32) -> Vec<Setting> {
+    let name = match dial {
+        Dial::Shutter => "shutter",
+        Dial::Aperture => "aperture",
+        Dial::Iso => "ISO",
+    };
+    let value = match (now, dial) {
+        (0, Dial::Iso) => "automatic".into(),
+        (0, _) => "not told by the lens".into(),
+        _ => dial.told(now),
+    };
+    let mut all = vec![Setting { name, value }];
+    if dial == Dial::Iso {
+        all.push(Setting { name: AUTO_ISO_NAME, value: if now == 0 { "on" } else { "off" }.into() });
+    }
+    all
+}
+
+/// An object a camera told by an event, not looked at yet.
+struct Told {
+    number: u32,
+    /// How many times it was refused.
+    refused: u8,
 }
 
 /// A camera and its transactions, one at a time.
@@ -456,6 +530,55 @@ impl<B: Bus> Ptp<B> {
             (OK, data) => format!("{} bytes, not shown", data.len()),
             (code, _) => reason(code),
         })
+    }
+
+    /// What the camera told by itself and its first parameter, if anything came.
+    fn event(&mut self) -> Result<Option<(u16, u32)>> {
+        // Anything but an event there is passed over.
+        for _ in 0..16 {
+            let Some(c) = self.bus.event()? else { break };
+            let mut r = Reader(&c);
+            r.skip(4)?;
+            let (kind, code) = (r.u16()?, r.u16()?);
+            r.skip(4)?;
+            if kind == EVENT {
+                return Ok(Some((code, r.u32().unwrap_or(0))));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Of the objects `told` by events, those that are pictures, taken out of it: a camera tells
+    /// its new folders too. One it is too busy for stays there; so does one it refuses, asked too soon
+    /// perhaps, for a while.
+    fn pictures(&mut self, told: &mut Vec<Told>) -> Result<Vec<u32>> {
+        const FOLDER: [u8; 2] = 0x3001u16.to_le_bytes();
+        /// Some 2 s, as the pictures are asked.
+        const TRIES: u8 = 10;
+        let mut pictures = Vec::new();
+        while let Some(t) = told.first_mut() {
+            match self.run(GET_OBJECT_INFO, &[t.number], None)? {
+                (OK, data) if data.get(4..6).is_some_and(|f| f != FOLDER) => pictures.push(t.number),
+                (OK, _) => {}
+                (BUSY, _) => break,
+                _ => {
+                    t.refused += 1;
+                    if t.refused < TRIES {
+                        break;
+                    }
+                }
+            }
+            told.remove(0);
+        }
+        Ok(pictures)
+    }
+
+    /// The picture `number`, of a camera that tells the size of its files.
+    fn picture(&mut self, number: u32, limit: Duration) -> Result<Picture> {
+        const WHAT: &str = "sending the picture";
+        let info = ObjectInfo::parse(&self.patiently("describing the picture", GET_OBJECT_INFO, &[number], None, limit)?)?;
+        let data = self.patiently(WHAT, GET_OBJECT, &[number], None, limit)?;
+        Picture::whole(info, data)
     }
 
     /// The value of `property`, if it is another than `to`, to be written there.
@@ -617,7 +740,7 @@ mod tests {
 
     #[test]
     fn makers_and_modes() {
-        assert!([NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID].into_iter().all(has_driver) && !has_driver(crate::EPSON_VID));
+        assert!([NIKON_VID, FUJIFILM_VID, CANON_VID, SONY_VID, OLYMPUS_VID, OM_SYSTEM_VID, PANASONIC_VID].into_iter().all(has_driver) && !has_driver(crate::EPSON_VID));
         assert_eq!([1, 2, 3, 4, 0x8010].map(mode), ["M", "P", "A", "S", "0x8010"]);
     }
 }

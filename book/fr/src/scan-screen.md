@@ -143,7 +143,7 @@ photographier : voir
 ### Par USB : un appareil piloté par plenka
 
 Allumez l'appareil et branchez son câble USB. Choisissez le film et son **format**, puis **Connecter l'appareil**. Aucune carte mémoire n'est nécessaire : les
-images passent par la mémoire de l'appareil, et une carte présente n'est ni écrite ni effacée.
+images passent par la mémoire de l'appareil, et une carte présente n'est ni écrite ni effacée. Un Olympus fait exception, voir plus bas.
 
 Un **Fujifilm** demande deux choses de plus : dans son menu, le mode de connexion **prise de
 vue connectée USB automatique**, et l'extinction automatique désactivée. Il garde dans sa
@@ -155,6 +155,14 @@ selon le modèle). plenka pilote les **Alpha** qui ont ce choix et, chez **Canon
 voir la fin de cette partie. Sur les plus anciens Canon (40D, 450D, 1000D), mettez le
 commutateur de l'objectif sur MF. Sur les autres Canon, laissez-le sur AF, sinon plenka ne peut pas
 déplacer la mise au point : il ne refait pas le point au déclenchement.
+
+Un **Olympus** ou **OM System** (les OM-D E-M1 et E-M5 Mark II, l'OM-1) **a besoin d'une carte
+mémoire** : ses images, celles qui testent l'exposition aussi, y vont et y restent, plenka ne fait que les
+copier. Quand vous branchez le câble, choisissez sur son écran la connexion qui laisse l'ordinateur le
+commander. Chez **Panasonic**, plenka pilote le **GH5** (avec son firmware 2.3 ou plus récent) et le
+**G9** ; réglez leurs fichiers sur **RAW** et leur mise au point sur **MF** dans l'appareil. Mettez la
+molette de mode de ces deux marques sur **M** : plenka ne peut pas la changer. Aucune des deux n'a encore
+été essayée.
 
 plenka met l'appareil sur **M** et désactive son ISO automatique pour la session, et le dit ; s'il
 ne le peut pas, il vous avertit. Sur un Fujifilm, mettez la bague de diaphragme de l'objectif
@@ -168,7 +176,7 @@ un clic sur leur titre les rouvre.
    de secondes. Ne touchez pas au banc de reproduction pendant ce temps. La première fois, un
    Nikon ou un Canon commence par faire le point lui-même. Quand rien n'est net à proximité, il
    le refait ; avec un Fujifilm, plenka parcourt toute la course de l'objectif, une dizaine de
-   secondes de plus ; avec un Sony, approchez-vous du point à la main.
+   secondes de plus ; avec un Sony, un Olympus ou un Panasonic, approchez-vous du point à la main.
    **À la main** a des flèches qui déplacent
    l'objectif, plus près ou plus loin, et la barre de **netteté**, au plus haut là où c'est le
    plus net ; un clic dessus recommence.
@@ -213,8 +221,8 @@ fichiers du bureau ; éjectez-le là.
 > [!NOTE]
 > Essayé sur un Nikon D750 et un Fujifilm X-T3 seulement, sous Linux, et pas encore avec un
 > film. Les autres Fujifilm à prise de vue connectée (X-T2, X-T4, X-T5, X-H1, X-H2, X-Pro2,
-> X-Pro3, GFX) se pilotent par les mêmes commandes, mais n'ont pas été essayés. Les **Canon EOS** et
-> **Sony Alpha** sont expérimentaux : personne ne les a essayés avec plenka. Avec l'un d'eux, ou
+> X-Pro3, GFX) se pilotent par les mêmes commandes, mais n'ont pas été essayés. Les **Canon EOS**,
+> **Sony Alpha**, **Olympus** et **Panasonic** sont expérimentaux : personne ne les a essayés avec plenka. Avec l'un d'eux, ou
 > une autre marque, voir [Tester votre appareil photo](new-camera.md).
 
 ### Par son dossier : n'importe quel appareil

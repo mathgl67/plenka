@@ -7,12 +7,13 @@
 //! not known here sends.
 //!
 //! A line each: when (seconds), which way, then an operation and its parameters, a response,
-//! the data's length and their first bytes, or an error.
+//! the data's length and their first bytes, an event the camera told by itself, or an error.
 //!
 //! ```text
 //!    0.012 > 0x1015 0x500f
 //!    0.013 < data 2 6400
 //!    0.013 < 0x2001
+//!    0.452 * 0xc102 0x9
 //! ```
 //!
 //! The simulators' `Replay` answers from it.
@@ -84,10 +85,10 @@ impl<B: Bus> Recorder<B> {
         if kind != COMMAND {
             return self.data('>', id, body.len(), body);
         }
-        let params: Vec<u32> = body.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
+        let params = parameters(c);
         self.asked = (code, id, params.first().copied().unwrap_or(0));
         self.coming = None;
-        self.line(&format!("> {code:#06x}{}", params.iter().map(|p| format!(" {p:#x}")).collect::<String>()));
+        self.line(&format!("> {code:#06x}{}", in_hex(&params)));
     }
 
     fn received(&mut self, data: &[u8]) {
@@ -128,6 +129,15 @@ impl<B: Bus> Recorder<B> {
         }
         self.line(&format!("! {e}"));
     }
+}
+
+/// The parameters of a command or of an event.
+fn parameters(c: &[u8]) -> Vec<u32> {
+    c.get(HEADER..).unwrap_or_default().as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect()
+}
+
+fn in_hex(params: &[u32]) -> String {
+    params.iter().map(|p| format!(" {p:#x}")).collect()
 }
 
 /// A container's kind, code and transaction.
@@ -177,6 +187,11 @@ fn shown(code: u16, of: u32, maker: Maker, data: &[u8]) -> usize {
         sony::GET_ALL | sony::GET_OWN | sony::WRITE | sony::CONTROL if maker == Maker::Sony => data.len(),
         // Up to the picture, what comes after it is left out.
         canon_eos::GET_LIVE_VIEW if maker == Maker::Canon => canon_eos::picture(data).map_or(0, |p| p.as_ptr() as usize - data.as_ptr() as usize + 3),
+        panasonic::GET_LIVE_VIEW if maker == Maker::Panasonic => picture_at(data).map_or(0, |at| (at + 3).min(data.len())),
+        // The exposure's settings and where the pictures go; its other groups may hold texts.
+        panasonic::GET | panasonic::LIST | panasonic::WRITE | panasonic::GET_TARGET if maker == Maker::Panasonic && (of >> 24 == 2 || of == panasonic::TARGETS) => data.len(),
+        panasonic::SET_TARGET | panasonic::MOVE_FOCUS if maker == Maker::Panasonic => data.len().min(10),
+        olympus::GET_LIVE_VIEW if maker == Maker::Olympus => picture_at(data).map_or(0, |at| (at + 3).min(data.len())),
         _ if maker == Maker::Nikon && NIKON.contains(&code) => data.len(),
         NIKON_VIEW if maker == Maker::Nikon => data.windows(3).take(1024).position(|w| w == [0xFF, 0xD8, 0xFF]).map_or(0, |at| at + 3),
         _ => 0,
@@ -211,6 +226,15 @@ impl<B: Bus> Bus for Recorder<B> {
         self.bus.packet()
     }
 
+    /// Numbers only, all written.
+    fn event(&mut self) -> Result<Option<Vec<u8>>> {
+        let e = self.bus.event().inspect_err(|e| self.failed(e))?;
+        if let Some((c, (_, code, _))) = e.as_deref().and_then(|c| Some((c, header(c)?))) {
+            self.line(&format!("* {code:#06x}{}", in_hex(&parameters(c))));
+        }
+        Ok(e)
+    }
+
     fn sleep(&mut self, time: Duration) {
         self.bus.sleep(time)
     }
@@ -218,7 +242,7 @@ impl<B: Bus> Bus for Recorder<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::simulator::{Camera, EosCamera, FujiCamera, Replay, SonyCamera, Undriven};
+    use super::super::simulator::{Camera, EosCamera, FujiCamera, OlympusCamera, PanasonicCamera, Replay, SonyCamera, Undriven};
     use super::*;
 
     /// A picture taken, the exposure and the focus set, by the driver on `bus`.
@@ -248,7 +272,9 @@ mod tests {
         let fuji = || FujiCamera::with(|c| c.file = FILE.to_vec());
         let eos = || EosCamera::with(|c| c.file = FILE.to_vec());
         let sony = || SonyCamera::with(|c| c.file = FILE.to_vec());
-        for (told, (played, log)) in [(session(sony()), recorded(sony())), (session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
+        let lumix = || PanasonicCamera::with(|c| c.file = FILE.to_vec());
+        let olympus = || OlympusCamera::with(|c| c.file = FILE.to_vec());
+        for (told, (played, log)) in [(session(lumix()), recorded(lumix())), (session(olympus()), recorded(olympus())), (session(sony()), recorded(sony())), (session(nikon()), recorded(nikon())), (session(fuji()), recorded(fuji())), (session(eos()), recorded(eos()))] {
             assert_eq!(told, played);
             assert!(told.iter().any(|t| t.ends_with(" 3000")), "{told:?}");
             assert_eq!(told, session(Replay::of(&log)), "{log}");

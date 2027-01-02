@@ -8,7 +8,8 @@
 //! the Perfection V850, [`esci2`] for recent models. [`hostbase`] is the
 //! Perfection V600's, from USB captures. [`plustek`] is another maker's:
 //! the OpticFilm 135, 135i, 8200i and 8300i. [`canon`] is the CanoScan FS4000US',
-//! from USB captures. [`ptp`] is for cameras, Nikon's, Canon's, Sony's and Fujifilm's.
+//! from USB captures. [`ptp`] is for cameras, Nikon's, Fujifilm's, Canon's, Sony's, Olympus'
+//! and Panasonic's.
 
 /// An exchange printed on stderr (`PLENKA_TRACE`). `eprintln!` would panic once its reader is
 /// gone, and leave the scanner in the middle of a transfer.

@@ -35,8 +35,10 @@
   can, then the focus is searched on the film's grain, and said sharp or not.
   **Check the parallelism** says which side of the film is further from the camera, to set a
   stand up (tried on simulated cameras only).
-- **Canon EOS and Sony Alpha** (in PC Remote) driven by USB as well, experimental: made from what
-  libgphoto2 knows of them, never tried on a camera yet. Canon's EOS M and PowerShot are not driven.
+- **Canon EOS, Sony Alpha** (in PC Remote), **Olympus OM-D and OM System, Panasonic GH5 and G9**
+  driven by USB as well, experimental: made from what libgphoto2 knows of them, never tried on a
+  camera yet. An Olympus needs a memory card, where its pictures stay. Canon's EOS M and
+  PowerShot, and the other Lumix, are not driven.
 - **Your camera can be tried**, whatever its make: `plenka dev camera --record` writes down what
   goes through its cable, without the pictures, the serial number nor your name, for a
   driver to be made from. One plenka does not drive says so. See "Test your camera" in the guide.
